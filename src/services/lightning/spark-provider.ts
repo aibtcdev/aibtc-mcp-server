@@ -114,7 +114,17 @@ export class SparkLightningProvider implements LightningProvider {
     return new SparkLightningProvider(wallet, network);
   }
 
+  /** Payments still routing; close() waits for them. */
+  private readonly inFlight = new Set<Promise<unknown>>();
+  private closing = false;
+
+  /**
+   * Close Spark's connections once every payment in flight has settled, so a
+   * lock never cuts a payment off mid-route. New payments are refused.
+   */
   async close(): Promise<void> {
+    this.closing = true;
+    await Promise.allSettled([...this.inFlight]);
     await this.wallet.cleanupConnections();
   }
 
@@ -122,10 +132,20 @@ export class SparkLightningProvider implements LightningProvider {
     bolt11: string,
     maxFeeSats?: number
   ): Promise<{ preimage: string; feesPaid: number }> {
-    const result = await this.wallet.payLightningInvoice({
+    if (this.closing) {
+      throw new Error("The Lightning wallet was locked; unlock it again to pay.");
+    }
+    const paying = this.wallet.payLightningInvoice({
       invoice: bolt11,
       maxFeeSats: maxFeeSats ?? DEFAULT_MAX_FEE_SATS,
     });
+    this.inFlight.add(paying);
+    let result: Awaited<typeof paying>;
+    try {
+      result = await paying;
+    } finally {
+      this.inFlight.delete(paying);
+    }
 
     // payLightningInvoice returns LightningSendRequest | WalletTransfer.
     // A successful Lightning payment yields a LightningSendRequest with a

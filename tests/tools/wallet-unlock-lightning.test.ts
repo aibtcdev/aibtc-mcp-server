@@ -16,6 +16,7 @@ vi.mock("../../src/services/wallet-manager.js", () => ({
 
 const mockLnUnlock = vi.fn();
 const mockLnLock = vi.fn();
+const mockLnLockAlongside = vi.fn();
 let lnUnlocked = false;
 let lnExists = true;
 let lnOwner: string | null = null;
@@ -28,6 +29,7 @@ vi.mock("../../src/services/lightning-manager.js", () => ({
     isUnlocked: () => lnUnlocked,
     hasWallet: async () => lnExists,
     unlockedByMain: () => lnOwner,
+    lockAlongsideMain: mockLnLockAlongside,
   }),
 }));
 
@@ -151,7 +153,8 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
 
     const body = await call("wallet_unlock", { password: "pw" });
 
-    expect(mockLnLock).toHaveBeenCalled();
+    expect(mockLnLockAlongside).toHaveBeenCalled();
+    expect(mockLnLock).not.toHaveBeenCalled();
     expect(mockLnUnlock).toHaveBeenCalledWith("pw", expect.objectContaining({ mainAddress: ACCOUNT.address }));
     expect(body["Lightning (L402)"].status).toBe("unlocked");
   });
@@ -180,20 +183,34 @@ describe("wallet_lock locks the Lightning wallet too", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mainUnlocked = true;
+    // WalletManager.lock() (mocked) calls lockAlongsideMain in the real code.
+    mockMainLock.mockImplementation(async () => {
+      if (lnOwner !== null) lnUnlocked = false;
+    });
   });
 
-  it("locks both and says L402 auto-pay is off", async () => {
+  it("says L402 auto-pay is off when it locked a Lightning wallet wallet_unlock opened", async () => {
     lnUnlocked = true;
+    lnOwner = ACCOUNT.address;
 
     const body = await call("wallet_lock");
 
-    // WalletManager.lock() locks Lightning (covered in wallet-manager-lock-lightning.test.ts).
     expect(mockMainLock).toHaveBeenCalled();
     expect(body.lightning).toMatch(/L402 auto-payments are off/);
   });
 
+  it("says a lightning_unlock session is still open instead of claiming it locked", async () => {
+    lnUnlocked = true;
+    lnOwner = null;
+
+    const body = await call("wallet_lock");
+
+    expect(body.lightning).toMatch(/still open.*lightning_lock/);
+  });
+
   it("omits the Lightning note when it was already locked", async () => {
     lnUnlocked = false;
+    lnOwner = null;
 
     const body = await call("wallet_lock");
 

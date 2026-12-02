@@ -541,6 +541,9 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
         if (paymentAttempted) {
           await recordTransaction(dedupKey, txid ?? `pending:${dedupKey}`);
         }
+        // A successful L402 call is not recorded for dedup: its credential is
+        // cached, so an identical call reuses it without paying.
+        const l402Paid = getL402Payment(response.config);
 
         // Build the txid response fields per the behavior matrix:
         //   payment attempted + observable txid → { txid: "0x..." }
@@ -562,14 +565,12 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
 
         // Who paid STX gas for the payment, as decided when it was signed.
         const gas = getPaymentGas(response.config);
-        const lightning = getL402Payment(response.config);
-
         return createJsonResponse({
           endpoint: `${method} ${fullUrl}`,
           response: response.data,
           ...txidFields,
           ...(gas && { gas }),
-          ...(lightning && { lightning: { rail: 'L402', ...lightning } }),
+          ...(l402Paid && { lightning: { rail: 'L402', ...l402Paid } }),
         });
       } catch (error) {
         const label = fullUrl || url || path || "unknown";
@@ -693,6 +694,9 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
         // say so, so the agent does not pay again blindly.
         const l402Paid = getL402Payment(axiosError.config);
         if (l402Paid && !l402Paid.reusedCachedCredential) {
+          // The credential was dropped after this failure, so an identical
+          // retry would pay again: block it for the dedup window.
+          if (dedupKey) await recordTransaction(dedupKey, `pending:${dedupKey}`);
           const baseError = formatEndpointError(error, label);
           return {
             ...baseError,

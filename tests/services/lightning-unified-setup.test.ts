@@ -223,7 +223,7 @@ describe("LightningManager unlock/lock/rotate with the main wallet", () => {
     expect(manager().isUnlocked()).toBe(true);
   });
 
-  it("drops the session on lock without closing Spark (a payment may be routing), and reports the last unlock failure", async () => {
+  it("closes the dropped provider on lock, and reports the last unlock failure", async () => {
     const close = vi.fn(async () => undefined);
     sparkInitialize.mockImplementationOnce(async () => ({
       getBalance: vi.fn(async () => ({ balanceSats: 1 })),
@@ -232,10 +232,19 @@ describe("LightningManager unlock/lock/rotate with the main wallet", () => {
     await manager().unlock("password-1234");
     manager().lock();
     expect(manager().isUnlocked()).toBe(false);
-    expect(close).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledTimes(1);
 
     await expect(manager().unlock("wrong-password")).rejects.toThrow();
     expect((await manager().getStatus()).lastUnlockError).toBeDefined();
+  });
+
+  it("does not record an expected alongside failure as the last unlock error", async () => {
+    await manager().unlock("password-1234"); // a success clears any earlier error
+    manager().lock();
+    await expect(
+      manager().unlock("password-1234", { mainAddress: "SP000000000000000000002Q6VF78" })
+    ).rejects.toThrow(/not derived/);
+    expect((await manager().getStatus()).lastUnlockError).toBeUndefined();
   });
 
   it("a main-wallet lock does not cancel a lightning_unlock in flight, and stillWanted=false does", async () => {

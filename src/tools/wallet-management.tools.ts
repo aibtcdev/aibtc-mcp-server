@@ -67,7 +67,7 @@ async function unlockLightningAlongside(
     // Unlocked by this wallet, or on its own with lightning_unlock: keep it.
     if (owner === mainAddress || owner === null) return { status: "unlocked" };
     // Unlocked alongside another main wallet: don't let it pay for this one.
-    lightning.lock();
+    lightning.lockAlongsideMain();
   }
   if (!(await lightning.hasWallet())) {
     return {
@@ -359,16 +359,21 @@ The configured password only unlocks the wallet that was active when the server 
       try {
         const walletManager = getWalletManager();
         const wasUnlocked = walletManager.isUnlocked();
-        const lightningWasUnlocked = getLightningManager().isUnlocked();
-        // Also locks the Lightning wallet.
+        const lightning = getLightningManager();
+        const lightningLocked = lightning.unlockedByMain() !== null;
+        // Also locks a Lightning wallet that wallet_unlock unlocked.
         await walletManager.lock();
+        const lightningStillOpen = lightning.isUnlocked();
 
         return createJsonResponse({
           success: true,
           message: wasUnlocked
             ? "My wallet is now locked. I'll need it unlocked again to perform transactions."
             : "My wallet was already locked.",
-          ...(lightningWasUnlocked && { lightning: "Lightning wallet locked too; L402 auto-payments are off." }),
+          ...(lightningLocked && !lightningStillOpen && { lightning: "Lightning wallet locked too; L402 auto-payments are off." }),
+          ...(lightningStillOpen && {
+            lightning: "The Lightning wallet unlocked with lightning_unlock is still open and can pay L402 invoices; run lightning_lock to stop that.",
+          }),
         });
       } catch (error) {
         return createErrorResponse(error);

@@ -121,7 +121,7 @@ export class LightningWalletMismatchError extends WalletError {
  * for the address's own network (SP/SM mainnet, ST/SN testnet), so a testnet
  * main wallet still matches its mainnet Lightning wallet.
  */
-async function derivesStacksAddress(mnemonic: string, _keystoreNetwork: Network, address: string): Promise<boolean> {
+async function derivesStacksAddress(mnemonic: string, address: string): Promise<boolean> {
   const network: Network = /^S[PM]/.test(address) ? "mainnet" : "testnet";
   const wallet = await generateWallet({ secretKey: mnemonic, password: "" });
   return getStxAddress(wallet.accounts[0], network) === address;
@@ -425,7 +425,12 @@ class LightningManager {
       this.lastUnlockError = null;
       return result;
     } catch (error) {
-      this.lastUnlockError = error instanceof Error ? error.message : String(error);
+      // A wallet_unlock finding another password or another wallet's keystore
+      // is expected, not a failure worth reporting in lightning_status.
+      const expected =
+        options.mainAddress !== undefined &&
+        (error instanceof InvalidPasswordError || error instanceof LightningWalletMismatchError);
+      if (!expected) this.lastUnlockError = error instanceof Error ? error.message : String(error);
       throw error;
     }
   }
@@ -450,7 +455,7 @@ class LightningManager {
     } catch {
       throw new InvalidPasswordError();
     }
-    if (mainAddress && !(await derivesStacksAddress(mnemonic, keystore.network, mainAddress))) {
+    if (mainAddress && !(await derivesStacksAddress(mnemonic, mainAddress))) {
       throw new LightningWalletMismatchError();
     }
 
@@ -481,6 +486,7 @@ class LightningManager {
       throw error;
     }
 
+    if (this.session) closeProvider(this.session.provider);
     this.session = {
       walletId: keystore.walletId,
       name: keystore.name,
@@ -498,10 +504,11 @@ class LightningManager {
 
   /**
    * Clear the in-memory session and cancel any unlock still starting Spark.
-   * The provider is dropped, not closed: an L402 payment may still be routing
-   * through it.
+   * The provider closes its connections once any payment still routing
+   * through it has settled.
    */
   lock(): void {
+    if (this.session) closeProvider(this.session.provider);
     this.session = null;
     this.lockGeneration++;
     this.mainLockGeneration++;
@@ -511,11 +518,15 @@ class LightningManager {
    * Called on every main-wallet lock: lock the Lightning session only if the
    * main wallet unlocked it (wallet_unlock), and cancel unlocks in flight. A
    * Lightning wallet unlocked on its own with lightning_unlock stays open.
+   * Returns whether a session was locked.
    */
-  lockAlongsideMain(): void {
+  lockAlongsideMain(): boolean {
     // Cancel unlocks wallet_unlock started; a lightning_unlock in flight is not the main wallet's.
     this.mainLockGeneration++;
-    if (this.session && this.session.mainAddress !== null) this.session = null;
+    if (!this.session || this.session.mainAddress === null) return false;
+    closeProvider(this.session.provider);
+    this.session = null;
+    return true;
   }
 
   /** Stacks address of the main wallet that unlocked this session, or null. */
@@ -543,7 +554,7 @@ class LightningManager {
     } catch {
       return "different-password";
     }
-    if (!(await derivesStacksAddress(mnemonic, keystore.network, mainAddress))) {
+    if (!(await derivesStacksAddress(mnemonic, mainAddress))) {
       return "other-wallet";
     }
     const encrypted = await encrypt(mnemonic, newPassword);
