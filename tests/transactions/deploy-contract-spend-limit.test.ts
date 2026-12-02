@@ -34,6 +34,19 @@ vi.mock("../../src/services/hiro-api.js", async (importOriginal) => {
   };
 });
 
+// Keep the real ~/.aibtc/nonce-state.json out of the test.
+vi.mock("../../src/services/nonce-tracker.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../src/services/nonce-tracker.js")>();
+  return {
+    ...actual,
+    getTrackedNonce: vi.fn(async () => null),
+    recordNonceUsed: vi.fn(async () => {}),
+    resetTrackedNonce: vi.fn(async () => {}),
+    reconcileWithChain: vi.fn(async () => {}),
+  };
+});
+
 const ADDRESS = "SP000000000000000000002Q6VF78";
 const account = { address: ADDRESS, privateKey: "not-used", network: "testnet" as const };
 const OPTIONS = { contractName: "demo", codeBody: "(define-read-only (hi) (ok u1))" };
