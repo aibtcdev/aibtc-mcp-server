@@ -21,6 +21,7 @@ vi.mock("../../src/services/x402.service.js", () => ({
   NETWORK: "mainnet",
   getPaymentGas: (config: { x402PaymentGas?: unknown } | undefined) => config?.x402PaymentGas,
   getL402Payment: (config: { l402Payment?: unknown } | undefined) => config?.l402Payment,
+  X402_DEDUP_TTL_MS: 60_000,
 }));
 
 vi.mock("../../src/utils/x402-recovery.js", () => ({
@@ -140,7 +141,9 @@ describe("execute_x402_endpoint canonical error handling", () => {
       url: "https://ln.example/report",
       autoApprove: true,
     })) as { content: Array<{ type: string; text: string }> };
-    const body = JSON.parse(result.content[0].text);
+    const text = result.content[0].text;
+    expect(text.startsWith("{"), text).toBe(true);
+    const body = JSON.parse(text);
 
     expect(body.message).toMatch(/Lightning invoice/);
     expect(body.note).toMatch(/lightning_status/);
