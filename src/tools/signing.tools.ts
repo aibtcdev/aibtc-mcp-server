@@ -66,6 +66,7 @@ import {
   TEST_NETWORK as BTC_TESTNET,
 } from "@scure/btc-signer";
 import { NETWORK } from "../config/networks.js";
+import { parseIntegerHint } from "../transactions/clarity-values.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import {
@@ -522,16 +523,10 @@ export function jsonToClarityValue(value: unknown): ClarityValue {
   if (isTypedValue(value)) {
     switch (value.type) {
       case "uint":
-        if (typeof value.value !== "number" && typeof value.value !== "string") {
-          throw new Error("uint type requires a numeric value");
-        }
-        return uintCV(BigInt(value.value));
+        return uintCV(parseIntegerHint(value.value, "uint"));
 
       case "int":
-        if (typeof value.value !== "number" && typeof value.value !== "string") {
-          throw new Error("int type requires a numeric value");
-        }
-        return intCV(BigInt(value.value));
+        return intCV(parseIntegerHint(value.value, "int"));
 
       case "principal":
         if (typeof value.value !== "string") {
@@ -609,8 +604,11 @@ export function jsonToClarityValue(value: unknown): ClarityValue {
   }
 
   if (typeof value === "number") {
-    // Use intCV for implicit numbers (can be negative)
-    return intCV(BigInt(Math.floor(value)));
+    // Use intCV for implicit numbers (can be negative); never round
+    if (!Number.isInteger(value)) {
+      throw new Error(`Cannot convert non-integer number to Clarity int: ${value}`);
+    }
+    return intCV(BigInt(value));
   }
 
   if (typeof value === "string") {

@@ -18,6 +18,20 @@ import {
 } from "@stacks/transactions";
 
 /**
+ * Parse a uint/int type-hint value. Accepts an integer number or a non-empty
+ * decimal string; BigInt() alone would turn true into 1n and "" into 0n.
+ */
+export function parseIntegerHint(value: unknown, typeName: string): bigint {
+  if (typeof value === "number" && Number.isInteger(value)) {
+    return BigInt(value);
+  }
+  if (typeof value === "string" && /^-?\d+$/.test(value)) {
+    return BigInt(value);
+  }
+  throw new Error(`${typeName} type requires an integer number or decimal string`);
+}
+
+/**
  * Parse a JSON argument into a ClarityValue
  * Supports: string, number, boolean, principal, buffer, list, tuple, optional
  */
@@ -57,14 +71,19 @@ export function parseArgToClarityValue(arg: unknown): ClarityValue {
   if (typeof arg === "object") {
     const obj = arg as Record<string, unknown>;
 
+    // {"type":"none"} carries no value
+    if (obj.type === "none" && Object.keys(obj).length === 1) {
+      return noneCV();
+    }
+
     // Check for typed values with explicit type field
     if ("type" in obj && "value" in obj) {
       const typedArg = obj as { type: string; value: unknown };
       switch (typedArg.type) {
         case "uint":
-          return uintCV(BigInt(typedArg.value as string | number));
+          return uintCV(parseIntegerHint(typedArg.value, "uint"));
         case "int":
-          return intCV(BigInt(typedArg.value as string | number));
+          return intCV(parseIntegerHint(typedArg.value, "int"));
         case "string-ascii":
           return stringAsciiCV(typedArg.value as string);
         case "string-utf8":
@@ -78,6 +97,7 @@ export function parseArgToClarityValue(arg: unknown): ClarityValue {
           return boolCV(typedArg.value);
         case "principal":
           return principalCV(typedArg.value as string);
+        case "buff":
         case "buffer": {
           // Strip optional 0x/0X prefix — without this, Buffer.from("0x...", "hex")
           // silently produces an empty buffer (aibtcdev/landing-page#1012 Finding 2)
