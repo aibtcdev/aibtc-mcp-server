@@ -28,7 +28,6 @@ import { createJsonResponse } from "../utils/formatting.js";
 import { createErrorResponse } from "../utils/errors.js";
 import { stacksAddressSchema } from "../utils/stacks-address.js";
 
-
 async function resolveAddress(provided?: string): Promise<string> {
   if (provided) return provided;
   const wm = getWalletManager();

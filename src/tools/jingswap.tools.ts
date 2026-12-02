@@ -10,10 +10,7 @@ import { getAccount, NETWORK } from "../services/x402.service.js";
 import { callContract } from "../transactions/builder.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
-// Addresses go into the Jingswap API path (the request carries x-api-key), so they are
-// validated in the schema AND again when building the path segment.
 import { stacksPrincipalSchema, principalPathSegment } from "../utils/stacks-address.js";
-
 
 const JINGSWAP_API =
   process.env.JINGSWAP_API_URL || "https://faktory-dao-backend.vercel.app";
@@ -60,7 +57,7 @@ const DEFAULT_MARKET = "sbtc-stx";
 
 function getMarket(market?: string): MarketConfig {
   const key = market || DEFAULT_MARKET;
-  const config = MARKETS[key];
+  const config = Object.hasOwn(MARKETS, key) ? MARKETS[key] : undefined;
   if (!config) throw new Error(`Unknown market "${key}". Available: ${Object.keys(MARKETS).join(", ")}`);
   return config;
 }
@@ -147,7 +144,7 @@ export function registerJingswapTools(server: McpServer): void {
         "Get the list of token B and sBTC depositors for a specific auction cycle. " +
         "Returns arrays of Stacks addresses on each side. Max 50 depositors per side.",
       inputSchema: z.object({
-        cycle: z.number().describe("Cycle number to query"),
+        cycle: z.number().int().nonnegative().describe("Cycle number to query"),
         market: z.string().optional().describe('Market: "sbtc-stx" (default) or "sbtc-usdcx"'),
       }),
     },
@@ -170,7 +167,7 @@ export function registerJingswapTools(server: McpServer): void {
       description:
         "Get a specific user's deposit amounts (token B and sBTC) for a given auction cycle.",
       inputSchema: z.object({
-        cycle: z.number().describe("Cycle number"),
+        cycle: z.number().int().nonnegative().describe("Cycle number"),
         address: stacksPrincipalSchema.describe("Stacks address or contract principal of the depositor"),
         market: z.string().optional().describe('Market: "sbtc-stx" (default) or "sbtc-usdcx"'),
       }),
@@ -178,6 +175,8 @@ export function registerJingswapTools(server: McpServer): void {
     async ({ cycle, address, market }) => {
       try {
         const m = getMarket(market);
+        // The address goes into the API path (the request carries x-api-key): validated in
+        // the schema and again by principalPathSegment.
         const data = await jingswapGet(`/api/auction/deposit/${cycle}/${principalPathSegment(address)}${apiContractParam(m)}`);
         return createJsonResponse(data);
       } catch (error) {
@@ -196,7 +195,7 @@ export function registerJingswapTools(server: McpServer): void {
         "amounts cleared, fees, and the block height at which settlement occurred. " +
         "Returns null settlement if the cycle hasn't been settled yet.",
       inputSchema: z.object({
-        cycle: z.number().describe("Cycle number to query"),
+        cycle: z.number().int().nonnegative().describe("Cycle number to query"),
         market: z.string().optional().describe('Market: "sbtc-stx" (default) or "sbtc-usdcx"'),
       }),
     },
