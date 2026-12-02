@@ -125,7 +125,7 @@ describe("x402 payment nonce tracking (#806)", () => {
     mockMakeContractCall.mockResolvedValue({ serialize: () => "040506", txid: () => TXID });
   });
 
-type Retry = "ok" | "rejected" | "timeout";
+type Retry = "ok" | "rejected" | "rejected-settled" | "paid-402" | "timeout";
 
   /** Build a client whose first call 402s; the paid retry then behaves as `retry`. */
   async function paidClient(
@@ -165,13 +165,33 @@ type Retry = "ok" | "rejected" | "timeout";
         err.config = config;
         throw err;
       }
-      if (retry === "rejected") {
+      if (retry === "paid-402") {
+        // The endpoint 402s again after payment, but its body names the tx.
+        const err = new Error("payment required") as Error & { response: unknown; config: unknown };
+        err.config = config;
+        err.response = {
+          status: 402,
+          statusText: "Payment Required",
+          headers: {},
+          data: { error: "payment required", transaction: SETTLED_TXID },
+          config,
+        };
+        throw err;
+      }
+      if (retry === "rejected" || retry === "rejected-settled") {
         const err = new Error("payment rejected") as Error & { response: unknown; config: unknown };
         err.config = config;
         err.response = {
           status: 400,
           statusText: "Bad Request",
-          headers: {},
+          headers:
+            retry === "rejected-settled"
+              ? {
+                  "payment-response": Buffer.from(
+                    JSON.stringify({ success: true, transaction: SETTLED_TXID })
+                  ).toString("base64"),
+                }
+              : {},
           data: { error: "invalid_payment" },
           config,
         };
@@ -255,5 +275,26 @@ type Retry = "ok" | "rejected" | "timeout";
     await expect(client.get("/paid")).rejects.toThrow(/payment rejected/);
     expect(mockMakeSTXTokenTransfer).toHaveBeenCalledTimes(1);
     expect(mockRecordNonceUsed).not.toHaveBeenCalled();
+  });
+
+  it("records the nonce when a 4xx carries a payment-response settlement", async () => {
+    const client = await paidClient("STX", "1000", "rejected-settled");
+    await expect(client.get("/paid")).rejects.toThrow(/payment rejected/);
+    expect(mockRecordNonceUsed).toHaveBeenCalledWith(ACCOUNT.address, 42, SETTLED_TXID);
+  });
+
+  it("records the nonce when a post-payment 402 body names the transaction", async () => {
+    const client = await paidClient("STX", "1000", "paid-402");
+    await expect(client.get("/paid")).rejects.toThrow();
+    expect(mockRecordNonceUsed).toHaveBeenCalledWith(ACCOUNT.address, 42, SETTLED_TXID);
+  });
+
+  it("still returns the paid response when recording the nonce fails", async () => {
+    mockRecordNonceUsed.mockRejectedValue(new Error("disk full"));
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await payOnce("STX", "1000");
+    expect(mockRecordNonceUsed).toHaveBeenCalledTimes(1);
+    expect(errSpy).toHaveBeenCalled();
+    errSpy.mockRestore();
   });
 });

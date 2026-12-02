@@ -588,26 +588,50 @@ class X402RetryError extends Error {
 }
 
 /**
- * Whether a failed paid retry consumed its payment nonce. Only an explicit 4xx
- * from the endpoint, with no payment status showing the tx went out, proves
- * the payment was never broadcast.
+ * Whether a failed paid retry consumed its payment nonce. x402 endpoints can
+ * settle the payment before their handler answers, so an error status alone
+ * proves nothing: a txid in the payment status, the `payment-response` header
+ * or the body's `transaction` means it went out. Only a 4xx with none of these
+ * counts as never broadcast; anything else (timeout, network error, 5xx) is
+ * treated as sent.
  */
 function paymentNonceOutcome(error: unknown): { spent: boolean; txid?: string } {
+  type ErrResponse = { status?: number; headers?: Record<string, unknown>; data?: unknown };
   const err = error as {
-    response?: { status?: number };
-    x402RetryHttpStatus?: number;
+    response?: ErrResponse;
+    x402RetryResponse?: ErrResponse;
     x402PaymentStatus?: { status?: string; txid?: string };
   };
   const status = err?.x402PaymentStatus;
-  if (status) {
-    if (status.txid) return { spent: true, txid: status.txid };
-    return { spent: status.status !== "failed" };
+  if (status?.txid) return { spent: true, txid: status.txid };
+
+  const response = err?.response ?? err?.x402RetryResponse;
+  const header = response?.headers?.[X402_HEADERS.PAYMENT_RESPONSE];
+  const settledTxid =
+    decodePaymentResponse(typeof header === "string" ? header : undefined)?.transaction ||
+    (response?.data as { transaction?: unknown } | undefined)?.transaction;
+  if (typeof settledTxid === "string" && settledTxid !== "") {
+    return { spent: true, txid: settledTxid };
   }
-  const httpStatus = err?.response?.status ?? err?.x402RetryHttpStatus;
+
+  if (status) return { spent: status.status !== "failed" };
+  const httpStatus = response?.status;
   if (httpStatus !== undefined && httpStatus >= 400 && httpStatus < 500) {
     return { spent: false };
   }
   return { spent: true };
+}
+
+/**
+ * Record a sent payment's nonce. Bookkeeping only: a failure is logged and
+ * never replaces the endpoint's response or error (as advancePendingNonce).
+ */
+async function recordPaymentNonce(address: string, nonce: bigint, txid: string): Promise<void> {
+  try {
+    await recordNonceUsed(address, Number(nonce), txid);
+  } catch (err) {
+    console.error(`[nonce] Failed to record x402 payment nonce ${nonce} for ${address}:`, err);
+  }
 }
 
 export async function createApiClient(baseUrl?: string, options?: CreateApiClientOptions): Promise<AxiosInstance> {
@@ -889,7 +913,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         }
 
         (retryError as any).config = error.config;
-        (retryError as any).x402RetryHttpStatus = error.response.status;
+        (retryError as any).x402RetryResponse = error.response;
         return Promise.reject(retryError);
       }
 
@@ -1106,14 +1130,14 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         } catch (retryError) {
           const outcome = paymentNonceOutcome(retryError);
           if (outcome.spent) {
-            await recordNonceUsed(acct.address, Number(nonce), outcome.txid ?? signedTxid);
+            await recordPaymentNonce(acct.address, nonce, outcome.txid ?? signedTxid);
           }
           throw new X402RetryError(retryError);
         }
         const settlement = decodePaymentResponse(
           response.headers?.[X402_HEADERS.PAYMENT_RESPONSE]
         );
-        await recordNonceUsed(acct.address, Number(nonce), settlement?.transaction || signedTxid);
+        await recordPaymentNonce(acct.address, nonce, settlement?.transaction || signedTxid);
         return response;
       } catch (paymentError) {
         // A failure of the paid request itself surfaces unchanged.
