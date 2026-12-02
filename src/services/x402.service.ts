@@ -12,6 +12,7 @@ import {
 } from "@stacks/transactions";
 import {
   decodePaymentRequired,
+  decodePaymentResponse,
   encodePaymentPayload,
   generatePaymentId,
   buildPaymentIdentifierExtension,
@@ -23,7 +24,8 @@ import { generateWallet, getStxAddress } from "@stacks/wallet-sdk";
 import { NETWORK, API_URL, getStacksNetwork, type Network } from "../config/networks.js";
 import { getNetworkFromStacksChainId } from "../config/caip.js";
 import type { Account } from "../transactions/builder.js";
-import { getNextNonce, advancePendingNonce } from "../transactions/builder.js";
+import { getNextNonce } from "../transactions/builder.js";
+import { recordNonceUsed } from "./nonce-tracker.js";
 import { getWalletManager } from "./wallet-manager.js";
 import { getSpendLimiter, type SpendReservation } from "./spend-limiter.js";
 import { formatStx, formatSbtc } from "../utils/formatting.js";
@@ -578,6 +580,36 @@ function canonicalRequestUrl(config: unknown): string {
  * Create an API client with x402 payment interceptor.
  * Creates a fresh client instance per call with max-1-payment-attempt guard.
  */
+/** Carries a failure of the paid retry past the payment handler's own catch. */
+class X402RetryError extends Error {
+  constructor(readonly cause: unknown) {
+    super("x402 paid request failed");
+  }
+}
+
+/**
+ * Whether a failed paid retry consumed its payment nonce. Only an explicit 4xx
+ * from the endpoint, with no payment status showing the tx went out, proves
+ * the payment was never broadcast.
+ */
+function paymentNonceOutcome(error: unknown): { spent: boolean; txid?: string } {
+  const err = error as {
+    response?: { status?: number };
+    x402RetryHttpStatus?: number;
+    x402PaymentStatus?: { status?: string; txid?: string };
+  };
+  const status = err?.x402PaymentStatus;
+  if (status) {
+    if (status.txid) return { spent: true, txid: status.txid };
+    return { spent: status.status !== "failed" };
+  }
+  const httpStatus = err?.response?.status ?? err?.x402RetryHttpStatus;
+  if (httpStatus !== undefined && httpStatus >= 400 && httpStatus < 500) {
+    return { spent: false };
+  }
+  return { spent: true };
+}
+
 export async function createApiClient(baseUrl?: string, options?: CreateApiClientOptions): Promise<AxiosInstance> {
   const url = baseUrl || API_URL;
   const toolName = options?.toolName ?? "createApiClient";
@@ -857,6 +889,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         }
 
         (retryError as any).config = error.config;
+        (retryError as any).x402RetryHttpStatus = error.response.status;
         return Promise.reject(retryError);
       }
 
@@ -1060,15 +1093,31 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         originalRequest.headers[X402_HEADERS.PAYMENT_SIGNATURE] = encodedPayload;
         originalRequest.x402PaymentGas = { sponsored, feeUstx: fee.toString() };
 
-        // Record the nonce only once the paid request succeeds: a facilitator
-        // that rejects the payment never broadcasts it, and recording it would
-        // make the next builder skip it and leave a nonce gap.
-        const txid = transaction.txid();
-        return axiosInstance.request(originalRequest).then((response) => {
-          advancePendingNonce(acct.address, nonce, txid);
-          return response;
-        });
+        // Once the signed payment is sent, its nonce counts as used, the same
+        // rule the spend limiter follows: it is recorded on success and on any
+        // failure (timeout, network error, 5xx) except an explicit rejection,
+        // which proves the facilitator never broadcast it. A sponsored tx's
+        // txid changes when the relay co-signs, so only the settlement's txid
+        // is recorded for it.
+        const signedTxid = sponsored ? "" : transaction.txid();
+        let response;
+        try {
+          response = await axiosInstance.request(originalRequest);
+        } catch (retryError) {
+          const outcome = paymentNonceOutcome(retryError);
+          if (outcome.spent) {
+            await recordNonceUsed(acct.address, Number(nonce), outcome.txid ?? signedTxid);
+          }
+          throw new X402RetryError(retryError);
+        }
+        const settlement = decodePaymentResponse(
+          response.headers?.[X402_HEADERS.PAYMENT_RESPONSE]
+        );
+        await recordNonceUsed(acct.address, Number(nonce), settlement?.transaction || signedTxid);
+        return response;
       } catch (paymentError) {
+        // A failure of the paid request itself surfaces unchanged.
+        if (paymentError instanceof X402RetryError) return Promise.reject(paymentError.cause);
         if (reservation) await getSpendLimiter().release(reservation);
         return Promise.reject(
           new Error(

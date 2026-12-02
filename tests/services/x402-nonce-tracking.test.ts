@@ -12,7 +12,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
  * `sender_nonce_duplicate`.
  *
  * These tests pin the contract: both builders receive a nonce sourced from the
- * tracker, and that nonce is recorded only once the paid request succeeds.
+ * tracker, and once the signed payment is sent its nonce is recorded as used
+ * unless the endpoint explicitly rejects the payment.
  */
 
 vi.mock("../../src/services/spend-limiter.js", async (importOriginal) => {
@@ -31,7 +32,7 @@ vi.mock("../../src/utils/fee.js", async (importOriginal) => {
 const mockMakeContractCall = vi.fn();
 const mockMakeSTXTokenTransfer = vi.fn();
 const mockGetNextNonce = vi.fn();
-const mockAdvancePendingNonce = vi.fn();
+const mockRecordNonceUsed = vi.fn();
 const mockGetHiroApi = vi.fn();
 const mockGetBalance = vi.fn();
 const mockGetStxBalance = vi.fn();
@@ -49,7 +50,10 @@ vi.mock("@stacks/transactions", async (orig) => {
 
 vi.mock("../../src/transactions/builder.js", () => ({
   getNextNonce: (...args: unknown[]) => mockGetNextNonce(...args),
-  advancePendingNonce: (...args: unknown[]) => mockAdvancePendingNonce(...args),
+}));
+
+vi.mock("../../src/services/nonce-tracker.js", () => ({
+  recordNonceUsed: (...args: unknown[]) => mockRecordNonceUsed(...args),
 }));
 
 vi.mock("../../src/services/hiro-api.js", () => ({
@@ -75,9 +79,11 @@ const ACCOUNT = {
 const PAY_TO = "SP2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7";
 const TRACKED_NONCE = 42n;
 const TXID = "ab".repeat(32);
+const SETTLED_TXID = "cd".repeat(32);
+const SPONSOR = "SP3FBR2AGK5H9QBDH3EEN6DF8EK8JY7RX8QJ5SVTE";
 
 /** A 402 response advertising one payable option, then a plain 200. */
-function paymentRequired(asset: string, amount: string) {
+function paymentRequired(asset: string, amount: string, extra: Record<string, unknown> = {}) {
   return {
     x402Version: 2,
     error: "payment required",
@@ -90,7 +96,7 @@ function paymentRequired(asset: string, amount: string) {
         amount,
         payTo: PAY_TO,
         maxTimeoutSeconds: 300,
-        extra: {},
+        extra,
       },
     ],
   };
@@ -101,6 +107,7 @@ describe("x402 payment nonce tracking (#806)", () => {
     vi.clearAllMocks();
     mockGetActiveAccount.mockResolvedValue(ACCOUNT);
     mockGetNextNonce.mockResolvedValue(TRACKED_NONCE);
+    mockRecordNonceUsed.mockResolvedValue(undefined);
     mockGetHiroApi.mockReturnValue({
       getStxBalance: mockGetStxBalance,
       getMempoolFees: mockGetMempoolFees,
@@ -118,11 +125,19 @@ describe("x402 payment nonce tracking (#806)", () => {
     mockMakeContractCall.mockResolvedValue({ serialize: () => "040506", txid: () => TXID });
   });
 
-  /** Build a client whose first call 402s; the paid retry succeeds or fails. */
-  async function paidClient(asset: string, amount: string, retryFails = false) {
+type Retry = "ok" | "rejected" | "timeout";
+
+  /** Build a client whose first call 402s; the paid retry then behaves as `retry`. */
+  async function paidClient(
+    asset: string,
+    amount: string,
+    retry: Retry = "ok",
+    opts: { extra?: Record<string, unknown>; settledTxid?: string } = {}
+  ) {
     let calls = 0;
     const client = await createApiClient("https://example.test");
-    // Replace the adapter: first call 402s, retry succeeds.
+    const required = paymentRequired(asset, amount, opts.extra);
+    // Replace the adapter: first call 402s, then the paid retry.
     client.defaults.adapter = async (config) => {
       calls += 1;
       if (calls === 1) {
@@ -134,16 +149,23 @@ describe("x402 payment nonce tracking (#806)", () => {
           headers: {
             "content-type": "application/json",
             // The interceptor decodes requirements from this base64 header.
-            "payment-required": Buffer.from(
-              JSON.stringify(paymentRequired(asset, amount))
-            ).toString("base64"),
+            "payment-required": Buffer.from(JSON.stringify(required)).toString("base64"),
           },
-          data: paymentRequired(asset, amount),
+          data: required,
           config,
         };
         throw err;
       }
-      if (retryFails) {
+      if (retry === "timeout") {
+        const err = new Error("timeout of 120000ms exceeded") as Error & {
+          code: string;
+          config: unknown;
+        };
+        err.code = "ECONNABORTED";
+        err.config = config;
+        throw err;
+      }
+      if (retry === "rejected") {
         const err = new Error("payment rejected") as Error & { response: unknown; config: unknown };
         err.config = config;
         err.response = {
@@ -159,7 +181,13 @@ describe("x402 payment nonce tracking (#806)", () => {
         data: { ok: true },
         status: 200,
         statusText: "OK",
-        headers: {},
+        headers: opts.settledTxid
+          ? {
+              "payment-response": Buffer.from(
+                JSON.stringify({ success: true, transaction: opts.settledTxid })
+              ).toString("base64"),
+            }
+          : {},
         config,
       };
     };
@@ -196,15 +224,36 @@ describe("x402 payment nonce tracking (#806)", () => {
     expect(mockGetNextNonce).toHaveBeenCalledWith(ACCOUNT.address, ACCOUNT.network);
   });
 
-  it("advances the tracker with the payment txid once the paid request succeeds", async () => {
+  it("records the nonce with the signed txid once the paid request succeeds", async () => {
     await payOnce("STX", "1000");
-    expect(mockAdvancePendingNonce).toHaveBeenCalledWith(ACCOUNT.address, TRACKED_NONCE, TXID);
+    expect(mockRecordNonceUsed).toHaveBeenCalledWith(ACCOUNT.address, 42, TXID);
   });
 
-  it("does not advance the tracker when the paid request is rejected", async () => {
-    const client = await paidClient("STX", "1000", true);
-    await expect(client.get("/paid")).rejects.toThrow();
+  it("records a sponsored payment with the settlement txid, not the pre-sponsor one", async () => {
+    const client = await paidClient("STX", "1000", "ok", {
+      extra: { feePayer: SPONSOR },
+      settledTxid: SETTLED_TXID,
+    });
+    await expect(client.get("/paid")).resolves.toMatchObject({ status: 200 });
+    expect(mockRecordNonceUsed).toHaveBeenCalledWith(ACCOUNT.address, 42, SETTLED_TXID);
+  });
+
+  it("records a sponsored payment with an empty txid when no settlement header is returned", async () => {
+    const client = await paidClient("STX", "1000", "ok", { extra: { feePayer: SPONSOR } });
+    await expect(client.get("/paid")).resolves.toMatchObject({ status: 200 });
+    expect(mockRecordNonceUsed).toHaveBeenCalledWith(ACCOUNT.address, 42, "");
+  });
+
+  it("records the nonce when the paid request times out", async () => {
+    const client = await paidClient("STX", "1000", "timeout");
+    await expect(client.get("/paid")).rejects.toThrow(/timeout/);
+    expect(mockRecordNonceUsed).toHaveBeenCalledWith(ACCOUNT.address, 42, TXID);
+  });
+
+  it("does not record the nonce when the endpoint explicitly rejects the payment", async () => {
+    const client = await paidClient("STX", "1000", "rejected");
+    await expect(client.get("/paid")).rejects.toThrow(/payment rejected/);
     expect(mockMakeSTXTokenTransfer).toHaveBeenCalledTimes(1);
-    expect(mockAdvancePendingNonce).not.toHaveBeenCalled();
+    expect(mockRecordNonceUsed).not.toHaveBeenCalled();
   });
 });
