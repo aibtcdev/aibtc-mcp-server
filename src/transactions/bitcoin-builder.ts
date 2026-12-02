@@ -66,6 +66,11 @@ export interface BuildBtcTransactionResult {
    */
   change: number;
   /**
+   * Sats paid to the miner above the requested rate because change was
+   * below dust and dropped (0 when there is a change output)
+   */
+  dustAbsorbed: number;
+  /**
    * Transaction size estimate in virtual bytes
    */
   vsize: number;
@@ -234,6 +239,15 @@ export function buildBtcTransaction(
   const finalFee = hasChange ? finalFeeWithChange : selectedTotal - amount;
 
   const finalChange = hasChange ? changeAmount : 0;
+  const dustAbsorbed = hasChange
+    ? 0
+    : Math.max(0, finalFee - Math.ceil(finalVsize * feeRate));
+
+  if (finalFee <= 0 || selectedTotal < amount + finalFee) {
+    throw new Error(
+      `Insufficient funds after UTXO selection: have ${selectedTotal} sats, need ${amount + finalFee} sats`
+    );
+  }
 
   // Build the transaction
   const btcNetwork = getBtcNetwork(network);
@@ -266,6 +280,7 @@ export function buildBtcTransaction(
     tx,
     fee: finalFee,
     change: finalChange,
+    dustAbsorbed,
     vsize: finalVsize,
     inputUtxos: selectedUtxos,
   };
@@ -342,7 +357,7 @@ export function signBtcTransaction(
 export function buildAndSignBtcTransaction(
   options: BuildBtcTransactionOptions,
   privateKey: Uint8Array
-): SignBtcTransactionResult & { fee: number; change: number } {
+): SignBtcTransactionResult & { fee: number; change: number; dustAbsorbed: number } {
   const buildResult = buildBtcTransaction(options);
   const signResult = signBtcTransaction(buildResult.tx, privateKey);
 
@@ -350,5 +365,6 @@ export function buildAndSignBtcTransaction(
     ...signResult,
     fee: buildResult.fee,
     change: buildResult.change,
+    dustAbsorbed: buildResult.dustAbsorbed,
   };
 }

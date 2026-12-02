@@ -621,6 +621,8 @@ describe("bitcoin-builder", () => {
       // Reporting the one-output estimate instead would give ceil(109.5 * 10) = 1095.
       const actualFee = 10000n - outputTotal(result.tx);
       expect(BigInt(result.fee)).toBe(actualFee);
+      // 1600 paid vs the 1095 one-output estimate: 505 sats of dust absorbed.
+      expect(result.dustAbsorbed).toBe(505);
     });
 
     it("reports the fee actually paid when change is above dust", () => {
@@ -645,6 +647,7 @@ describe("bitcoin-builder", () => {
       expect(result.change).toBeGreaterThan(546);
       const actualFee = 100000n - outputTotal(result.tx);
       expect(BigInt(result.fee)).toBe(actualFee);
+      expect(result.dustAbsorbed).toBe(0);
     });
   });
 });
