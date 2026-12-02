@@ -114,6 +114,10 @@ export class SparkLightningProvider implements LightningProvider {
     return new SparkLightningProvider(wallet, network);
   }
 
+  async close(): Promise<void> {
+    await this.wallet.cleanupConnections();
+  }
+
   async payInvoice(
     bolt11: string,
     maxFeeSats?: number

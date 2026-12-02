@@ -10,6 +10,7 @@ import fs from "fs/promises";
 import path from "path";
 import os from "os";
 import { generateMnemonic, validateMnemonic } from "@scure/bip39";
+import { generateWallet, getStxAddress } from "@stacks/wallet-sdk";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import {
   encrypt,
@@ -98,6 +99,32 @@ export interface LightningStatus {
   lightningAddress?: string | null;
   depositAddress?: string;
   balanceSats?: number;
+  /** Why the last unlock attempt failed, when the wallet is locked. */
+  lastUnlockError?: string;
+}
+
+/**
+ * Thrown when wallet_unlock's alongside unlock finds a Lightning wallet that
+ * was not derived from the main wallet being unlocked.
+ */
+export class LightningWalletMismatchError extends WalletError {
+  constructor() {
+    super("The Lightning wallet was not derived from this wallet's mnemonic.");
+    this.name = "LightningWalletMismatchError";
+  }
+}
+
+/** Does `mnemonic` derive the Stacks address `address` (account 0)? */
+async function derivesStacksAddress(mnemonic: string, network: Network, address: string): Promise<boolean> {
+  const wallet = await generateWallet({ secretKey: mnemonic, password: "" });
+  return getStxAddress(wallet.accounts[0], network) === address;
+}
+
+/** Close a provider's connections; a failure is logged, the session is already gone. */
+function closeProvider(provider: LightningProvider): void {
+  provider.close?.().catch((error: unknown) => {
+    console.error(`[lightning] closing Spark connections failed: ${error instanceof Error ? error.message : String(error)}`);
+  });
 }
 
 /**
@@ -108,6 +135,10 @@ class LightningManager {
   private session: LightningSession | null = null;
   /** Bumped by lock(), so an unlock still starting Spark can't revive a locked session. */
   private lockGeneration = 0;
+  /** Serializes unlocks (see unlock()). */
+  private unlockQueue: Promise<void> = Promise.resolve();
+  /** Why the last unlock failed, for lightning_status (cleared on success). */
+  private lastUnlockError: string | null = null;
 
   private constructor() {}
 
@@ -330,7 +361,38 @@ class LightningManager {
    * Unlock the Lightning wallet by decrypting the keystore and initializing
    * a SparkWallet session in-memory.
    */
-  async unlock(password: string): Promise<LightningUnlockResult> {
+  /**
+   * Unlock the Lightning wallet by decrypting the keystore and initializing
+   * a SparkWallet session in-memory. Unlocks run one at a time, so a retry
+   * never starts a second Spark wallet next to one still initializing.
+   *
+   * `mainAddress`: only unlock if this Lightning wallet was derived from the
+   * main wallet with that Stacks address (same mnemonic), else throw
+   * LightningWalletMismatchError. Used when wallet_unlock unlocks it alongside.
+   */
+  async unlock(
+    password: string,
+    options: { mainAddress?: string } = {}
+  ): Promise<LightningUnlockResult> {
+    const run = this.unlockQueue.then(() => this.unlockNow(password, options));
+    this.unlockQueue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    try {
+      const result = await run;
+      this.lastUnlockError = null;
+      return result;
+    } catch (error) {
+      this.lastUnlockError = error instanceof Error ? error.message : String(error);
+      throw error;
+    }
+  }
+
+  private async unlockNow(
+    password: string,
+    { mainAddress }: { mainAddress?: string }
+  ): Promise<LightningUnlockResult> {
     if (!(await this.keystoreExists())) {
       throw new WalletError(
         "No Lightning wallet found. Use lightning_create or lightning_import to set one up."
@@ -346,22 +408,33 @@ class LightningManager {
     } catch {
       throw new InvalidPasswordError();
     }
+    if (mainAddress && !(await derivesStacksAddress(mnemonic, keystore.network, mainAddress))) {
+      throw new LightningWalletMismatchError();
+    }
 
     const provider = await SparkLightningProvider.initialize(
       mnemonic,
       keystore.network
     );
 
-    // Read the balance before opening the session, so a failure here leaves
-    // the wallet locked rather than paying while reported as locked.
-    const balance = await provider.getBalance();
-    const lightningAddress = await this.safeLightningAddress(provider);
-
-    if (generation !== this.lockGeneration) {
-      throw new WalletError(
-        "Lightning unlock cancelled: the wallet was locked while Spark was starting."
-      );
+    let balance: { balanceSats: number };
+    let lightningAddress: string | null;
+    try {
+      // Read the balance before opening the session, so a failure here leaves
+      // the wallet locked rather than paying while reported as locked.
+      balance = await provider.getBalance();
+      lightningAddress = await this.safeLightningAddress(provider);
+      if (generation !== this.lockGeneration) {
+        throw new WalletError(
+          "Lightning unlock cancelled: the wallet was locked while Spark was starting."
+        );
+      }
+    } catch (error) {
+      closeProvider(provider);
+      throw error;
     }
+
+    if (this.session) closeProvider(this.session.provider);
     this.session = {
       walletId: keystore.walletId,
       name: keystore.name,
@@ -377,25 +450,27 @@ class LightningManager {
   }
 
   /**
-   * Clear the in-memory session.
+   * Clear the in-memory session, close its Spark connections, and cancel any
+   * unlock still starting Spark.
    */
   lock(): void {
+    if (this.session) closeProvider(this.session.provider);
     this.session = null;
     this.lockGeneration++;
   }
 
   /**
-   * Re-encrypt the Lightning keystore under `newPassword` when it is
-   * encrypted under `oldPassword` (the keystore wallet_create/wallet_import
-   * derive shares the main wallet's password). Called after the main wallet's
-   * password is rotated so wallet_unlock keeps unlocking both.
-   * Returns "none" with no keystore, "different-password" when `oldPassword`
-   * does not decrypt it (left unchanged).
+   * After the main wallet's password is rotated, re-encrypt the Lightning
+   * keystore under the new password when it was derived from that main wallet
+   * (`mainAddress`, same mnemonic) and is encrypted under `oldPassword`, so
+   * wallet_unlock keeps unlocking both. Any other keystore is left unchanged.
+   * The original keystore is restored if the write cannot be verified.
    */
   async rotatePassword(
     oldPassword: string,
-    newPassword: string
-  ): Promise<"rotated" | "different-password" | "none"> {
+    newPassword: string,
+    mainAddress: string
+  ): Promise<"rotated" | "different-password" | "other-wallet" | "none"> {
     if (!(await this.keystoreExists())) return "none";
     const keystore = await this.readKeystore();
     let mnemonic: string;
@@ -404,11 +479,21 @@ class LightningManager {
     } catch {
       return "different-password";
     }
+    if (!(await derivesStacksAddress(mnemonic, keystore.network, mainAddress))) {
+      return "other-wallet";
+    }
     const encrypted = await encrypt(mnemonic, newPassword);
     await this.writeKeystore({ ...keystore, encrypted });
-    const verify = await this.readKeystore();
-    if ((await decrypt(verify.encrypted, newPassword)) !== mnemonic) {
-      throw new WalletError("Lightning keystore re-encryption failed verification.");
+    try {
+      const verify = await this.readKeystore();
+      if ((await decrypt(verify.encrypted, newPassword)) !== mnemonic) {
+        throw new Error("decrypted mnemonic does not match");
+      }
+    } catch (error) {
+      await this.writeKeystore(keystore);
+      throw new WalletError(
+        `Lightning keystore re-encryption failed verification and was restored to the old password: ${error instanceof Error ? error.message : String(error)}`
+      );
     }
     return "rotated";
   }
@@ -448,6 +533,7 @@ class LightningManager {
         walletId: keystore.walletId,
         name: keystore.name,
         network: keystore.network,
+        ...(this.lastUnlockError && { lastUnlockError: this.lastUnlockError }),
       };
     }
 

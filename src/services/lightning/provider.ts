@@ -6,6 +6,9 @@
  */
 
 export interface LightningProvider {
+  /** Release network connections when the session ends (optional). */
+  close?(): Promise<void>;
+
   /**
    * Pay a BOLT-11 Lightning invoice.
    *

@@ -1267,6 +1267,8 @@ export type ProbeResultPaymentRequired = {
   maxTimeoutSeconds?: number;
   /** Present when the endpoint also accepts L402 (Lightning). */
   l402?: L402Quote;
+  /** The endpoint sent an L402 challenge that could not be read (why). */
+  l402Unavailable?: string;
 };
 
 /** Price of an L402 (Lightning) challenge, decoded from its BOLT-11 invoice. */
@@ -1580,7 +1582,14 @@ export async function probeEndpoint(options: {
       if (paymentRequired?.accepts?.length) {
         // Pick the requested asset, or the first one we can actually pay —
         // NOT blindly accepts[0], which quoted USDCx to sBTC-only wallets (#613).
-        const acceptedPayment = selectPaymentOption(paymentRequired.accepts, preferredAsset);
+        let acceptedPayment: PaymentRequirementsV2;
+        try {
+          acceptedPayment = selectPaymentOption(paymentRequired.accepts, preferredAsset);
+        } catch (selectError) {
+          // Nothing payable on Stacks: the interceptor pays the L402 challenge.
+          if (l402 && !preferredAsset) return { type: 'l402_required', endpoint: url, ...l402 };
+          throw selectError;
+        }
 
         // Convert CAIP-2 network identifier to human-readable format
         const network = getNetworkFromStacksChainId(acceptedPayment.network) ?? NETWORK;
@@ -1597,6 +1606,9 @@ export async function probeEndpoint(options: {
           maxTimeoutSeconds: acceptedPayment.maxTimeoutSeconds,
           accepts: summarizePaymentOptions(paymentRequired.accepts),
           ...(l402 && { l402 }),
+          ...(l402Error !== undefined && {
+            l402Unavailable: l402Error instanceof Error ? l402Error.message : String(l402Error),
+          }),
         };
       }
 
@@ -1628,6 +1640,7 @@ export async function probeEndpoint(options: {
       // This client signs x402 only from the v2 header, so the interceptor
       // pays a v1 endpoint that also sends an L402 challenge over Lightning:
       // quote what will actually be paid.
+      if (l402Error) throw l402Error;
       if (l402) {
         return { type: 'l402_required', endpoint: url, ...l402 };
       }

@@ -17,7 +17,9 @@ const mockLnUnlock = vi.fn();
 const mockLnLock = vi.fn();
 let lnUnlocked = false;
 let lnExists = true;
+class LightningWalletMismatchError extends Error {}
 vi.mock("../../src/services/lightning-manager.js", () => ({
+  LightningWalletMismatchError,
   getLightningManager: () => ({
     unlock: mockLnUnlock,
     lock: mockLnLock,
@@ -80,7 +82,7 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
 
     const body = await call("wallet_unlock", { password: "pw" });
 
-    expect(mockLnUnlock).toHaveBeenCalledWith("pw");
+    expect(mockLnUnlock).toHaveBeenCalledWith("pw", { mainAddress: ACCOUNT.address });
     expect(body["Lightning (L402)"]).toEqual({
       status: "unlocked",
       balanceSats: 5000,
@@ -106,6 +108,17 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
     expect(body["Lightning (L402)"]).toEqual({
       status: "locked",
       reason: expect.stringMatching(/different password.*lightning_unlock/),
+    });
+  });
+
+  it("leaves another wallet's Lightning keystore locked", async () => {
+    mockLnUnlock.mockRejectedValue(new LightningWalletMismatchError());
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(body["Lightning (L402)"]).toEqual({
+      status: "locked",
+      reason: expect.stringMatching(/not derived from this wallet/),
     });
   });
 

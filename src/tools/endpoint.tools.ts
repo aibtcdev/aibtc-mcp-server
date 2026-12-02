@@ -1,3 +1,4 @@
+import type { AxiosRequestConfig } from "axios";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createApiClient, API_URL, probeEndpoint, formatPaymentAmount, type ProbeResult, checkSufficientBalance, generateDedupKey, checkDedupCache, recordTransaction, X402_DEDUP_TTL_MS, NETWORK, getPaymentGas, getL402Payment, type X402PaymentGas } from "../services/x402.service.js";
@@ -186,13 +187,14 @@ function formatProbeResponse(
   // offers a Stacks option and the Stacks wallet is unlocked; otherwise the
   // L402 challenge is paid. (v1 + L402 is quoted as l402_required upstream.)
   const l402Note = (() => {
+    if (result.l402Unavailable) return ` It also sent an L402 (Lightning) challenge that could not be read (${result.l402Unavailable}).`;
     if (!result.l402) return '';
     const { amountSats, maxSatsPerInvoice } = result.l402;
     if (amountSats === 0) return ' It also sends an L402 (Lightning) challenge whose invoice has no amount; that is never paid.';
     const capNote = amountSats > maxSatsPerInvoice
       ? ` (above the ${maxSatsPerInvoice}-sat per-invoice cap, so it is refused)`
       : '';
-    const hasStacksOption = (result.accepts ?? []).some((o) => o.network.startsWith('stacks:'));
+    const hasStacksOption = (result.accepts ?? []).some((o) => o.network?.startsWith('stacks:'));
     return hasStacksOption
       ? ` It also accepts ${amountSats} sats over Lightning (L402)${capNote}, used only when the Stacks wallet is locked and the Lightning wallet is unlocked.`
       : ` It also accepts ${amountSats} sats over Lightning (L402)${capNote}; none of the x402 options above is on Stacks, so this client pays over Lightning.`;
@@ -580,7 +582,7 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
           response?: { status?: number; data?: unknown };
           x402PaymentStatus?: unknown;
           x402PaymentDecision?: { summary?: string };
-        };
+        } & { config?: AxiosRequestConfig };
         const canonicalStatus = axiosError.x402PaymentStatus as
           | HttpPaymentStatusResponse
           | undefined;
@@ -682,6 +684,24 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
                   (fallbackPaymentId ? ` (paymentId: ${fallbackPaymentId})` : "") +
                   `. It may have settled: query get_account_transactions for this wallet before paying again.` +
                   gasLine,
+              },
+            ],
+          };
+        }
+
+        // A Lightning invoice paid before the retry failed is real spend:
+        // say so, so the agent does not pay again blindly.
+        const l402Paid = getL402Payment(axiosError.config);
+        if (l402Paid && !l402Paid.reusedCachedCredential) {
+          const baseError = formatEndpointError(error, label);
+          return {
+            ...baseError,
+            content: [
+              {
+                type: "text" as const,
+                text: baseError.content[0].text +
+                  `\n\nLightning (L402): ${l402Paid.amountSats} sats (+${l402Paid.feesPaidSats} sats routing fees) were paid before this error. ` +
+                  `Retrying may pay the invoice again.`,
               },
             ],
           };

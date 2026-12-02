@@ -117,12 +117,15 @@ describe("probeEndpoint with L402 challenges", () => {
     mockBolt11Decode.mockImplementation(() => {
       throw new Error("bad checksum");
     });
+    const paymentRequired = encodePaymentRequired({
+      x402Version: 2,
+      resource: { url: "https://both.example/data" },
+      accepts: [
+        { scheme: "exact", network: "stacks:1", amount: "1000", asset: "STX", payTo: "SP000000000000000000002Q6VF78", maxTimeoutSeconds: 60 },
+      ],
+    });
     stubAxios((config) =>
-      http402(
-        config,
-        { "www-authenticate": L402_HEADER },
-        { amount: "1000", asset: "STX", recipient: "SP000000000000000000002Q6VF78", network: "mainnet" }
-      )
+      http402(config, { "www-authenticate": L402_HEADER, [X402_HEADERS.PAYMENT_REQUIRED]: paymentRequired }, {})
     );
 
     const result = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
@@ -130,6 +133,7 @@ describe("probeEndpoint with L402 challenges", () => {
     expect(result.type).toBe("payment_required");
     if (result.type !== "payment_required") throw new Error("unreachable");
     expect(result.l402).toBeUndefined();
+    expect(result.l402Unavailable).toMatch(/bad checksum/);
   });
 
   it("quotes sats for x402 v1 terms plus an L402 challenge (paid over Lightning)", async () => {
@@ -144,6 +148,40 @@ describe("probeEndpoint with L402 challenges", () => {
     const result = await probeEndpoint({ method: "GET", url: "https://v1.example/data" });
 
     expect(result.type).toBe("l402_required");
+  });
+
+  it("quotes L402 when no x402 option is payable on Stacks", async () => {
+    const paymentRequired = encodePaymentRequired({
+      x402Version: 2,
+      resource: { url: "https://base.example/data" },
+      accepts: [
+        { scheme: "exact", network: "eip155:8453", amount: "1000", asset: "0xusdc", payTo: "0xabc", maxTimeoutSeconds: 60 },
+      ],
+    });
+    stubAxios((config) =>
+      http402(config, { "www-authenticate": L402_HEADER, [X402_HEADERS.PAYMENT_REQUIRED]: paymentRequired }, {})
+    );
+
+    const result = await probeEndpoint({ method: "GET", url: "https://base.example/data" });
+
+    expect(result.type).toBe("l402_required");
+  });
+
+  it("does not quote v1 terms when the L402 invoice it would be paid with is unreadable", async () => {
+    mockBolt11Decode.mockImplementation(() => {
+      throw new Error("bad checksum");
+    });
+    stubAxios((config) =>
+      http402(
+        config,
+        { "www-authenticate": L402_HEADER },
+        { amount: "1000", asset: "STX", recipient: "SP000000000000000000002Q6VF78", network: "mainnet" }
+      )
+    );
+
+    await expect(
+      probeEndpoint({ method: "GET", url: "https://v1.example/data" })
+    ).rejects.toThrow(/L402 invoice could not be decoded/);
   });
 
   it("still reports a 402 with neither x402 terms nor an L402 challenge as invalid", async () => {

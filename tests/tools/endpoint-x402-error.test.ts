@@ -20,6 +20,7 @@ vi.mock("../../src/services/x402.service.js", () => ({
   recordTransaction: mockRecordTransaction,
   NETWORK: "mainnet",
   getPaymentGas: (config: { x402PaymentGas?: unknown } | undefined) => config?.x402PaymentGas,
+  getL402Payment: (config: { l402Payment?: unknown } | undefined) => config?.l402Payment,
 }));
 
 vi.mock("../../src/utils/x402-recovery.js", () => ({
@@ -99,6 +100,32 @@ describe("execute_x402_endpoint canonical error handling", () => {
     expect(result.content[0].text).toContain("Guidance:");
     expect(result.content[0].text).not.toContain("Operational fallback only:");
     expect(mockPollTransactionConfirmation).not.toHaveBeenCalled();
+  });
+
+  it("says Lightning sats were spent when an L402 retry fails after paying", async () => {
+    const request = vi.fn().mockRejectedValue({
+      message: "Request failed with status code 500",
+      config: {
+        headers: {},
+        l402Payment: { amountSats: 250, feesPaidSats: 3, reusedCachedCredential: false },
+      },
+      response: { status: 500, data: { error: "upstream" } },
+    });
+    mockCreateApiClient.mockResolvedValue({ request });
+
+    const { server, tools } = createTrackingServer();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    registerEndpointTools(server as any);
+
+    const result = (await tools.get("execute_x402_endpoint")!.handler({
+      method: "GET",
+      url: "https://ln.example/report",
+      autoApprove: true,
+    })) as { content: Array<{ type: string; text: string }>; isError?: boolean };
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain("HTTP 500");
+    expect(result.content[0].text).toMatch(/250 sats \(\+3 sats routing fees\) were paid before this error/);
   });
 
   it("falls back to txid recovery only when canonical polling data is absent", async () => {

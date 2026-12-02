@@ -4,6 +4,7 @@ import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import {
   getLightningManager,
+  LightningWalletMismatchError,
   type LightningUnifiedSetupResult,
 } from "../services/lightning-manager.js";
 import { NETWORK, API_URL } from "../config/networks.js";
@@ -46,14 +47,6 @@ async function tryUnifiedLightningSetup(
   }
 }
 
-/**
- * Unlock the Lightning wallet with the password that just unlocked the main
- * wallet, so L402 endpoints can be paid without a separate lightning_unlock.
- * `setupFromMainMnemonic` stores the Lightning keystore under that same
- * password. A Lightning wallet created on its own may have another password;
- * that, and any Spark error, is reported in the result instead of failing
- * the main unlock, which already succeeded. Mainnet only (Spark is).
- */
 const LIGHTNING_UNLOCK_TIMEOUT_MS = 20_000;
 
 /** Resolve with the promise's value, or null if it takes longer than `ms`. */
@@ -69,7 +62,19 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null
   }
 }
 
-async function unlockLightningAlongside(password: string): Promise<Record<string, unknown> | null> {
+/**
+ * Unlock the Lightning wallet with the password that just unlocked the main
+ * wallet, so L402 endpoints can be paid without a separate lightning_unlock.
+ * Only a Lightning wallet derived from this main wallet (same mnemonic, which
+ * `setupFromMainMnemonic` stores under the same password) is unlocked. Another
+ * password, another wallet's Lightning keystore, and any Spark error are
+ * reported in the result instead of failing the main unlock, which already
+ * succeeded. Mainnet only (Spark is).
+ */
+async function unlockLightningAlongside(
+  password: string,
+  mainAddress: string
+): Promise<Record<string, unknown> | null> {
   if (NETWORK !== "mainnet") return null;
   const lightning = getLightningManager();
   if (lightning.isUnlocked()) return { status: "unlocked" };
@@ -79,12 +84,16 @@ async function unlockLightningAlongside(password: string): Promise<Record<string
       note: "No Lightning wallet, so L402 endpoints can't be paid. Create one with lightning_create or lightning_import.",
     };
   }
+  // A rejection after the timeout is recorded by the manager and shown by
+  // lightning_status; attach a handler so it is not an unhandled rejection.
+  const unlocking = lightning.unlock(password, { mainAddress });
+  unlocking.catch(() => undefined);
   try {
-    const result = await withTimeout(lightning.unlock(password), LIGHTNING_UNLOCK_TIMEOUT_MS);
+    const result = await withTimeout(unlocking, LIGHTNING_UNLOCK_TIMEOUT_MS);
     if (!result) {
       return {
         status: "pending",
-        reason: `Spark did not answer within ${LIGHTNING_UNLOCK_TIMEOUT_MS / 1000}s; the unlock continues in the background. Check lightning_status before paying L402 endpoints.`,
+        reason: `Spark did not answer within ${LIGHTNING_UNLOCK_TIMEOUT_MS / 1000}s; the unlock continues in the background. lightning_status shows when it finishes or why it failed.`,
       };
     }
     return {
@@ -100,6 +109,12 @@ async function unlockLightningAlongside(password: string): Promise<Record<string
       return {
         status: "locked",
         reason: "The Lightning wallet has a different password. Run lightning_unlock with it to pay L402 endpoints.",
+      };
+    }
+    if (error instanceof LightningWalletMismatchError) {
+      return {
+        status: "locked",
+        reason: "The Lightning wallet on this machine was not derived from this wallet, so it was left locked. Run lightning_unlock to use it.",
       };
     }
     return {
@@ -324,7 +339,7 @@ The configured password only unlocks the wallet that was active when the server 
           throw error;
         }
 
-        const lightning = await unlockLightningAlongside(resolved.password);
+        const lightning = await unlockLightningAlongside(resolved.password, account.address);
 
         return createJsonResponse({
           success: true,
@@ -610,14 +625,17 @@ If the wallet is currently unlocked, it will be locked after rotation (requires 
         // Keep the Lightning keystore on the same password so wallet_unlock
         // still unlocks both.
         let lightning: string | undefined;
-        try {
-          const outcome = await getLightningManager().rotatePassword(oldPassword, newPassword);
-          if (outcome === "rotated") lightning = "Lightning wallet re-encrypted with the new password.";
-          if (outcome === "different-password") {
-            lightning = "The Lightning wallet uses a different password and was left unchanged; unlock it with lightning_unlock.";
+        const mainAddress = (await walletManager.listWallets()).find((w) => w.id === targetWalletId)?.address;
+        if (mainAddress) {
+          try {
+            const outcome = await getLightningManager().rotatePassword(oldPassword, newPassword, mainAddress);
+            if (outcome === "rotated") lightning = "Lightning wallet re-encrypted with the new password.";
+            if (outcome === "different-password" || outcome === "other-wallet") {
+              lightning = "The Lightning wallet is not this wallet's (or uses another password) and was left unchanged; unlock it with lightning_unlock.";
+            }
+          } catch (error) {
+            lightning = `The main password was rotated, but re-encrypting the Lightning wallet failed: ${error instanceof Error ? error.message : String(error)}. It still uses the old password (lightning_unlock).`;
           }
-        } catch (error) {
-          lightning = `The main password was rotated, but re-encrypting the Lightning wallet failed: ${error instanceof Error ? error.message : String(error)}. It still uses the old password (lightning_unlock).`;
         }
 
         return createJsonResponse({
