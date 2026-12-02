@@ -113,6 +113,25 @@ describe("probeEndpoint with L402 challenges", () => {
     expect(result.l402?.amountSats).toBe(250);
   });
 
+  it("returns the x402 quote when the L402 invoice on a dual-rail endpoint is undecodable", async () => {
+    mockBolt11Decode.mockImplementation(() => {
+      throw new Error("bad checksum");
+    });
+    stubAxios((config) =>
+      http402(
+        config,
+        { "www-authenticate": L402_HEADER },
+        { amount: "1000", asset: "STX", recipient: "SP000000000000000000002Q6VF78", network: "mainnet" }
+      )
+    );
+
+    const result = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
+
+    expect(result.type).toBe("payment_required");
+    if (result.type !== "payment_required") throw new Error("unreachable");
+    expect(result.l402).toBeUndefined();
+  });
+
   it("still reports a 402 with neither x402 terms nor an L402 challenge as invalid", async () => {
     stubAxios((config) => http402(config, {}, "nope"));
 

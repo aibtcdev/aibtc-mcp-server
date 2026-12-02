@@ -90,6 +90,16 @@ describe("probe_x402_endpoint on an L402 endpoint", () => {
     expect(body.message).toMatch(/above the 10000-sat per-invoice cap/);
   });
 
+  it("says an amountless invoice will not be paid instead of quoting 0 sats", async () => {
+    lightningUnlocked = true;
+    mockProbe.mockResolvedValue({ ...L402_QUOTE, amountSats: 0 });
+
+    const body = await probe({ url: "https://ln.example/report" });
+
+    expect(body.message).toMatch(/no amount/);
+    expect(body.callWith).toBeUndefined();
+  });
+
   it("adds the L402 price to an x402 quote when both rails are offered", async () => {
     mockProbe.mockResolvedValue({
       type: "payment_required",
@@ -98,6 +108,7 @@ describe("probe_x402_endpoint on an L402 endpoint", () => {
       recipient: "SP000000000000000000002Q6VF78",
       network: "mainnet",
       endpoint: "https://both.example/data",
+      accepts: [{ asset: "STX", formatted: "1000 STX", payable: true }],
       l402: { amountSats: 250, maxSatsPerInvoice: 10_000 },
     });
 

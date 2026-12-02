@@ -32,6 +32,7 @@ import { NETWORK, type Network } from "../config/networks.js";
 import type { Account } from "../transactions/builder.js";
 import { resetPendingNonce } from "../transactions/builder.js";
 import { getSpendLimiter } from "./spend-limiter.js";
+import { getLightningManager } from "./lightning-manager.js";
 import { deriveBitcoinAddress, deriveBitcoinKeyPair, deriveTaprootAddress, deriveTaprootKeyPair, deriveNostrKeyPair } from "../utils/bitcoin.js";
 
 /**
@@ -301,6 +302,10 @@ class WalletManager {
    */
   async lock(): Promise<void> {
     this.clearAutoLockTimer();
+    // wallet_unlock unlocks Lightning alongside, so every lock path (wallet_lock,
+    // the idle timer, wallet_switch) locks it too: otherwise L402 keeps paying.
+    // First, so a failure below can't leave it running.
+    getLightningManager().lock();
     // Reset pending nonce counter before clearing session
     if (this.session?.account) {
       await resetPendingNonce(this.session.account.address);

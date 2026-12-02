@@ -127,6 +127,20 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
     expect(body["Lightning (L402)"].status).toBe("none");
   });
 
+  it("reports pending when Spark does not answer in time", async () => {
+    vi.useFakeTimers();
+    try {
+      mockLnUnlock.mockReturnValue(new Promise(() => {}));
+      const pending = tools().get("wallet_unlock")!({ password: "pw" });
+      await vi.advanceTimersByTimeAsync(20_000);
+      const body = JSON.parse((await pending).content[0].text);
+      expect(body.success).toBe(true);
+      expect(body["Lightning (L402)"].status).toBe("pending");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not try again when Lightning is already unlocked", async () => {
     lnUnlocked = true;
 
@@ -157,8 +171,8 @@ describe("wallet_lock locks the Lightning wallet too", () => {
 
     const body = await call("wallet_lock");
 
+    // WalletManager.lock() locks Lightning (covered in wallet-manager-lock-lightning.test.ts).
     expect(mockMainLock).toHaveBeenCalled();
-    expect(mockLnLock).toHaveBeenCalled();
     expect(body.lightning).toMatch(/L402 auto-payments are off/);
   });
 
@@ -167,7 +181,7 @@ describe("wallet_lock locks the Lightning wallet too", () => {
 
     const body = await call("wallet_lock");
 
-    expect(mockLnLock).toHaveBeenCalled();
+    expect(mockMainLock).toHaveBeenCalled();
     expect(body.lightning).toBeUndefined();
   });
 });

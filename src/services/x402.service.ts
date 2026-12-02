@@ -764,7 +764,9 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         return Promise.reject(
           new Error(
             "L402 payment required but the Lightning wallet is not unlocked. " +
-              "Run wallet_unlock (it unlocks Lightning too), or lightning_unlock if the Lightning wallet has its own password."
+              (NETWORK === "mainnet"
+                ? "Run wallet_unlock (it unlocks Lightning too), or lightning_unlock if the Lightning wallet has its own password."
+                : "Lightning (L402) is mainnet-only.")
           )
         );
       }
@@ -1557,7 +1559,15 @@ export async function probeEndpoint(options: {
 
     // 402 Payment Required - parse payment info
     if (axiosError.response?.status === 402) {
-      const l402 = quoteL402(axiosError.response.headers);
+      // The L402 quote is optional when the endpoint also takes x402, so an
+      // undecodable invoice only fails an L402-only endpoint (below).
+      let l402: L402Quote | undefined;
+      let l402Error: unknown;
+      try {
+        l402 = quoteL402(axiosError.response.headers);
+      } catch (err) {
+        l402Error = err;
+      }
 
       // Try to parse v2 payment-required header first
       const headerValue = axiosError.response.headers?.[X402_HEADERS.PAYMENT_REQUIRED];
@@ -1599,6 +1609,7 @@ export async function probeEndpoint(options: {
 
       if (!paymentData.amount || !paymentData.asset || !paymentData.recipient || !paymentData.network) {
         // No x402 terms at all: an L402-only endpoint is paid over Lightning.
+        if (l402Error) throw l402Error;
         if (l402) {
           return { type: 'l402_required', endpoint: url, ...l402 };
         }

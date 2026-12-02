@@ -148,7 +148,17 @@ function formatProbeResponse(
   if (result.type === 'l402_required') {
     const lightningReady = getLightningManager().isUnlocked();
     const overCap = result.amountSats > result.maxSatsPerInvoice;
-    const nextStep = overCap
+    if (result.amountSats === 0) {
+      return createJsonResponse({
+        type: 'l402_required',
+        endpoint: `${method} ${fullUrl}`,
+        message: `${prefix}This endpoint asks for an L402 (Lightning) payment, but its invoice has no amount. Amountless invoices are never paid automatically.`,
+        payment: { rail: 'L402', amountSats: 0, ...(result.description && { description: result.description }) },
+      });
+    }
+    const nextStep = NETWORK !== 'mainnet'
+      ? 'Lightning (L402) is mainnet-only, so this endpoint cannot be paid on this network.'
+      : overCap
       ? `It is above the ${result.maxSatsPerInvoice}-sat per-invoice cap (L402_MAX_SATS_PER_INVOICE), so it will not be paid automatically.`
       : lightningReady
         ? 'To execute and pay over Lightning, call execute_x402_endpoint with autoApprove: true and the parameters shown in callWith below.'
@@ -172,9 +182,14 @@ function formatProbeResponse(
   // These used to disagree — the text said "29 STX" while payment.asset was
   // USDCx — because the formatter treated every unknown token as STX (#613).
   const formattedCost = formatPaymentAmount(result.amount, result.asset);
-  const l402Note = result.l402
-    ? ` It also accepts ${result.l402.amountSats} sats over Lightning (L402), used only when the Stacks wallet is locked and the Lightning wallet is unlocked.`
-    : '';
+  // Mirrors the interceptor: x402 wins only when the payment-required header
+  // offers a Stacks option (v2, which carries `accepts`) and the Stacks wallet
+  // is unlocked. v1 body terms are not paid by this client, so L402 is used.
+  const l402Note = !result.l402
+    ? ''
+    : result.accepts?.length
+      ? ` It also accepts ${result.l402.amountSats} sats over Lightning (L402), used only when the Stacks wallet is locked and the Lightning wallet is unlocked.`
+      : ` It also accepts ${result.l402.amountSats} sats over Lightning (L402); this client pays these x402 v1 terms over L402 when the Lightning wallet is unlocked.`;
   const alternatives = (result.accepts ?? []).filter((o) => o.asset !== result.asset);
   const altNote =
     alternatives.length > 0

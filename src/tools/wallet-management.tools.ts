@@ -54,6 +54,21 @@ async function tryUnifiedLightningSetup(
  * that, and any Spark error, is reported in the result instead of failing
  * the main unlock, which already succeeded. Mainnet only (Spark is).
  */
+const LIGHTNING_UNLOCK_TIMEOUT_MS = 20_000;
+
+/** Resolve with the promise's value, or null if it takes longer than `ms`. */
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function unlockLightningAlongside(password: string): Promise<Record<string, unknown> | null> {
   if (NETWORK !== "mainnet") return null;
   const lightning = getLightningManager();
@@ -65,7 +80,13 @@ async function unlockLightningAlongside(password: string): Promise<Record<string
     };
   }
   try {
-    const result = await lightning.unlock(password);
+    const result = await withTimeout(lightning.unlock(password), LIGHTNING_UNLOCK_TIMEOUT_MS);
+    if (!result) {
+      return {
+        status: "pending",
+        reason: `Spark did not answer within ${LIGHTNING_UNLOCK_TIMEOUT_MS / 1000}s; the unlock continues in the background. Check lightning_status before paying L402 endpoints.`,
+      };
+    }
     return {
       status: "unlocked",
       balanceSats: result.balanceSats,
@@ -338,10 +359,9 @@ The configured password only unlocks the wallet that was active when the server 
       try {
         const walletManager = getWalletManager();
         const wasUnlocked = walletManager.isUnlocked();
+        const lightningWasUnlocked = getLightningManager().isUnlocked();
+        // Also locks the Lightning wallet.
         await walletManager.lock();
-        const lightning = getLightningManager();
-        const lightningWasUnlocked = lightning.isUnlocked();
-        lightning.lock();
 
         return createJsonResponse({
           success: true,
