@@ -183,13 +183,20 @@ function formatProbeResponse(
   // USDCx — because the formatter treated every unknown token as STX (#613).
   const formattedCost = formatPaymentAmount(result.amount, result.asset);
   // Mirrors the interceptor: x402 wins only when the payment-required header
-  // offers a Stacks option (v2, which carries `accepts`) and the Stacks wallet
-  // is unlocked. v1 body terms are not paid by this client, so L402 is used.
-  const l402Note = !result.l402
-    ? ''
-    : result.accepts?.length
-      ? ` It also accepts ${result.l402.amountSats} sats over Lightning (L402), used only when the Stacks wallet is locked and the Lightning wallet is unlocked.`
-      : ` It also accepts ${result.l402.amountSats} sats over Lightning (L402); this client pays these x402 v1 terms over L402 when the Lightning wallet is unlocked.`;
+  // offers a Stacks option and the Stacks wallet is unlocked; otherwise the
+  // L402 challenge is paid. (v1 + L402 is quoted as l402_required upstream.)
+  const l402Note = (() => {
+    if (!result.l402) return '';
+    const { amountSats, maxSatsPerInvoice } = result.l402;
+    if (amountSats === 0) return ' It also sends an L402 (Lightning) challenge whose invoice has no amount; that is never paid.';
+    const capNote = amountSats > maxSatsPerInvoice
+      ? ` (above the ${maxSatsPerInvoice}-sat per-invoice cap, so it is refused)`
+      : '';
+    const hasStacksOption = (result.accepts ?? []).some((o) => o.network.startsWith('stacks:'));
+    return hasStacksOption
+      ? ` It also accepts ${amountSats} sats over Lightning (L402)${capNote}, used only when the Stacks wallet is locked and the Lightning wallet is unlocked.`
+      : ` It also accepts ${amountSats} sats over Lightning (L402)${capNote}; none of the x402 options above is on Stacks, so this client pays over Lightning.`;
+  })();
   const alternatives = (result.accepts ?? []).filter((o) => o.asset !== result.asset);
   const altNote =
     alternatives.length > 0

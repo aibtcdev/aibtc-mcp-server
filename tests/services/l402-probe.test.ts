@@ -132,6 +132,20 @@ describe("probeEndpoint with L402 challenges", () => {
     expect(result.l402).toBeUndefined();
   });
 
+  it("quotes sats for x402 v1 terms plus an L402 challenge (paid over Lightning)", async () => {
+    stubAxios((config) =>
+      http402(
+        config,
+        { "www-authenticate": L402_HEADER },
+        { amount: "1000", asset: "STX", recipient: "SP000000000000000000002Q6VF78", network: "mainnet" }
+      )
+    );
+
+    const result = await probeEndpoint({ method: "GET", url: "https://v1.example/data" });
+
+    expect(result.type).toBe("l402_required");
+  });
+
   it("still reports a 402 with neither x402 terms nor an L402 challenge as invalid", async () => {
     stubAxios((config) => http402(config, {}, "nope"));
 

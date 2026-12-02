@@ -1454,6 +1454,8 @@ export interface PaymentOptionSummary {
   amount: string;
   formatted: string;
   payTo: string;
+  /** CAIP-2 network id, e.g. "stacks:1". */
+  network: string;
   /** False when this client cannot build a transaction for the asset. */
   payable: boolean;
 }
@@ -1467,6 +1469,7 @@ export function summarizePaymentOptions(
     amount: opt.amount,
     formatted: formatPaymentAmount(opt.amount, opt.asset, opt.extra),
     payTo: opt.payTo,
+    network: opt.network,
     payable: detectTokenType(opt.asset) !== 'unsupported',
   }));
 }
@@ -1622,6 +1625,13 @@ export async function probeEndpoint(options: {
         );
       }
 
+      // This client signs x402 only from the v2 header, so the interceptor
+      // pays a v1 endpoint that also sends an L402 challenge over Lightning:
+      // quote what will actually be paid.
+      if (l402) {
+        return { type: 'l402_required', endpoint: url, ...l402 };
+      }
+
       return {
         type: 'payment_required',
         amount: paymentData.amount,
@@ -1629,7 +1639,6 @@ export async function probeEndpoint(options: {
         recipient: paymentData.recipient,
         network: paymentData.network,
         endpoint: url,
-        ...(l402 && { l402 }),
       };
     }
 

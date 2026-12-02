@@ -195,3 +195,64 @@ describe("LightningManager.setupFromMainMnemonic", () => {
     expect(sparkInitialize).toHaveBeenCalledWith(VALID_MNEMONIC, "mainnet");
   });
 });
+
+describe("LightningManager unlock/lock/rotate with the main wallet", () => {
+  const manager = () => getLightningManager();
+
+  beforeEach(async () => {
+    files.clear();
+    dirs.clear();
+    sparkInitialize.mockClear();
+    manager().lock();
+    const setup = await manager().setupFromMainMnemonic(VALID_MNEMONIC, "password-1234", "w", "mainnet");
+    expect(setup.kind).toBe("setup");
+    manager().lock();
+  });
+
+  it("does not open a session when lock() runs while Spark is still starting", async () => {
+    let finishInit!: (p: unknown) => void;
+    sparkInitialize.mockImplementationOnce(
+      () => new Promise((resolve) => { finishInit = resolve; }) as never
+    );
+
+    const unlocking = manager().unlock("password-1234");
+    await vi.waitFor(() => expect(finishInit).toBeDefined());
+    manager().lock();
+    finishInit({ getBalance: vi.fn(async () => ({ balanceSats: 10 })) });
+
+    await expect(unlocking).rejects.toThrow(/cancelled/);
+    expect(manager().isUnlocked()).toBe(false);
+  });
+
+  it("stays locked when the balance read fails", async () => {
+    sparkInitialize.mockImplementationOnce(async () => ({
+      getBalance: vi.fn(async () => {
+        throw new Error("spark down");
+      }),
+    }) as never);
+
+    await expect(manager().unlock("password-1234")).rejects.toThrow(/spark down/);
+    expect(manager().isUnlocked()).toBe(false);
+  });
+
+  it("re-encrypts the keystore when it shares the old password", async () => {
+    expect(await manager().rotatePassword("password-1234", "new-password-99")).toBe("rotated");
+
+    await expect(manager().unlock("password-1234")).rejects.toThrow();
+    await manager().unlock("new-password-99");
+    expect(manager().isUnlocked()).toBe(true);
+  });
+
+  it("leaves a keystore with another password unchanged", async () => {
+    const before = files.get(KEYSTORE_PATH);
+
+    expect(await manager().rotatePassword("not-the-password", "new-password-99")).toBe("different-password");
+    expect(files.get(KEYSTORE_PATH)).toBe(before);
+  });
+
+  it("reports none without a keystore", async () => {
+    files.clear();
+
+    expect(await manager().rotatePassword("password-1234", "new-password-99")).toBe("none");
+  });
+});

@@ -106,6 +106,8 @@ export interface LightningStatus {
 class LightningManager {
   private static instance: LightningManager;
   private session: LightningSession | null = null;
+  /** Bumped by lock(), so an unlock still starting Spark can't revive a locked session. */
+  private lockGeneration = 0;
 
   private constructor() {}
 
@@ -335,6 +337,7 @@ class LightningManager {
       );
     }
 
+    const generation = this.lockGeneration;
     const keystore = await this.readKeystore();
 
     let mnemonic: string;
@@ -349,15 +352,22 @@ class LightningManager {
       keystore.network
     );
 
+    // Read the balance before opening the session, so a failure here leaves
+    // the wallet locked rather than paying while reported as locked.
+    const balance = await provider.getBalance();
+    const lightningAddress = await this.safeLightningAddress(provider);
+
+    if (generation !== this.lockGeneration) {
+      throw new WalletError(
+        "Lightning unlock cancelled: the wallet was locked while Spark was starting."
+      );
+    }
     this.session = {
       walletId: keystore.walletId,
       name: keystore.name,
       network: keystore.network,
       provider,
     };
-
-    const balance = await provider.getBalance();
-    const lightningAddress = await this.safeLightningAddress(provider);
 
     return {
       walletId: keystore.walletId,
@@ -371,6 +381,36 @@ class LightningManager {
    */
   lock(): void {
     this.session = null;
+    this.lockGeneration++;
+  }
+
+  /**
+   * Re-encrypt the Lightning keystore under `newPassword` when it is
+   * encrypted under `oldPassword` (the keystore wallet_create/wallet_import
+   * derive shares the main wallet's password). Called after the main wallet's
+   * password is rotated so wallet_unlock keeps unlocking both.
+   * Returns "none" with no keystore, "different-password" when `oldPassword`
+   * does not decrypt it (left unchanged).
+   */
+  async rotatePassword(
+    oldPassword: string,
+    newPassword: string
+  ): Promise<"rotated" | "different-password" | "none"> {
+    if (!(await this.keystoreExists())) return "none";
+    const keystore = await this.readKeystore();
+    let mnemonic: string;
+    try {
+      mnemonic = await decrypt(keystore.encrypted, oldPassword);
+    } catch {
+      return "different-password";
+    }
+    const encrypted = await encrypt(mnemonic, newPassword);
+    await this.writeKeystore({ ...keystore, encrypted });
+    const verify = await this.readKeystore();
+    if ((await decrypt(verify.encrypted, newPassword)) !== mnemonic) {
+      throw new WalletError("Lightning keystore re-encryption failed verification.");
+    }
+    return "rotated";
   }
 
   /**
