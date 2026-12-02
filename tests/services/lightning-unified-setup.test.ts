@@ -330,6 +330,9 @@ describe("LightningManager unlock/lock/rotate with the main wallet", () => {
     await manager().unlock("password-1234");
     manager().lockAlongsideMain();
     expect(manager().isUnlocked()).toBe(true);
+    // An alongside unlock does not replace a lightning_unlock session.
+    await expect(manager().unlock("password-1234", { mainAddress })).rejects.toThrow(/already open/);
+    manager().lock();
 
     await manager().unlock("password-1234", { mainAddress });
     expect(manager().unlockedByMain()).toBe(mainAddress);

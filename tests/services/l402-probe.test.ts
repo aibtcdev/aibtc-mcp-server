@@ -21,9 +21,10 @@ vi.mock("../../src/services/wallet-manager.js", () => ({
   }),
 }));
 
-const mockReserve = vi.fn();
+const mockReserve = vi.fn(async () => ({ spends: [] }));
+const mockRelease = vi.fn(async () => undefined);
 vi.mock("../../src/services/spend-limiter.js", () => ({
-  getSpendLimiter: () => ({ reserve: mockReserve, release: vi.fn() }),
+  getSpendLimiter: () => ({ reserve: mockReserve, release: mockRelease }),
 }));
 
 const { probeEndpoint, createApiClient, getL402Payment, L402_MAX_SATS_PER_INVOICE } =
@@ -271,7 +272,25 @@ describe("L402 interceptor reports the payment on the request config", () => {
       amountSats: 120,
       feesPaidSats: 2,
       reusedCachedCredential: false,
+      credentialDropped: true,
     });
+  });
+
+  it("marks the outcome unknown when payInvoice throws, and releases the booking when the wallet was locked first", async () => {
+    const client = await createApiClient("https://ln.example");
+    client.defaults.adapter = async (config) => {
+      throw http402(config, { "www-authenticate": L402_HEADER }, "");
+    };
+
+    mockPayInvoice.mockRejectedValueOnce(new Error("spark timeout"));
+    const unknown = await client.get("/a").catch((e: unknown) => e) as { config?: unknown };
+    expect(getL402Payment(unknown.config as never)).toMatchObject({ amountSats: 120, outcomeUnknown: true });
+    expect(mockRelease).not.toHaveBeenCalled();
+
+    const { LightningProviderClosedError } = await import("../../src/services/lightning/provider.js");
+    mockPayInvoice.mockRejectedValueOnce(new LightningProviderClosedError());
+    await expect(client.get("/b")).rejects.toThrow(/locked/);
+    expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
   it("tells the agent to run wallet_unlock when the Lightning wallet is locked", async () => {

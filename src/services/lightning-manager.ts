@@ -110,8 +110,8 @@ export interface LightningStatus {
  * was not derived from the main wallet being unlocked.
  */
 export class LightningWalletMismatchError extends WalletError {
-  constructor() {
-    super("The Lightning wallet was not derived from this wallet's mnemonic.");
+  constructor(message = "The Lightning wallet was not derived from this wallet's mnemonic.") {
+    super(message);
     this.name = "LightningWalletMismatchError";
   }
 }
@@ -415,8 +415,11 @@ class LightningManager {
     const generation = () => (options.mainAddress ? this.mainLockGeneration : this.lockGeneration);
     const startGeneration = generation();
     const isCurrent = () => generation() === startGeneration && (options.stillWanted?.() ?? true);
-    const run = this.unlockQueue.then(() => this.unlockNow(password, options, isCurrent));
-    this.unlockQueue = run.then(
+    // The budget starts now, so time waiting behind another unlock counts.
+    const deadline = Date.now() + SPARK_UNLOCK_BUDGET_MS;
+    const queued = this.unlockQueue.then(() => this.unlockNow(password, options, isCurrent, deadline));
+    const run = withDeadline(queued, deadline, "waiting for another Lightning unlock");
+    this.unlockQueue = queued.then(
       () => undefined,
       () => undefined
     );
@@ -438,9 +441,14 @@ class LightningManager {
   private async unlockNow(
     password: string,
     { mainAddress }: { mainAddress?: string },
-    isCurrent: () => boolean
+    isCurrent: () => boolean,
+    deadline: number
   ): Promise<LightningUnlockResult> {
-    const deadline = Date.now() + SPARK_UNLOCK_BUDGET_MS;
+    // An alongside unlock must not replace a session lightning_unlock opened
+    // while this one waited in the queue.
+    if (mainAddress && this.session && this.session.mainAddress === null) {
+      throw new LightningWalletMismatchError("A Lightning wallet unlocked with lightning_unlock is already open.");
+    }
     if (!(await this.keystoreExists())) {
       throw new WalletError(
         "No Lightning wallet found. Use lightning_create or lightning_import to set one up."

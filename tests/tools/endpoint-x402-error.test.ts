@@ -125,7 +125,32 @@ describe("execute_x402_endpoint canonical error handling", () => {
 
     expect(result.isError).toBe(true);
     expect(result.content[0].text).toContain("HTTP 500");
-    expect(result.content[0].text).toMatch(/250 sats \(\+3 sats routing fees\) were paid before this error/);
+    expect(result.content[0].text).toMatch(/250 sats \(\+3 sats routing fees\) were paid; the credential is cached/);
+    expect(mockRecordTransaction).not.toHaveBeenCalled();
+  });
+
+  it("blocks an identical retry when the paid L402 credential was rejected or the payment outcome is unknown", async () => {
+    for (const flags of [{ credentialDropped: true }, { outcomeUnknown: true }]) {
+      mockRecordTransaction.mockClear();
+      const request = vi.fn().mockRejectedValue({
+        message: "rejected",
+        config: { headers: {}, l402Payment: { amountSats: 250, feesPaidSats: 3, reusedCachedCredential: false, ...flags } },
+        response: { status: 403, data: {} },
+      });
+      mockCreateApiClient.mockResolvedValue({ request });
+      const { server, tools } = createTrackingServer();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      registerEndpointTools(server as any);
+
+      const result = (await tools.get("execute_x402_endpoint")!.handler({
+        method: "GET",
+        url: "https://ln.example/report",
+        autoApprove: true,
+      })) as { content: Array<{ type: string; text: string }> };
+
+      expect(result.content[0].text).toMatch(/blocked for the dedup window/);
+      expect(mockRecordTransaction).toHaveBeenCalled();
+    }
   });
 
   it("falls back to txid recovery only when canonical polling data is absent", async () => {

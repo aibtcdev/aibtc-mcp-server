@@ -59,6 +59,7 @@ import {
 } from "../utils/l402-protocol.js";
 import { getLightningManager } from "./lightning-manager.js";
 import { decode as decodeBolt11 } from "light-bolt11-decoder";
+import { LightningProviderClosedError } from "./lightning/provider.js";
 
 /**
  * Maximum Lightning invoice amount (in sats) the L402 interceptor will pay
@@ -552,6 +553,10 @@ export interface L402PaymentInfo {
   feesPaidSats: number;
   /** True when a cached macaroon from an earlier payment was reused. */
   reusedCachedCredential: boolean;
+  /** The server rejected the paid credential and it was dropped: an identical call pays again. */
+  credentialDropped?: boolean;
+  /** payInvoice threw: the invoice may or may not have been paid. */
+  outcomeUnknown?: boolean;
 }
 
 /**
@@ -782,6 +787,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         // A cached credential answered with another 402 is dead: drop it so
         // the next call pays again instead of looping on it.
         invalidateL402Auth(method, canonicalUrlKey);
+        if (error.config?.l402Payment) error.config.l402Payment.credentialDropped = true;
         // Keep the request config: it carries l402Payment, so the caller can
         // report the invoice that was already paid.
         return Promise.reject(
@@ -852,17 +858,28 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // bucket when the STX wallet is locked (as lightning_pay_invoice does).
       // Kept even if the payment throws: that does not prove it did not route.
       const l402Addr = getWalletManager().getActiveAccount()?.address ?? "__lightning__";
-      await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
+      const reservation = await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
 
       // Pay the Lightning invoice.
       let payment: { preimage: string; feesPaid: number };
       try {
         payment = await lnProvider.payInvoice(challenge.invoice);
       } catch (payErr) {
+        const message = `L402 payment failed: ${payErr instanceof Error ? payErr.message : String(payErr)}`;
+        // Refused before sending (wallet locked meanwhile): provably unspent.
+        if (payErr instanceof LightningProviderClosedError) {
+          await getSpendLimiter().release(reservation);
+          return Promise.reject(new Error(message));
+        }
+        // Otherwise it may have routed: carry that to the caller so it warns
+        // and blocks an identical retry.
         return Promise.reject(
-          new Error(
-            `L402 payment failed: ${payErr instanceof Error ? payErr.message : String(payErr)}`
-          )
+          Object.assign(new Error(message), {
+            config: {
+              ...error.config,
+              l402Payment: { amountSats, feesPaidSats: 0, reusedCachedCredential: false, outcomeUnknown: true },
+            },
+          })
         );
       }
 
@@ -893,6 +910,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         const status = retryErr?.response?.status;
         if (status === 401 || status === 402 || status === 403) {
           invalidateL402Auth(method, canonicalUrlKey);
+          if (retryErr?.config?.l402Payment) retryErr.config.l402Payment.credentialDropped = true;
         }
         return Promise.reject(retryErr);
       });

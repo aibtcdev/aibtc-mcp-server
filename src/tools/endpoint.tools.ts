@@ -163,7 +163,7 @@ function formatProbeResponse(
       ? `It is above the ${result.maxSatsPerInvoice}-sat per-invoice cap (L402_MAX_SATS_PER_INVOICE), so it will not be paid automatically.`
       : lightningReady
         ? 'To execute and pay over Lightning, call execute_x402_endpoint with autoApprove: true and the parameters shown in callWith below.'
-        : 'The Lightning wallet is locked: run wallet_unlock first (it unlocks Lightning too), then call execute_x402_endpoint with autoApprove: true and the parameters in callWith. Check lightning_status for the balance.';
+        : 'The Lightning wallet is locked: run wallet_unlock (it unlocks a Lightning wallet derived from it with the same password) or lightning_unlock, then call execute_x402_endpoint with autoApprove: true and the parameters in callWith. Check lightning_status for the balance.';
     return createJsonResponse({
       type: 'l402_required',
       endpoint: `${method} ${fullUrl}`,
@@ -401,7 +401,7 @@ Costs from live specs are tiers ("paid (standard)", "paid (dynamic)"); use probe
     {
       description: `Execute an x402 or L402 API endpoint. Payment is handled automatically.
 
-Rails: x402 pays in STX/sBTC from the Stacks wallet; L402 pays a Lightning invoice in sats from the Lightning wallet (mainnet). wallet_unlock unlocks both. When an endpoint offers both, x402 is used while the Stacks wallet is unlocked.
+Rails: x402 pays in STX/sBTC from the Stacks wallet; L402 pays a Lightning invoice in sats from the Lightning wallet (mainnet). wallet_unlock also unlocks a Lightning wallet derived from it (same password); otherwise use lightning_unlock. When an endpoint offers both, x402 is used while the Stacks wallet is unlocked.
 
 Supported sources:
 - x402.aibtc.com (mainnet) / x402.aibtc.dev (testnet), the default: Use path like "/inference/openrouter/chat"
@@ -690,24 +690,22 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
           };
         }
 
-        // A Lightning invoice paid before the retry failed is real spend:
-        // say so, so the agent does not pay again blindly.
+        // A Lightning payment made (or maybe made) before this error is real
+        // spend: say so, and block an identical retry only when it would pay
+        // again (credential dropped, or the payment's outcome is unknown).
         const l402Paid = getL402Payment(axiosError.config);
         if (l402Paid && !l402Paid.reusedCachedCredential) {
-          // The credential was dropped after this failure, so an identical
-          // retry would pay again: block it for the dedup window.
-          if (dedupKey) await recordTransaction(dedupKey, `pending:${dedupKey}`);
+          const paysAgain = l402Paid.credentialDropped || l402Paid.outcomeUnknown;
+          if (paysAgain && dedupKey) await recordTransaction(dedupKey, `pending:${dedupKey}`);
+          const note = l402Paid.outcomeUnknown
+            ? `Lightning (L402): the ${l402Paid.amountSats}-sat invoice may have been paid before this error (check lightning_status). An identical call is blocked for the dedup window.`
+            : l402Paid.credentialDropped
+              ? `Lightning (L402): ${l402Paid.amountSats} sats (+${l402Paid.feesPaidSats} sats routing fees) were paid, but the server rejected the credential. Retrying pays again; an identical call is blocked for the dedup window.`
+              : `Lightning (L402): ${l402Paid.amountSats} sats (+${l402Paid.feesPaidSats} sats routing fees) were paid; the credential is cached, so retrying does not pay again.`;
           const baseError = formatEndpointError(error, label);
           return {
             ...baseError,
-            content: [
-              {
-                type: "text" as const,
-                text: baseError.content[0].text +
-                  `\n\nLightning (L402): ${l402Paid.amountSats} sats (+${l402Paid.feesPaidSats} sats routing fees) were paid before this error. ` +
-                  `Retrying may pay the invoice again.`,
-              },
-            ],
+            content: [{ type: "text" as const, text: `${baseError.content[0].text}\n\n${note}` }],
           };
         }
 

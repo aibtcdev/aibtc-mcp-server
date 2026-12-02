@@ -8,7 +8,7 @@
 
 import { SparkWallet } from "@buildonspark/spark-sdk";
 import type { Network } from "../../config/networks.js";
-import type { LightningProvider } from "./provider.js";
+import { LightningProviderClosedError, type LightningProvider } from "./provider.js";
 
 /**
  * Map aibtc Network to Spark SDK network type.
@@ -132,9 +132,7 @@ export class SparkLightningProvider implements LightningProvider {
     bolt11: string,
     maxFeeSats?: number
   ): Promise<{ preimage: string; feesPaid: number }> {
-    if (this.closing) {
-      throw new Error("The Lightning wallet was locked; unlock it again to pay.");
-    }
+    if (this.closing) throw new LightningProviderClosedError();
     const paying = this.wallet.payLightningInvoice({
       invoice: bolt11,
       maxFeeSats: maxFeeSats ?? DEFAULT_MAX_FEE_SATS,
