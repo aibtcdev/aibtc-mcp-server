@@ -65,8 +65,14 @@ async function unlockLightningAlongside(
   const lightning = getLightningManager();
   if (lightning.isUnlocked()) {
     const owner = lightning.unlockedByMain();
-    // Unlocked by this wallet, or on its own with lightning_unlock: keep it.
-    if (owner === mainAddress || owner === null) return { status: "unlocked" };
+    if (owner === mainAddress) return { status: "unlocked" };
+    // Opened on its own with lightning_unlock: keep it, but don't claim it as this wallet's.
+    if (owner === null) {
+      return {
+        status: "unlocked",
+        note: "A Lightning wallet unlocked separately with lightning_unlock is open and pays L402 invoices; it is not tied to this wallet, and wallet_lock leaves it open (lightning_lock closes it).",
+      };
+    }
     // Unlocked alongside another main wallet: don't let it pay for this one.
     lightning.lockAlongsideMain();
   }
@@ -624,8 +630,11 @@ If the wallet is currently unlocked, it will be locked after rotation (requires 
           try {
             const outcome = await getLightningManager().rotatePassword(oldPassword, newPassword, mainAddress);
             if (outcome === "rotated") lightning = "Lightning wallet re-encrypted with the new password.";
-            if (outcome === "different-password" || outcome === "other-wallet") {
-              lightning = "The Lightning wallet is not this wallet's (or uses another password) and was left unchanged; unlock it with lightning_unlock.";
+            if (outcome === "different-password") {
+              lightning = "The Lightning wallet uses a different password and was left unchanged, so wallet_unlock will not open it; use lightning_unlock.";
+            }
+            if (outcome === "other-wallet") {
+              lightning = "The Lightning wallet on this machine was not derived from this wallet and was left unchanged.";
             }
           } catch (error) {
             lightning = `The main password was rotated, but re-encrypting the Lightning wallet failed: ${error instanceof Error ? error.message : String(error)}. It still uses the old password (lightning_unlock).`;

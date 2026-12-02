@@ -305,24 +305,28 @@ class WalletManager {
     // the idle timer, wallet_switch) locks that too: otherwise L402 keeps
     // paying. First, so a failure below can't leave it running.
     // Loaded lazily so modules that never use Lightning don't load the Spark SDK.
-    const { getLightningManager } = await import("./lightning-manager.js");
-    getLightningManager().lockAlongsideMain();
-    // Reset pending nonce counter before clearing session
-    if (this.session?.account) {
-      await resetPendingNonce(this.session.account.address);
-      // The session spend budget is kept: unlock() decides whether to reset it.
+    // The main session is cleared in `finally`, so a failed Lightning step
+    // (e.g. the SDK cannot load) still locks the main wallet; its error surfaces.
+    try {
+      const { getLightningManager } = await import("./lightning-manager.js");
+      getLightningManager().lockAlongsideMain();
+    } finally {
+      // Zero out sensitive key buffers and drop the session first, so a failed
+      // nonce reset below cannot leave the wallet unlocked.
+      const account = this.session?.account;
+      if (account) {
+        if (account.btcPrivateKey) account.btcPrivateKey.fill(0);
+        if (account.btcPublicKey) account.btcPublicKey.fill(0);
+        if (account.taprootPrivateKey) account.taprootPrivateKey.fill(0);
+        if (account.taprootPublicKey) account.taprootPublicKey.fill(0);
+        if (account.nostrPrivateKey) account.nostrPrivateKey.fill(0);
+        if (account.nostrPublicKey) account.nostrPublicKey.fill(0);
+      }
+      this.session = null;
+      // Reset the pending nonce counter. The session spend budget is kept:
+      // unlock() decides whether to reset it.
+      if (account) await resetPendingNonce(account.address);
     }
-    // Zero out sensitive key buffers before dropping references
-    if (this.session?.account) {
-      const acct = this.session.account;
-      if (acct.btcPrivateKey) acct.btcPrivateKey.fill(0);
-      if (acct.btcPublicKey) acct.btcPublicKey.fill(0);
-      if (acct.taprootPrivateKey) acct.taprootPrivateKey.fill(0);
-      if (acct.taprootPublicKey) acct.taprootPublicKey.fill(0);
-      if (acct.nostrPrivateKey) acct.nostrPrivateKey.fill(0);
-      if (acct.nostrPublicKey) acct.nostrPublicKey.fill(0);
-    }
-    this.session = null;
   }
 
   /**

@@ -170,6 +170,17 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
     expect(body["Lightning (L402)"].status).toBe("unlocked");
   });
 
+  it("does not claim a separately unlocked Lightning wallet as this wallet's", async () => {
+    lnUnlocked = true;
+    lnOwner = null;
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(mockLnUnlock).not.toHaveBeenCalled();
+    expect(body["Lightning (L402)"].status).toBe("unlocked");
+    expect(body["Lightning (L402)"].note).toMatch(/not tied to this wallet/);
+  });
+
   it("does not try again when Lightning is already unlocked for this wallet", async () => {
     lnUnlocked = true;
     lnOwner = ACCOUNT.address;

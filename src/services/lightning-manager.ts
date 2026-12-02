@@ -258,7 +258,11 @@ class LightningManager {
     };
     await this.writeKeystore(keystore);
 
-    // 3. Establish the in-memory session.
+    // 3. Establish the in-memory session. Close any previous one, and cancel
+    // queued unlocks: they read the keystore this call just replaced.
+    if (this.session) closeProvider(this.session.provider);
+    this.lockGeneration++;
+    this.mainLockGeneration++;
     this.session = {
       walletId,
       name,
@@ -477,7 +481,9 @@ class LightningManager {
     }
     // Another wallet_unlock for this wallet opened it while this one waited.
     if (mainAddress && this.session?.mainAddress === mainAddress) {
-      return { walletId: this.session.walletId, balanceSats: (await this.session.provider.getBalance()).balanceSats, lightningAddress: null };
+      const open = this.session;
+      const balance = await withDeadline(open.provider.getBalance(), deadline, "reading the Lightning balance");
+      return { walletId: open.walletId, balanceSats: balance.balanceSats, lightningAddress: null };
     }
     if (!(await this.keystoreExists())) {
       throw new WalletError(
@@ -514,7 +520,7 @@ class LightningManager {
       // the wallet locked rather than paying while reported as locked.
       balance = await withDeadline(provider.getBalance(), deadline, "reading the Lightning balance");
       lightningAddress = await withDeadline(this.safeLightningAddress(provider), deadline, "reading the Lightning address");
-        if (!isCurrent()) throw new LightningUnlockCancelledError();
+      if (!isCurrent()) throw new LightningUnlockCancelledError();
     } catch (error) {
       closeProvider(provider);
       throw error;
@@ -561,6 +567,7 @@ class LightningManager {
     if (!this.session || this.session.mainAddress === null) return false;
     closeProvider(this.session.provider);
     this.session = null;
+    this.lastUnlockError = null;
     return true;
   }
 

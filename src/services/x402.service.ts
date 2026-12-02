@@ -774,7 +774,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
               (NETWORK !== "mainnet"
                 ? "Lightning (L402) is mainnet-only."
                 : getWalletManager().isUnlocked()
-                  ? "wallet_unlock did not unlock it (see its Lightning (L402) section or lightning_status); run lightning_unlock."
+                  ? "Run lightning_unlock (lightning_status shows why it is locked)."
                   : "Run wallet_unlock (it unlocks a Lightning wallet derived from it), or lightning_unlock.")
           )
         );
@@ -790,8 +790,11 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       if (attempts >= 1) {
         // A cached credential answered with another 402 is dead: drop it so
         // the next call pays again instead of looping on it.
-        invalidateL402Auth(method, canonicalUrlKey);
-        if (error.config?.l402Payment) error.config.l402Payment.credentialDropped = true;
+        // Drop the cached credential only if this request actually sent it.
+        if (error.config?.l402Payment) {
+          invalidateL402Auth(method, canonicalUrlKey);
+          error.config.l402Payment.credentialDropped = true;
+        }
         if (error.config?.l402Payment?.reusedCachedCredential) {
           return Promise.reject(
             Object.assign(
