@@ -30,6 +30,7 @@ import { getWalletManager } from "../services/wallet-manager.js";
 import { MempoolApi, getMempoolAddressUrl, getMempoolTxUrl } from "../services/mempool-api.js";
 import { UnisatIndexer } from "../services/unisat-indexer.js";
 import { buildRuneTransfer, signRuneTransfer } from "../transactions/rune-transfer-builder.js";
+import { parseRuneId } from "../transactions/runestone-builder.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
 
 // ---------------------------------------------------------------------------
@@ -528,12 +529,15 @@ export function registerRunesTools(server: McpServer): void {
           );
         }
 
+        // Compare ids as (block, tx index) so "840000:01" matches "840000:1".
+        const wanted = parseRuneId(runeId);
         let runeBalance = 0n;
-        let holdsOtherRunes = false;
         for (const u of runeUtxos) {
           for (const r of u.runes) {
-            if (r.runeid === runeId) runeBalance += BigInt(r.amount);
-            else holdsOtherRunes = true;
+            const id = parseRuneId(r.runeid);
+            if (id.block === wanted.block && id.txIndex === wanted.txIndex) {
+              runeBalance += BigInt(r.amount);
+            }
           }
         }
 
@@ -559,7 +563,6 @@ export function registerRunesTools(server: McpServer): void {
           amount: transferAmount,
           runeUtxos: runeUtxosFormatted,
           runeBalance,
-          holdsOtherRunes,
           feeUtxos: cardinalUtxos,
           recipientAddress: toAddress,
           feeRate: actualFeeRate,

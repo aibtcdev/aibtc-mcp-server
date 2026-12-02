@@ -69,14 +69,13 @@ function outputScripts(tx: ReturnType<typeof transfer>["tx"]): number[][] {
 function transfer(
   runeSats: number,
   feeSats: number,
-  { runeBalance = 20n, holdsOtherRunes = false } = {}
+  { runeBalance = 20n } = {}
 ) {
   return buildRuneTransfer({
     runeId: "840000:1",
     amount: 10n,
     runeUtxos: [utxo(runeSats, 0)],
     runeBalance,
-    holdsOtherRunes,
     feeUtxos: [utxo(feeSats, 1)],
     recipientAddress,
     feeRate: 2,
@@ -172,7 +171,6 @@ describe("buildRuneTransfer", () => {
       amount: 10n,
       runeUtxos: [utxo(DUST_THRESHOLD, 0), utxo(DUST_THRESHOLD, 2)],
       runeBalance: 20n,
-      holdsOtherRunes: false,
       feeUtxos: [utxo(10_000, 1)],
       recipientAddress,
       feeRate: 2,
@@ -194,27 +192,28 @@ describe("buildRuneTransfer", () => {
     expect(result.fee).toBe(721);
   });
 
-  it("builds no rune change output when the edict moves the whole balance", () => {
-    // Nothing is left for a pointer to keep, so no Taproot change output is
-    // topped up from the fee inputs; the pointer names the recipient.
+  it("keeps the Taproot rune change output on a full-balance transfer", () => {
+    // The per-rune UTXO listing may not show other runes or inscriptions on the
+    // same UTXO, so the pointer always names a sender Taproot output.
     const result = transfer(DUST_THRESHOLD, 10_000, { runeBalance: 10n });
-    const scripts = outputScripts(result.tx);
-
-    expect(result.tx.outputsLength).toBe(3);
-    expect(scripts).not.toContainEqual(Array.from(senderTaprootScript));
-    expect(runestonePointer(result.tx)).toBe(1);
-    expect(result.fee).toBe(520); // 10.5 + 57.5 + 68 + 50 + 43 + 31 = 260 vB
-    expect(result.btcChange).toBe(10_000 - 520);
-  });
-
-  it("keeps the rune change output when the inputs hold other runes", () => {
-    const result = transfer(DUST_THRESHOLD, 10_000, { runeBalance: 10n, holdsOtherRunes: true });
     const pointer = runestonePointer(result.tx);
 
     expect(result.tx.outputsLength).toBe(4);
     expect(Array.from(result.tx.getOutput(pointer).script!)).toEqual(
       Array.from(senderTaprootScript)
     );
+  });
+
+  it("charges the no-change fee when change is dropped and the with-change fee does not fit", () => {
+    // Without a change output: 10.5 + 57.5 + 68 + 50 + 2*43 = 272 vB -> 544 sats,
+    // plus the 546-sat rune change top-up = 1,090. With change it would need
+    // 606 + 546 = 1,152, so 1,100 sats only fit without the change output.
+    const result = transfer(DUST_THRESHOLD, 1_100);
+
+    expect(result.tx.outputsLength).toBe(3);
+    expect(result.btcChange).toBe(0);
+    expect(result.vsize).toBe(272);
+    expect(result.fee).toBe(1_100 - DUST_THRESHOLD);
   });
 
   it("refuses a transfer larger than the indexed rune balance", () => {
