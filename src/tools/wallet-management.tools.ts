@@ -76,7 +76,11 @@ async function unlockLightningAlongside(
     };
   }
   try {
-    const result = await lightning.unlock(password, { mainAddress });
+    const result = await lightning.unlock(password, {
+      mainAddress,
+      // A wallet_lock or wallet_switch that lands while Spark starts wins.
+      stillWanted: () => getWalletManager().getActiveAccount()?.address === mainAddress,
+    });
     return {
       status: "unlocked",
       balanceSats: result.balanceSats,

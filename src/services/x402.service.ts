@@ -779,6 +779,9 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // doesn't poison endpoint B.
       const attempts = getL402AttemptCount(axiosInstance, attemptKey);
       if (attempts >= 1) {
+        // A cached credential answered with another 402 is dead: drop it so
+        // the next call pays again instead of looping on it.
+        invalidateL402Auth(method, canonicalUrlKey);
         // Keep the request config: it carries l402Payment, so the caller can
         // report the invoice that was already paid.
         return Promise.reject(
@@ -1593,8 +1596,18 @@ export async function probeEndpoint(options: {
           acceptedPayment = selectPaymentOption(paymentRequired.accepts, preferredAsset);
         } catch (selectError) {
           // Nothing payable on Stacks: the interceptor pays the L402 challenge.
-          // (The interceptor pays L402 whatever `asset` asks for.)
-          if (l402) return { type: 'l402_required', endpoint: url, ...l402 };
+          // Mirrors the interceptor: with any Stacks option it takes the x402
+          // path (which fails the same way), so only quote L402 without one.
+          const hasStacksOption = paymentRequired.accepts.some((opt) => opt.network?.startsWith('stacks:'));
+          if (!hasStacksOption) {
+            if (l402) return { type: 'l402_required', endpoint: url, ...l402 };
+            if (l402Error) {
+              throw new Error(
+                `${selectError instanceof Error ? selectError.message : String(selectError)} ` +
+                  `The L402 challenge could not be used either: ${l402Error instanceof Error ? l402Error.message : String(l402Error)}`
+              );
+            }
+          }
           throw selectError;
         }
 

@@ -127,15 +127,16 @@ async function derivesStacksAddress(mnemonic: string, _keystoreNetwork: Network,
   return getStxAddress(wallet.accounts[0], network) === address;
 }
 
-const SPARK_STEP_TIMEOUT_MS = 20_000;
+/** Whole-unlock budget for the Spark steps, kept well under MCP client tool timeouts. */
+const SPARK_UNLOCK_BUDGET_MS = 30_000;
 
-/** Reject when a Spark step takes longer than SPARK_STEP_TIMEOUT_MS. */
-async function withStepTimeout<T>(promise: Promise<T>, step: string): Promise<T> {
+/** Reject when a Spark step is still running at `deadline`. */
+async function withDeadline<T>(promise: Promise<T>, deadline: number, step: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new WalletError(`Lightning unlock timed out ${step} (${SPARK_STEP_TIMEOUT_MS / 1000}s). Retry with lightning_unlock.`)),
-      SPARK_STEP_TIMEOUT_MS
+      () => reject(new WalletError(`Lightning unlock timed out ${step} (${SPARK_UNLOCK_BUDGET_MS / 1000}s budget). Retry with lightning_unlock.`)),
+      Math.max(0, deadline - Date.now())
     );
   });
   try {
@@ -160,6 +161,8 @@ class LightningManager {
   private session: LightningSession | null = null;
   /** Bumped by lock(), so an unlock still starting Spark can't revive a locked session. */
   private lockGeneration = 0;
+  /** Bumped by lock() and lockAlongsideMain(); cancels unlocks wallet_unlock started. */
+  private mainLockGeneration = 0;
   /** Serializes unlocks (see unlock()). */
   private unlockQueue: Promise<void> = Promise.resolve();
   /** Why the last unlock failed, for lightning_status (cleared on success). */
@@ -391,7 +394,7 @@ class LightningManager {
    * Unlock the Lightning wallet by decrypting the keystore and initializing
    * a SparkWallet session in-memory. Unlocks run one at a time, so a retry
    * never starts a second Spark wallet next to one still initializing, and
-   * each Spark step is bounded by SPARK_STEP_TIMEOUT_MS so a stalled network
+   * the Spark steps share SPARK_UNLOCK_BUDGET_MS so a stalled network
    * fails the unlock instead of blocking later ones.
    *
    * `mainAddress`: only unlock if this Lightning wallet was derived from the
@@ -400,12 +403,19 @@ class LightningManager {
    */
   async unlock(
     password: string,
-    options: { mainAddress?: string } = {}
+    options: {
+      mainAddress?: string;
+      /** Checked just before the session opens (e.g. the main wallet is still unlocked). */
+      stillWanted?: () => boolean;
+    } = {}
   ): Promise<LightningUnlockResult> {
     // Read the lock generation now: a lock() while this waits in the queue
-    // must cancel it too.
-    const generation = this.lockGeneration;
-    const run = this.unlockQueue.then(() => this.unlockNow(password, options, generation));
+    // must cancel it too. Unlocks for the main wallet watch the main-lock
+    // generation; lightning_unlock only an explicit lightning lock.
+    const generation = () => (options.mainAddress ? this.mainLockGeneration : this.lockGeneration);
+    const startGeneration = generation();
+    const isCurrent = () => generation() === startGeneration && (options.stillWanted?.() ?? true);
+    const run = this.unlockQueue.then(() => this.unlockNow(password, options, isCurrent));
     this.unlockQueue = run.then(
       () => undefined,
       () => undefined
@@ -423,8 +433,9 @@ class LightningManager {
   private async unlockNow(
     password: string,
     { mainAddress }: { mainAddress?: string },
-    generation: number
+    isCurrent: () => boolean
   ): Promise<LightningUnlockResult> {
+    const deadline = Date.now() + SPARK_UNLOCK_BUDGET_MS;
     if (!(await this.keystoreExists())) {
       throw new WalletError(
         "No Lightning wallet found. Use lightning_create or lightning_import to set one up."
@@ -446,7 +457,7 @@ class LightningManager {
     const initializing = SparkLightningProvider.initialize(mnemonic, keystore.network);
     let provider: SparkLightningProvider;
     try {
-      provider = await withStepTimeout(initializing, "starting the Spark wallet");
+      provider = await withDeadline(initializing, deadline, "starting the Spark wallet");
     } catch (error) {
       // If it starts after the timeout, close it rather than leak it.
       initializing.then(closeProvider, () => undefined);
@@ -458,9 +469,9 @@ class LightningManager {
     try {
       // Read the balance before opening the session, so a failure here leaves
       // the wallet locked rather than paying while reported as locked.
-      balance = await withStepTimeout(provider.getBalance(), "reading the Lightning balance");
-      lightningAddress = await withStepTimeout(this.safeLightningAddress(provider), "reading the Lightning address");
-      if (generation !== this.lockGeneration) {
+      balance = await withDeadline(provider.getBalance(), deadline, "reading the Lightning balance");
+      lightningAddress = await withDeadline(this.safeLightningAddress(provider), deadline, "reading the Lightning address");
+      if (!isCurrent()) {
         throw new WalletError(
           "Lightning unlock cancelled: the wallet was locked while Spark was starting."
         );
@@ -470,7 +481,6 @@ class LightningManager {
       throw error;
     }
 
-    if (this.session) closeProvider(this.session.provider);
     this.session = {
       walletId: keystore.walletId,
       name: keystore.name,
@@ -487,13 +497,14 @@ class LightningManager {
   }
 
   /**
-   * Clear the in-memory session, close its Spark connections, and cancel any
-   * unlock still starting Spark.
+   * Clear the in-memory session and cancel any unlock still starting Spark.
+   * The provider is dropped, not closed: an L402 payment may still be routing
+   * through it.
    */
   lock(): void {
-    if (this.session) closeProvider(this.session.provider);
     this.session = null;
     this.lockGeneration++;
+    this.mainLockGeneration++;
   }
 
   /**
@@ -502,11 +513,9 @@ class LightningManager {
    * Lightning wallet unlocked on its own with lightning_unlock stays open.
    */
   lockAlongsideMain(): void {
-    if (!this.session || this.session.mainAddress !== null) {
-      this.lock();
-      return;
-    }
-    this.lockGeneration++;
+    // Cancel unlocks wallet_unlock started; a lightning_unlock in flight is not the main wallet's.
+    this.mainLockGeneration++;
+    if (this.session && this.session.mainAddress !== null) this.session = null;
   }
 
   /** Stacks address of the main wallet that unlocked this session, or null. */

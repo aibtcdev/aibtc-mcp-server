@@ -7,6 +7,7 @@ let mainUnlocked = true;
 vi.mock("../../src/services/wallet-manager.js", () => ({
   getWalletManager: () => ({
     getActiveWalletId: async () => "wallet-1",
+    getActiveAccount: () => ({ address: "SP000000000000000000002Q6VF78" }),
     unlock: mockMainUnlock,
     lock: mockMainLock,
     isUnlocked: () => mainUnlocked,
@@ -85,7 +86,7 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
 
     const body = await call("wallet_unlock", { password: "pw" });
 
-    expect(mockLnUnlock).toHaveBeenCalledWith("pw", { mainAddress: ACCOUNT.address });
+    expect(mockLnUnlock).toHaveBeenCalledWith("pw", expect.objectContaining({ mainAddress: ACCOUNT.address }));
     expect(body["Lightning (L402)"]).toEqual({
       status: "unlocked",
       balanceSats: 5000,
@@ -151,7 +152,7 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
     const body = await call("wallet_unlock", { password: "pw" });
 
     expect(mockLnLock).toHaveBeenCalled();
-    expect(mockLnUnlock).toHaveBeenCalledWith("pw", { mainAddress: ACCOUNT.address });
+    expect(mockLnUnlock).toHaveBeenCalledWith("pw", expect.objectContaining({ mainAddress: ACCOUNT.address }));
     expect(body["Lightning (L402)"].status).toBe("unlocked");
   });
 

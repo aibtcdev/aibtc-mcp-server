@@ -43,6 +43,7 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   // separate Lightning password) unlock it so L402 endpoints can be paid
   "lightning_status",
   "lightning_unlock",
+  "lightning_lock",
   "lightning_fund_from_btc",
   "lightning_claim_deposit",
   // Earn (bounty_submit requires a registered identity)
