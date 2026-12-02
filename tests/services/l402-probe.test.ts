@@ -317,6 +317,23 @@ describe("L402 interceptor reports the payment on the request config", () => {
     expect(decodeL402Invoice("lnbc").amountSats).toBe(1);
   });
 
+  it("never hands a 402 on an already-paid L402 retry to another rail", async () => {
+    const client = await createApiClient("https://ln.example");
+    let calls = 0;
+    client.defaults.adapter = async (config) => {
+      calls += 1;
+      if (calls === 1) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+      // The retry's 402 has no L402 challenge at all.
+      throw http402(config, {}, "");
+    };
+
+    const error = await client.get("/report").catch((e: unknown) => e) as { message: string; config?: unknown };
+
+    expect(error.message).toMatch(/retry limit exceeded/);
+    expect(getL402Payment(error.config as never)).toMatchObject({ amountSats: 120, credentialDropped: true });
+    expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+  });
+
   it("tells the agent to run wallet_unlock when the Lightning wallet is locked", async () => {
     mockGetProvider.mockReturnValue(null);
     const client = await createApiClient("https://ln.example");

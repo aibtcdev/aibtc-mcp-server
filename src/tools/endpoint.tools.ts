@@ -218,7 +218,14 @@ function formatProbeResponse(
       network: result.network,
     },
     ...(result.accepts && result.accepts.length > 0 && { accepts: result.accepts }),
-    ...(result.l402 && { l402: { rail: 'L402', amountSats: result.l402.amountSats } }),
+    ...(result.l402 && {
+      l402: {
+        rail: 'L402',
+        amountSats: result.l402.amountSats,
+        maxSatsPerInvoice: result.l402.maxSatsPerInvoice,
+        ...(result.l402.description && { description: result.l402.description }),
+      },
+    }),
     callWith: buildCallWith(callWithOptions),
   });
 }

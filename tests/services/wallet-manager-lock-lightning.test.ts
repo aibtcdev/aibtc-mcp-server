@@ -27,6 +27,7 @@ describe("WalletManager.lock", () => {
     });
 
     await expect(manager.lock()).rejects.toThrow(/spark sdk failed to load/);
+    // (lock() clears the session synchronously, before any await.)
     expect((manager as unknown as Internals).session).toBeNull();
     expect([...btcPrivateKey]).toEqual([0, 0, 0]);
   });

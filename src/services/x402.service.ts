@@ -735,6 +735,23 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         return Promise.reject(error);
       }
 
+      // A 402 on a request that already carried an L402 credential: settle it
+      // here, before any rail or provider check. Otherwise a wallet_unlock or
+      // lock mid-request could hand it to the x402 chain (paying twice) or
+      // lose the report of the invoice already paid.
+      const sentL402 = error.config?.l402Payment as L402PaymentInfo | undefined;
+      if (sentL402) {
+        const method = (error.config?.method ?? "get").toUpperCase();
+        invalidateL402Auth(method, canonicalRequestUrl(error.config));
+        sentL402.credentialDropped = true;
+        const message = sentL402.reusedCachedCredential
+          ? "The cached L402 credential was rejected (expired or revoked); no new payment was made. The next call pays a fresh invoice."
+          : "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted.";
+        // Keep the request config (it carries l402Payment); not `response`,
+        // which the x402 interceptor below would treat as a new 402.
+        return Promise.reject(Object.assign(new Error(message), { config: error.config }));
+      }
+
       // Check for an L402 challenge FIRST. If there isn't one, there is
       // nothing for this interceptor to do — pass through to the x402
       // chain without touching the wallet manager. This keeps tests that
@@ -788,32 +805,10 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // doesn't poison endpoint B.
       const attempts = getL402AttemptCount(axiosInstance, attemptKey);
       if (attempts >= 1) {
-        // A cached credential answered with another 402 is dead: drop it so
-        // the next call pays again instead of looping on it.
-        // Drop the cached credential only if this request actually sent it.
-        if (error.config?.l402Payment) {
-          invalidateL402Auth(method, canonicalUrlKey);
-          error.config.l402Payment.credentialDropped = true;
-        }
-        if (error.config?.l402Payment?.reusedCachedCredential) {
-          return Promise.reject(
-            Object.assign(
-              new Error(
-                "The cached L402 credential was rejected (expired or revoked); no new payment was made. The next call pays a fresh invoice."
-              ),
-              { config: error.config }
-            )
-          );
-        }
-        // Keep the request config: it carries l402Payment, so the caller can
-        // report the invoice that was already paid.
+        // (A request that carried an L402 credential was settled above.)
         return Promise.reject(
-          Object.assign(
-            new Error(
-              "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted."
-            ),
-            // Not `response`: the x402 interceptor below would treat it as a new 402.
-            { config: error.config }
+          new Error(
+            "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted."
           )
         );
       }

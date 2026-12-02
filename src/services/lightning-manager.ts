@@ -148,6 +148,7 @@ const SPARK_UNLOCK_BUDGET_MS = 30_000;
 
 /** Reject when a Spark step is still running at `deadline`. */
 async function withDeadline<T>(promise: Promise<T>, deadline: number, step: string): Promise<T> {
+  if (!Number.isFinite(deadline)) return promise;
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -435,8 +436,10 @@ class LightningManager {
     const generation = () => (options.mainAddress ? this.mainLockGeneration : this.lockGeneration);
     const startGeneration = generation();
     const isCurrent = () => generation() === startGeneration && (options.stillWanted?.() ?? true);
-    // The budget starts now, so time waiting behind another unlock counts.
-    const deadline = Date.now() + SPARK_UNLOCK_BUDGET_MS;
+    // Only the unlock wallet_unlock starts is time-boxed (it must answer within
+    // MCP client timeouts); an explicit lightning_unlock may take as long as
+    // Spark needs. The budget starts now, so time spent queued counts.
+    const deadline = options.mainAddress ? Date.now() + SPARK_UNLOCK_BUDGET_MS : Number.POSITIVE_INFINITY;
     const queued = this.unlockQueue.then(() => this.unlockNow(password, options, isCurrent, deadline));
     // The inner steps share this deadline and reject first with their own
     // step name; this outer timer only fires while still queued.
@@ -483,7 +486,8 @@ class LightningManager {
     if (mainAddress && this.session?.mainAddress === mainAddress) {
       const open = this.session;
       const balance = await withDeadline(open.provider.getBalance(), deadline, "reading the Lightning balance");
-      return { walletId: open.walletId, balanceSats: balance.balanceSats, lightningAddress: null };
+      const lightningAddress = await withDeadline(this.safeLightningAddress(open.provider), deadline, "reading the Lightning address");
+      return { walletId: open.walletId, balanceSats: balance.balanceSats, lightningAddress };
     }
     if (!(await this.keystoreExists())) {
       throw new WalletError(

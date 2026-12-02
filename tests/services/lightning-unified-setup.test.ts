@@ -297,7 +297,7 @@ describe("LightningManager unlock/lock/rotate with the main wallet", () => {
     expect(manager().isUnlocked()).toBe(false);
   });
 
-  it("fails the unlock when Spark does not start in time, so later unlocks are not blocked", async () => {
+  it("fails wallet_unlock's Lightning unlock when Spark does not start in time, so later unlocks are not blocked", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       const close = vi.fn(async () => undefined);
@@ -308,7 +308,8 @@ describe("LightningManager unlock/lock/rotate with the main wallet", () => {
         initStarted();
         return new Promise((resolve) => { finishInit = resolve; }) as never;
       });
-      const unlocking = manager().unlock("password-1234");
+      // Only wallet_unlock's alongside unlock (mainAddress) is time-boxed.
+      const unlocking = manager().unlock("password-1234", { mainAddress });
       const settled = expect(unlocking).rejects.toThrow(/timed out starting the Spark wallet/);
       await started;
       await vi.advanceTimersByTimeAsync(30_000);

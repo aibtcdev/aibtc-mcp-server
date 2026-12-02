@@ -32,6 +32,7 @@ import { NETWORK, type Network } from "../config/networks.js";
 import type { Account } from "../transactions/builder.js";
 import { resetPendingNonce } from "../transactions/builder.js";
 import { getSpendLimiter } from "./spend-limiter.js";
+import { getLightningManager } from "./lightning-manager.js";
 import { deriveBitcoinAddress, deriveBitcoinKeyPair, deriveTaprootAddress, deriveTaprootKeyPair, deriveNostrKeyPair } from "../utils/bitcoin.js";
 
 /**
@@ -301,19 +302,17 @@ class WalletManager {
    */
   async lock(): Promise<void> {
     this.clearAutoLockTimer();
-    // wallet_unlock unlocks Lightning alongside, so every lock path (wallet_lock,
-    // the idle timer, wallet_switch) locks that too: otherwise L402 keeps
-    // paying. First, so a failure below can't leave it running.
-    // Loaded lazily so modules that never use Lightning don't load the Spark SDK.
-    // The main session is cleared in `finally`, so a failed Lightning step
-    // (e.g. the SDK cannot load) still locks the main wallet; its error surfaces.
+    // Everything up to the nonce reset is synchronous, so an unlock that
+    // lands meanwhile can't be wiped by this lock, and nothing here can fail
+    // before the session is gone.
+    const account = this.session?.account;
     try {
-      const { getLightningManager } = await import("./lightning-manager.js");
+      // wallet_unlock unlocks Lightning alongside, so every lock path
+      // (wallet_lock, the idle timer, wallet_switch) locks that too:
+      // otherwise L402 keeps paying.
       getLightningManager().lockAlongsideMain();
     } finally {
-      // Zero out sensitive key buffers and drop the session first, so a failed
-      // nonce reset below cannot leave the wallet unlocked.
-      const account = this.session?.account;
+      // Zero out sensitive key buffers before dropping references.
       if (account) {
         if (account.btcPrivateKey) account.btcPrivateKey.fill(0);
         if (account.btcPublicKey) account.btcPublicKey.fill(0);
@@ -323,10 +322,10 @@ class WalletManager {
         if (account.nostrPublicKey) account.nostrPublicKey.fill(0);
       }
       this.session = null;
-      // Reset the pending nonce counter. The session spend budget is kept:
-      // unlock() decides whether to reset it.
-      if (account) await resetPendingNonce(account.address);
     }
+    // Reset the pending nonce counter. The session spend budget is kept:
+    // unlock() decides whether to reset it.
+    if (account) await resetPendingNonce(account.address);
   }
 
   /**

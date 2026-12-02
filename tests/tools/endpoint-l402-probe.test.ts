@@ -115,7 +115,7 @@ describe("probe_x402_endpoint on an L402 endpoint", () => {
     const body = await probe({ url: "https://both.example/data" });
 
     expect(body.type).toBe("payment_required");
-    expect(body.l402).toEqual({ rail: "L402", amountSats: 250 });
+    expect(body.l402).toEqual({ rail: "L402", amountSats: 250, maxSatsPerInvoice: 10_000 });
     expect(body.message).toMatch(/also accepts 250 sats over Lightning.*Stacks wallet is locked/);
   });
 
