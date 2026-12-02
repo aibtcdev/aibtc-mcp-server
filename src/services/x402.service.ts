@@ -1051,9 +1051,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         });
 
         // The signed payment tx is handed to the facilitator from here on, so
-        // the booked spend stands and the nonce is spent: advance the local
-        // tracker so the next builder does not reserve it again.
-        advancePendingNonce(acct.address, nonce);
+        // the booked spend stands.
         reservation = undefined;
 
         // Retry the original request with the payment header
@@ -1062,7 +1060,14 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         originalRequest.headers[X402_HEADERS.PAYMENT_SIGNATURE] = encodedPayload;
         originalRequest.x402PaymentGas = { sponsored, feeUstx: fee.toString() };
 
-        return axiosInstance.request(originalRequest);
+        // Record the nonce only once the paid request succeeds: a facilitator
+        // that rejects the payment never broadcasts it, and recording it would
+        // make the next builder skip it and leave a nonce gap.
+        const txid = transaction.txid();
+        return axiosInstance.request(originalRequest).then((response) => {
+          advancePendingNonce(acct.address, nonce, txid);
+          return response;
+        });
       } catch (paymentError) {
         if (reservation) await getSpendLimiter().release(reservation);
         return Promise.reject(
