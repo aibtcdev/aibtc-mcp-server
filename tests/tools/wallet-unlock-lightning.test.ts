@@ -21,8 +21,10 @@ let lnUnlocked = false;
 let lnExists = true;
 let lnOwner: string | null = null;
 class LightningWalletMismatchError extends Error {}
+class LightningAlreadyOpenError extends Error {}
 vi.mock("../../src/services/lightning-manager.js", () => ({
   LightningWalletMismatchError,
+  LightningAlreadyOpenError,
   getLightningManager: () => ({
     unlock: mockLnUnlock,
     lock: mockLnLock,
@@ -126,6 +128,15 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
       status: "locked",
       reason: expect.stringMatching(/not derived from this wallet/),
     });
+  });
+
+  it("reports an already-open lightning_unlock session as unlocked, not as another wallet's", async () => {
+    mockLnUnlock.mockRejectedValue(new LightningAlreadyOpenError());
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(body["Lightning (L402)"].status).toBe("unlocked");
+    expect(body["Lightning (L402)"].note).toMatch(/already open/);
   });
 
   it("reports a Spark failure instead of hiding it", async () => {

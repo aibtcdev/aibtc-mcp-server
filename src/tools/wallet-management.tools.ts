@@ -5,6 +5,7 @@ import { getWalletManager } from "../services/wallet-manager.js";
 import {
   getLightningManager,
   LightningWalletMismatchError,
+  LightningAlreadyOpenError,
   type LightningUnifiedSetupResult,
 } from "../services/lightning-manager.js";
 import { NETWORK, API_URL } from "../config/networks.js";
@@ -95,6 +96,9 @@ async function unlockLightningAlongside(
         status: "locked",
         reason: "The Lightning wallet has a different password. Run lightning_unlock with it to pay L402 endpoints.",
       };
+    }
+    if (error instanceof LightningAlreadyOpenError) {
+      return { status: "unlocked", note: "A Lightning wallet unlocked with lightning_unlock is already open; it was left as is." };
     }
     if (error instanceof LightningWalletMismatchError) {
       return {
@@ -353,7 +357,7 @@ The configured password only unlocks the wallet that was active when the server 
   server.registerTool(
     "wallet_lock",
     {
-      description: "Lock the agent's wallet, clearing sensitive data from memory. Also locks the Lightning wallet if wallet_unlock unlocked it, which stops L402 auto-payments.",
+      description: "Lock the agent's wallet, clearing sensitive data from memory. On mainnet it also locks the Lightning wallet if wallet_unlock unlocked it, which stops L402 auto-payments.",
     },
     async () => {
       try {

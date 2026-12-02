@@ -116,6 +116,14 @@ export class LightningWalletMismatchError extends WalletError {
   }
 }
 
+/** An alongside unlock found a lightning_unlock session already open (left as is). */
+export class LightningAlreadyOpenError extends WalletError {
+  constructor() {
+    super("A Lightning wallet unlocked with lightning_unlock is already open.");
+    this.name = "LightningAlreadyOpenError";
+  }
+}
+
 /**
  * Does `mnemonic` derive the Stacks address `address` (account 0)? Derived
  * for the address's own network (SP/SM mainnet, ST/SN testnet), so a testnet
@@ -418,7 +426,9 @@ class LightningManager {
     // The budget starts now, so time waiting behind another unlock counts.
     const deadline = Date.now() + SPARK_UNLOCK_BUDGET_MS;
     const queued = this.unlockQueue.then(() => this.unlockNow(password, options, isCurrent, deadline));
-    const run = withDeadline(queued, deadline, "waiting for another Lightning unlock");
+    // The inner steps share this deadline and reject first with their own
+    // step name; this outer timer only fires while still queued.
+    const run = withDeadline(queued, deadline + 50, "waiting for another Lightning unlock");
     this.unlockQueue = queued.then(
       () => undefined,
       () => undefined
@@ -432,7 +442,9 @@ class LightningManager {
       // is expected, not a failure worth reporting in lightning_status.
       const expected =
         options.mainAddress !== undefined &&
-        (error instanceof InvalidPasswordError || error instanceof LightningWalletMismatchError);
+        (error instanceof InvalidPasswordError ||
+          error instanceof LightningWalletMismatchError ||
+          error instanceof LightningAlreadyOpenError);
       if (!expected) this.lastUnlockError = error instanceof Error ? error.message : String(error);
       throw error;
     }
@@ -444,10 +456,15 @@ class LightningManager {
     isCurrent: () => boolean,
     deadline: number
   ): Promise<LightningUnlockResult> {
+    // Its caller already gave up (timed out or cancelled while queued): don't
+    // decrypt or start Spark for nobody.
+    if (Date.now() >= deadline || !isCurrent()) {
+      throw new WalletError("Lightning unlock cancelled before it started (timed out or locked while queued).");
+    }
     // An alongside unlock must not replace a session lightning_unlock opened
     // while this one waited in the queue.
     if (mainAddress && this.session && this.session.mainAddress === null) {
-      throw new LightningWalletMismatchError("A Lightning wallet unlocked with lightning_unlock is already open.");
+      throw new LightningAlreadyOpenError();
     }
     if (!(await this.keystoreExists())) {
       throw new WalletError(

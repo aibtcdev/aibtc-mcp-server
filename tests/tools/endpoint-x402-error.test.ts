@@ -129,6 +129,24 @@ describe("execute_x402_endpoint canonical error handling", () => {
     expect(mockRecordTransaction).not.toHaveBeenCalled();
   });
 
+  it("answers a blocked L402 retry with Lightning guidance, not a Stacks txid lookup", async () => {
+    mockCheckDedupCache.mockResolvedValueOnce("l402:abc");
+    const { server, tools } = createTrackingServer();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    registerEndpointTools(server as any);
+
+    const result = (await tools.get("execute_x402_endpoint")!.handler({
+      method: "GET",
+      url: "https://ln.example/report",
+      autoApprove: true,
+    })) as { content: Array<{ type: string; text: string }> };
+    const body = JSON.parse(result.content[0].text);
+
+    expect(body.message).toMatch(/Lightning invoice/);
+    expect(body.note).toMatch(/lightning_status/);
+    expect(JSON.stringify(body)).not.toMatch(/get_account_transactions/);
+  });
+
   it("blocks an identical retry when the paid L402 credential was rejected or the payment outcome is unknown", async () => {
     for (const flags of [{ credentialDropped: true }, { outcomeUnknown: true }]) {
       mockRecordTransaction.mockClear();
@@ -149,7 +167,7 @@ describe("execute_x402_endpoint canonical error handling", () => {
       })) as { content: Array<{ type: string; text: string }> };
 
       expect(result.content[0].text).toMatch(/blocked for the dedup window/);
-      expect(mockRecordTransaction).toHaveBeenCalled();
+      expect(mockRecordTransaction).toHaveBeenCalledWith(expect.anything(), expect.stringMatching(/^l402:/));
     }
   });
 

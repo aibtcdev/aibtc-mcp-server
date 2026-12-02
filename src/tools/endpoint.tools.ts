@@ -401,7 +401,7 @@ Costs from live specs are tiers ("paid (standard)", "paid (dynamic)"); use probe
     {
       description: `Execute an x402 or L402 API endpoint. Payment is handled automatically.
 
-Rails: x402 pays in STX/sBTC from the Stacks wallet; L402 pays a Lightning invoice in sats from the Lightning wallet (mainnet). wallet_unlock also unlocks a Lightning wallet derived from it (same password); otherwise use lightning_unlock. When an endpoint offers both, x402 is used while the Stacks wallet is unlocked.
+Rails: x402 pays in STX/sBTC from the Stacks wallet; L402 pays a Lightning invoice in sats from the Lightning wallet (mainnet only: on testnet L402 endpoints cannot be paid). wallet_unlock also unlocks a Lightning wallet derived from it (same password); otherwise use lightning_unlock. When an endpoint offers both, x402 is used while the Stacks wallet is unlocked.
 
 Supported sources:
 - x402.aibtc.com (mainnet) / x402.aibtc.dev (testnet), the default: Use path like "/inference/openrouter/chat"
@@ -477,6 +477,15 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
         // callback when the interceptor receives the 402, eliminating the separate probe.
         dedupKey = generateDedupKey(method, fullUrl, params, data);
         const existingTxid = await checkDedupCache(dedupKey);
+        if (existingTxid?.startsWith("l402:")) {
+          const windowSeconds = Math.round(X402_DEDUP_TTL_MS / 1000);
+          return createJsonResponse({
+            endpoint: `${method} ${fullUrl}`,
+            message: `An identical request paid (or may have paid) a Lightning invoice within the last ${windowSeconds} seconds, and a retry would pay again. This prevents accidental duplicate payments.`,
+            txid: null,
+            note: `Lightning payments have no Stacks txid: check lightning_status for the balance before retrying. Wait ${windowSeconds}s or vary the endpoint/params to force a new payment.`,
+          });
+        }
         if (existingTxid) {
           const windowSeconds = Math.round(X402_DEDUP_TTL_MS / 1000);
           const pending = existingTxid.startsWith("pending:");
@@ -696,7 +705,7 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
         const l402Paid = getL402Payment(axiosError.config);
         if (l402Paid && !l402Paid.reusedCachedCredential) {
           const paysAgain = l402Paid.credentialDropped || l402Paid.outcomeUnknown;
-          if (paysAgain && dedupKey) await recordTransaction(dedupKey, `pending:${dedupKey}`);
+          if (paysAgain && dedupKey) await recordTransaction(dedupKey, `l402:${dedupKey}`);
           const note = l402Paid.outcomeUnknown
             ? `Lightning (L402): the ${l402Paid.amountSats}-sat invoice may have been paid before this error (check lightning_status). An identical call is blocked for the dedup window.`
             : l402Paid.credentialDropped
