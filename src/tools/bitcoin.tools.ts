@@ -396,6 +396,11 @@ export function registerBitcoinTools(server: McpServer): void {
               satoshis: txResult.fee,
               btc: formatBtc(txResult.fee),
               rateUsed: `${resolvedFeeRate} sat/vB`,
+              effectiveRate: `${(txResult.fee / txResult.vsize).toFixed(2)} sat/vB`,
+              ...(txResult.dustAbsorbed > 0 && {
+                dustChangeAbsorbed: txResult.dustAbsorbed,
+                note: `Change below dust (${txResult.dustAbsorbed} sats) was added to the fee instead of a change output.`,
+              }),
             },
             change: {
               satoshis: txResult.change,

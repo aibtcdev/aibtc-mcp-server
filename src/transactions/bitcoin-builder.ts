@@ -66,6 +66,11 @@ export interface BuildBtcTransactionResult {
    */
   change: number;
   /**
+   * Sats paid to the miner above the requested rate because change was
+   * below dust and dropped (0 when there is a change output)
+   */
+  dustAbsorbed: number;
+  /**
    * Transaction size estimate in virtual bytes
    */
   vsize: number;
@@ -228,14 +233,17 @@ export function buildBtcTransaction(
 
   // Recalculate fee if no change output
   const finalVsize = estimateTxSize(selectedUtxos.length, outputCount);
-  const finalFee = hasChange
-    ? finalFeeWithChange
-    : Math.ceil(finalVsize * feeRate);
+  // Without a change output every leftover sat goes to the miner, so the
+  // fee actually paid is selectedTotal - amount — not the smaller
+  // one-output estimate. Report the real number.
+  const finalFee = hasChange ? finalFeeWithChange : selectedTotal - amount;
 
   const finalChange = hasChange ? changeAmount : 0;
+  const dustAbsorbed = hasChange
+    ? 0
+    : Math.max(0, finalFee - Math.ceil(finalVsize * feeRate));
 
-  // Verify we still have enough
-  if (selectedTotal < amount + finalFee) {
+  if (finalFee <= 0 || selectedTotal < amount + finalFee) {
     throw new Error(
       `Insufficient funds after UTXO selection: have ${selectedTotal} sats, need ${amount + finalFee} sats`
     );
@@ -272,6 +280,7 @@ export function buildBtcTransaction(
     tx,
     fee: finalFee,
     change: finalChange,
+    dustAbsorbed,
     vsize: finalVsize,
     inputUtxos: selectedUtxos,
   };
@@ -348,7 +357,7 @@ export function signBtcTransaction(
 export function buildAndSignBtcTransaction(
   options: BuildBtcTransactionOptions,
   privateKey: Uint8Array
-): SignBtcTransactionResult & { fee: number; change: number } {
+): SignBtcTransactionResult & { fee: number; change: number; dustAbsorbed: number } {
   const buildResult = buildBtcTransaction(options);
   const signResult = signBtcTransaction(buildResult.tx, privateKey);
 
@@ -356,5 +365,6 @@ export function buildAndSignBtcTransaction(
     ...signResult,
     fee: buildResult.fee,
     change: buildResult.change,
+    dustAbsorbed: buildResult.dustAbsorbed,
   };
 }
