@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.82.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.82.0...mcp-server-v1.82.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **bitcoin-builder:** report the fee actually paid when change is dust ([#810](https://github.com/aibtcdev/aibtc-mcp-server/issues/810)) ([def9cf3](https://github.com/aibtcdev/aibtc-mcp-server/commit/def9cf3f63b5daed4894230f4228bbb574494b6e))
+* **clarity:** reject non-boolean bool hints and invalid buff hex (call_contract args, SIP-018 sign) ([#823](https://github.com/aibtcdev/aibtc-mcp-server/issues/823)) ([2b4238f](https://github.com/aibtcdev/aibtc-mcp-server/commit/2b4238ffcb16fe9ed8f29856a7f18ccece8dc4f1))
+* **deploy:** book the deploy fee against the spend limit before signing ([#816](https://github.com/aibtcdev/aibtc-mcp-server/issues/816)) ([05d5e8a](https://github.com/aibtcdev/aibtc-mcp-server/commit/05d5e8a9fd4250304e0c3c4e32112812cbb710aa))
+* **deps:** bump @scure/bip32 from 1.7.0 to 2.4.0 ([#792](https://github.com/aibtcdev/aibtc-mcp-server/issues/792)) ([44e5b73](https://github.com/aibtcdev/aibtc-mcp-server/commit/44e5b7319ee8364b98b9038be81fa26a65e4ec1b))
+* **deps:** bump @scure/bip39 from 2.0.1 to 2.4.0 ([#791](https://github.com/aibtcdev/aibtc-mcp-server/issues/791)) ([f10567d](https://github.com/aibtcdev/aibtc-mcp-server/commit/f10567db64b1c2d32762d672152e06f26e4d552a))
+* **deps:** bump the stacks group across 1 directory with 5 updates ([#827](https://github.com/aibtcdev/aibtc-mcp-server/issues/827)) ([05a60a9](https://github.com/aibtcdev/aibtc-mcp-server/commit/05a60a9c56113ad96aee0d1a409a1543f87f5460))
+* **runes:** make transfer_rune build, encode and sign a real rune transfer ([#805](https://github.com/aibtcdev/aibtc-mcp-server/issues/805)) ([e3dff8b](https://github.com/aibtcdev/aibtc-mcp-server/commit/e3dff8b730469adafcfd3651e05b4573d48b9096))
+* **sbtc:** stop truncating sub-1-sBTC balances to zero ([#811](https://github.com/aibtcdev/aibtc-mcp-server/issues/811)) ([3c35215](https://github.com/aibtcdev/aibtc-mcp-server/commit/3c35215b0c6d67de81b9bb7f626f32c3b6d63914))
+* **x402:** route payment nonces through the local tracker ([#814](https://github.com/aibtcdev/aibtc-mcp-server/issues/814)) ([83130f5](https://github.com/aibtcdev/aibtc-mcp-server/commit/83130f5fbaafef98981834ba4437eab57d33bffc))
+
 ## [1.82.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.81.2...mcp-server-v1.82.0) (2026-11-19)
 
 
