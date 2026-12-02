@@ -85,10 +85,44 @@ function parseSatsCap(envName: string, fallback: number): number {
   }
   return parsed;
 }
-const L402_MAX_SATS_PER_INVOICE = parseSatsCap(
+export const L402_MAX_SATS_PER_INVOICE = parseSatsCap(
   "L402_MAX_SATS_PER_INVOICE",
   DEFAULT_L402_MAX_SATS
 );
+
+/**
+ * Decode the parts of an L402 BOLT-11 invoice this client acts on.
+ * `amountSats` is 0 for an amountless invoice (which is never paid).
+ * Throws when the invoice cannot be decoded.
+ */
+export function decodeL402Invoice(invoice: string): {
+  amountSats: number;
+  description?: string;
+} {
+  let decoded: ReturnType<typeof decodeBolt11>;
+  try {
+    decoded = decodeBolt11(invoice);
+  } catch (decodeErr) {
+    throw new Error(
+      `L402 invoice could not be decoded: ${decodeErr instanceof Error ? decodeErr.message : String(decodeErr)}`
+    );
+  }
+  // light-bolt11-decoder reports the amount in millisats as a string on the
+  // "amount" section; amountless invoices have no (or a zero) amount section.
+  const amountSection = decoded.sections.find(
+    (s): s is { name: "amount"; letters: string; value: string } => s.name === "amount"
+  );
+  const amountMsat = amountSection?.value ? BigInt(amountSection.value) : 0n;
+  const descriptionSection = decoded.sections.find((s) => s.name === "description");
+  const description =
+    descriptionSection && "value" in descriptionSection && typeof descriptionSection.value === "string"
+      ? descriptionSection.value
+      : undefined;
+  return {
+    amountSats: Number(amountMsat / 1000n),
+    ...(description && { description }),
+  };
+}
 
 /**
  * Per-payment caps for the Stacks x402 interceptor, mirroring the L402 cap
@@ -506,7 +540,27 @@ declare module "axios" {
   interface AxiosRequestConfig {
     /** Set by the x402 interceptor on the paid retry; read with getPaymentGas. */
     x402PaymentGas?: X402PaymentGas;
+    /** Set by the L402 interceptor on its retry; read with getL402Payment. */
+    l402Payment?: L402PaymentInfo;
   }
+}
+
+export interface L402PaymentInfo {
+  /** Invoice amount paid, in sats (0 when a cached macaroon was reused). */
+  amountSats: number;
+  /** Lightning routing fees paid, in sats. */
+  feesPaidSats: number;
+  /** True when a cached macaroon from an earlier payment was reused. */
+  reusedCachedCredential: boolean;
+}
+
+/**
+ * Read the L402 payment the interceptor attached to a request's config
+ * (`response.config` on success, `error.config` on failure). Undefined when
+ * the request did not go through the L402 rail.
+ */
+export function getL402Payment(config: AxiosRequestConfig | undefined): L402PaymentInfo | undefined {
+  return config?.l402Payment;
 }
 
 /**
@@ -709,8 +763,8 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       if (!lnProvider) {
         return Promise.reject(
           new Error(
-            "L402 payment required but Lightning wallet is not unlocked. " +
-              "Run lightning_unlock (or lightning_create) first."
+            "L402 payment required but the Lightning wallet is not unlocked. " +
+              "Run wallet_unlock (it unlocks Lightning too), or lightning_unlock if the Lightning wallet has its own password."
           )
         );
       }
@@ -745,6 +799,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
           cached.macaroon,
           cached.preimage
         );
+        originalRequest.l402Payment = { amountSats: 0, feesPaidSats: 0, reusedCachedCredential: true };
         return axiosInstance.request(originalRequest).catch((retryErr) => {
           const status = retryErr?.response?.status;
           if (status === 401 || status === 402 || status === 403) {
@@ -757,28 +812,12 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // Validate the invoice amount BEFORE paying. A malicious server can
       // issue a BOLT-11 invoice for an arbitrary amount; Spark's maxFeeSats
       // only caps routing fees, not the payable amount itself.
-      let decoded: ReturnType<typeof decodeBolt11>;
+      let amountSats: number;
       try {
-        decoded = decodeBolt11(challenge.invoice);
+        amountSats = decodeL402Invoice(challenge.invoice).amountSats;
       } catch (decodeErr) {
-        return Promise.reject(
-          new Error(
-            `L402 invoice could not be decoded: ${decodeErr instanceof Error ? decodeErr.message : String(decodeErr)}`
-          )
-        );
+        return Promise.reject(decodeErr);
       }
-
-      // light-bolt11-decoder returns the amount in millisats as a string on
-      // the "amount" section. Amountless invoices have no amount section (or
-      // a zero/missing value). Convert to sats for the cap comparison.
-      const amountSection = decoded.sections.find(
-        (s): s is { name: "amount"; letters: string; value: string } =>
-          s.name === "amount"
-      );
-      const amountMsat = amountSection?.value
-        ? BigInt(amountSection.value)
-        : 0n;
-      const amountSats = Number(amountMsat / 1000n);
       if (amountSats === 0) {
         return Promise.reject(
           new Error(
@@ -829,6 +868,11 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         challenge.macaroon,
         payment.preimage
       );
+      originalRequest.l402Payment = {
+        amountSats,
+        feesPaidSats: payment.feesPaid,
+        reusedCachedCredential: false,
+      };
       // Mirror the cache-hit path: if the freshly-paid retry is itself
       // rejected with 401 / 402 / 403 (e.g. the server rejected the preimage
       // due to a macaroon caveat violation, IP binding, expired auth, etc.),
@@ -1219,9 +1263,37 @@ export type ProbeResultPaymentRequired = {
     mimeType?: string;
   };
   maxTimeoutSeconds?: number;
+  /** Present when the endpoint also accepts L402 (Lightning). */
+  l402?: L402Quote;
 };
 
-export type ProbeResult = ProbeResultFree | ProbeResultPaymentRequired;
+/** Price of an L402 (Lightning) challenge, decoded from its BOLT-11 invoice. */
+export type L402Quote = {
+  amountSats: number;
+  description?: string;
+  /** The interceptor refuses invoices above this (L402_MAX_SATS_PER_INVOICE). */
+  maxSatsPerInvoice: number;
+};
+
+export type ProbeResultL402Required = {
+  type: 'l402_required';
+  endpoint: string;
+} & L402Quote;
+
+export type ProbeResult = ProbeResultFree | ProbeResultPaymentRequired | ProbeResultL402Required;
+
+/** Decode an L402 `WWW-Authenticate` header into a quote, or undefined if there is none. */
+function quoteL402(headers: Record<string, string> | undefined): L402Quote | undefined {
+  const wwwAuth = headers?.["www-authenticate"] ?? headers?.["WWW-Authenticate"];
+  const challenge = parseL402Challenge(typeof wwwAuth === "string" ? wwwAuth : null);
+  if (!challenge) return undefined;
+  const { amountSats, description } = decodeL402Invoice(challenge.invoice);
+  return {
+    amountSats,
+    ...(description && { description }),
+    maxSatsPerInvoice: L402_MAX_SATS_PER_INVOICE,
+  };
+}
 
 /**
  * Token rails this client can actually build and sign a payment for.
@@ -1485,6 +1557,8 @@ export async function probeEndpoint(options: {
 
     // 402 Payment Required - parse payment info
     if (axiosError.response?.status === 402) {
+      const l402 = quoteL402(axiosError.response.headers);
+
       // Try to parse v2 payment-required header first
       const headerValue = axiosError.response.headers?.[X402_HEADERS.PAYMENT_REQUIRED];
       const paymentRequired = decodePaymentRequired(headerValue);
@@ -1509,11 +1583,14 @@ export async function probeEndpoint(options: {
           resource: paymentRequired.resource,
           maxTimeoutSeconds: acceptedPayment.maxTimeoutSeconds,
           accepts: summarizePaymentOptions(paymentRequired.accepts),
+          ...(l402 && { l402 }),
         };
       }
 
-      // Fall back to v1 body parsing
-      const paymentData = axiosError.response.data as {
+      // Fall back to v1 body parsing. L402 servers often answer 402 with a
+      // text or empty body, so don't assume the body is an object.
+      const body = axiosError.response.data;
+      const paymentData = (body && typeof body === 'object' ? body : {}) as {
         amount?: string;
         asset?: string;
         recipient?: string;
@@ -1521,6 +1598,10 @@ export async function probeEndpoint(options: {
       };
 
       if (!paymentData.amount || !paymentData.asset || !paymentData.recipient || !paymentData.network) {
+        // No x402 terms at all: an L402-only endpoint is paid over Lightning.
+        if (l402) {
+          return { type: 'l402_required', endpoint: url, ...l402 };
+        }
         const headerDebug = headerValue !== undefined && headerValue !== null
           ? `present (length=${String(headerValue).length})`
           : 'missing';
@@ -1537,6 +1618,7 @@ export async function probeEndpoint(options: {
         recipient: paymentData.recipient,
         network: paymentData.network,
         endpoint: url,
+        ...(l402 && { l402 }),
       };
     }
 

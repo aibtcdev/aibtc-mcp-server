@@ -1,0 +1,173 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { InvalidPasswordError } from "../../src/utils/errors.js";
+
+const mockMainUnlock = vi.fn();
+const mockMainLock = vi.fn();
+let mainUnlocked = true;
+vi.mock("../../src/services/wallet-manager.js", () => ({
+  getWalletManager: () => ({
+    getActiveWalletId: async () => "wallet-1",
+    unlock: mockMainUnlock,
+    lock: mockMainLock,
+    isUnlocked: () => mainUnlocked,
+  }),
+}));
+
+const mockLnUnlock = vi.fn();
+const mockLnLock = vi.fn();
+let lnUnlocked = false;
+let lnExists = true;
+vi.mock("../../src/services/lightning-manager.js", () => ({
+  getLightningManager: () => ({
+    unlock: mockLnUnlock,
+    lock: mockLnLock,
+    isUnlocked: () => lnUnlocked,
+    hasWallet: async () => lnExists,
+  }),
+}));
+
+let network = "mainnet";
+vi.mock("../../src/config/networks.js", () => ({
+  get NETWORK() {
+    return network;
+  },
+  API_URL: "https://api.test",
+}));
+
+const { registerWalletManagementTools } = await import(
+  "../../src/tools/wallet-management.tools.js"
+);
+
+type Handler = (args: Record<string, unknown>) => Promise<{
+  content: Array<{ type: string; text: string }>;
+  isError?: boolean;
+}>;
+
+function tools() {
+  const registered = new Map<string, Handler>();
+  registerWalletManagementTools({
+    registerTool: (name: string, _config: unknown, handler: Handler) => {
+      registered.set(name, handler);
+    },
+  } as never);
+  return registered;
+}
+
+async function call(name: string, args: Record<string, unknown> = {}) {
+  const result = await tools().get(name)!(args);
+  expect(result.isError).toBeFalsy();
+  return JSON.parse(result.content[0].text);
+}
+
+const ACCOUNT = {
+  address: "SP000000000000000000002Q6VF78",
+  btcAddress: "bc1qtest",
+  taprootAddress: "bc1ptest",
+  network: "mainnet",
+};
+
+describe("wallet_unlock unlocks the Lightning wallet too", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    network = "mainnet";
+    lnUnlocked = false;
+    lnExists = true;
+    mockMainUnlock.mockResolvedValue(ACCOUNT);
+  });
+
+  it("unlocks Lightning with the same password and reports the balance", async () => {
+    mockLnUnlock.mockResolvedValue({ walletId: "ln-1", balanceSats: 5000, lightningAddress: "agent@spark" });
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(mockLnUnlock).toHaveBeenCalledWith("pw");
+    expect(body["Lightning (L402)"]).toEqual({
+      status: "unlocked",
+      balanceSats: 5000,
+      lightningAddress: "agent@spark",
+    });
+  });
+
+  it("points at funding when the Lightning balance is 0", async () => {
+    mockLnUnlock.mockResolvedValue({ walletId: "ln-1", balanceSats: 0 });
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(body["Lightning (L402)"].status).toBe("unlocked");
+    expect(body["Lightning (L402)"].note).toMatch(/lightning_fund_from_btc/);
+  });
+
+  it("keeps the main unlock and says so when Lightning has a different password", async () => {
+    mockLnUnlock.mockRejectedValue(new InvalidPasswordError());
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(body.success).toBe(true);
+    expect(body["Lightning (L402)"]).toEqual({
+      status: "locked",
+      reason: expect.stringMatching(/different password.*lightning_unlock/),
+    });
+  });
+
+  it("reports a Spark failure instead of hiding it", async () => {
+    mockLnUnlock.mockRejectedValue(new Error("spark unreachable"));
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(body["Lightning (L402)"].status).toBe("locked");
+    expect(body["Lightning (L402)"].reason).toMatch(/spark unreachable/);
+  });
+
+  it("says there is no Lightning wallet when none exists", async () => {
+    lnExists = false;
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(mockLnUnlock).not.toHaveBeenCalled();
+    expect(body["Lightning (L402)"].status).toBe("none");
+  });
+
+  it("does not try again when Lightning is already unlocked", async () => {
+    lnUnlocked = true;
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(mockLnUnlock).not.toHaveBeenCalled();
+    expect(body["Lightning (L402)"]).toEqual({ status: "unlocked" });
+  });
+
+  it("leaves Lightning alone on testnet (Spark is mainnet-only)", async () => {
+    network = "testnet";
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(mockLnUnlock).not.toHaveBeenCalled();
+    expect(body["Lightning (L402)"]).toBeUndefined();
+  });
+});
+
+describe("wallet_lock locks the Lightning wallet too", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mainUnlocked = true;
+  });
+
+  it("locks both and says L402 auto-pay is off", async () => {
+    lnUnlocked = true;
+
+    const body = await call("wallet_lock");
+
+    expect(mockMainLock).toHaveBeenCalled();
+    expect(mockLnLock).toHaveBeenCalled();
+    expect(body.lightning).toMatch(/L402 auto-payments are off/);
+  });
+
+  it("omits the Lightning note when it was already locked", async () => {
+    lnUnlocked = false;
+
+    const body = await call("wallet_lock");
+
+    expect(mockLnLock).toHaveBeenCalled();
+    expect(body.lightning).toBeUndefined();
+  });
+});

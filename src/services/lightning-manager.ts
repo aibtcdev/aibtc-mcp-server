@@ -381,6 +381,13 @@ class LightningManager {
   }
 
   /**
+   * Does a Lightning keystore exist on disk?
+   */
+  async hasWallet(): Promise<boolean> {
+    return this.keystoreExists();
+  }
+
+  /**
    * Is a Lightning wallet currently unlocked?
    */
   isUnlocked(): boolean {

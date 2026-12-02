@@ -1,0 +1,110 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mockProbe = vi.fn();
+vi.mock("../../src/services/x402.service.js", () => ({
+  createApiClient: vi.fn(),
+  API_URL: "https://x402.aibtc.com",
+  probeEndpoint: mockProbe,
+  formatPaymentAmount: (amount: string, asset: string) => `${amount} ${asset}`,
+  checkSufficientBalance: vi.fn(),
+  generateDedupKey: vi.fn(),
+  checkDedupCache: vi.fn(),
+  recordTransaction: vi.fn(),
+  getPaymentGas: () => undefined,
+  getL402Payment: () => undefined,
+  X402_DEDUP_TTL_MS: 60_000,
+  NETWORK: "mainnet",
+}));
+
+let lightningUnlocked = false;
+vi.mock("../../src/services/lightning-manager.js", () => ({
+  getLightningManager: () => ({ isUnlocked: () => lightningUnlocked }),
+}));
+
+const { registerEndpointTools } = await import("../../src/tools/endpoint.tools.js");
+
+type Handler = (args: Record<string, unknown>) => Promise<{
+  content: Array<{ type: string; text: string }>;
+  isError?: boolean;
+}>;
+
+async function probe(args: Record<string, unknown>) {
+  const registered = new Map<string, Handler>();
+  registerEndpointTools({
+    registerTool: (name: string, _config: unknown, handler: Handler) => {
+      registered.set(name, handler);
+    },
+  } as never);
+  const result = await registered.get("probe_x402_endpoint")!({ method: "GET", ...args });
+  expect(result.isError).toBeFalsy();
+  return JSON.parse(result.content[0].text);
+}
+
+const L402_QUOTE = {
+  type: "l402_required",
+  endpoint: "https://ln.example/report",
+  amountSats: 250,
+  description: "Premium report",
+  maxSatsPerInvoice: 10_000,
+};
+
+describe("probe_x402_endpoint on an L402 endpoint", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    lightningUnlocked = false;
+  });
+
+  it("quotes sats, flags a locked Lightning wallet and points at wallet_unlock", async () => {
+    mockProbe.mockResolvedValue(L402_QUOTE);
+
+    const body = await probe({ url: "https://ln.example/report" });
+
+    expect(body.type).toBe("l402_required");
+    expect(body.payment).toEqual({
+      rail: "L402",
+      amountSats: 250,
+      description: "Premium report",
+      maxSatsPerInvoice: 10_000,
+    });
+    expect(body.lightningUnlocked).toBe(false);
+    expect(body.message).toMatch(/250 sats.*wallet_unlock/);
+    expect(body.callWith).toMatchObject({ autoApprove: true, url: "https://ln.example/report" });
+  });
+
+  it("says to execute with autoApprove when Lightning is unlocked", async () => {
+    lightningUnlocked = true;
+    mockProbe.mockResolvedValue(L402_QUOTE);
+
+    const body = await probe({ url: "https://ln.example/report" });
+
+    expect(body.lightningUnlocked).toBe(true);
+    expect(body.message).toMatch(/autoApprove: true/);
+  });
+
+  it("warns when the invoice is above the per-invoice cap", async () => {
+    lightningUnlocked = true;
+    mockProbe.mockResolvedValue({ ...L402_QUOTE, amountSats: 50_000 });
+
+    const body = await probe({ url: "https://ln.example/report" });
+
+    expect(body.message).toMatch(/above the 10000-sat per-invoice cap/);
+  });
+
+  it("adds the L402 price to an x402 quote when both rails are offered", async () => {
+    mockProbe.mockResolvedValue({
+      type: "payment_required",
+      amount: "1000",
+      asset: "STX",
+      recipient: "SP000000000000000000002Q6VF78",
+      network: "mainnet",
+      endpoint: "https://both.example/data",
+      l402: { amountSats: 250, maxSatsPerInvoice: 10_000 },
+    });
+
+    const body = await probe({ url: "https://both.example/data" });
+
+    expect(body.type).toBe("payment_required");
+    expect(body.l402).toEqual({ rail: "L402", amountSats: 250 });
+    expect(body.message).toMatch(/also accepts 250 sats over Lightning/);
+  });
+});

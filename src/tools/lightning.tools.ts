@@ -183,10 +183,9 @@ export function registerLightningTools(server: McpServer): void {
       description:
         "Fund the Lightning wallet from the user's L1 BTC wallet. " +
         "Sends BTC to the Spark deposit address and returns the L1 txid. " +
-        "After the transaction confirms on-chain, the deposit must be " +
-        "claimed to credit the Lightning balance (separate follow-up step; " +
-        "not automated in this PR). Requires the main wallet to be unlocked " +
-        "AND the Lightning wallet to be unlocked (to fetch the deposit address).",
+        "After the transaction has 3 confirmations, call lightning_claim_deposit " +
+        "to credit the Lightning balance. Requires the main wallet and the " +
+        "Lightning wallet to be unlocked (wallet_unlock unlocks both).",
       inputSchema: z.object({
         amountSats: z
           .number()

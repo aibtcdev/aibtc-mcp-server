@@ -46,6 +46,48 @@ async function tryUnifiedLightningSetup(
   }
 }
 
+/**
+ * Unlock the Lightning wallet with the password that just unlocked the main
+ * wallet, so L402 endpoints can be paid without a separate lightning_unlock.
+ * `setupFromMainMnemonic` stores the Lightning keystore under that same
+ * password. A Lightning wallet created on its own may have another password;
+ * that, and any Spark error, is reported in the result instead of failing
+ * the main unlock, which already succeeded. Mainnet only (Spark is).
+ */
+async function unlockLightningAlongside(password: string): Promise<Record<string, unknown> | null> {
+  if (NETWORK !== "mainnet") return null;
+  const lightning = getLightningManager();
+  if (lightning.isUnlocked()) return { status: "unlocked" };
+  if (!(await lightning.hasWallet())) {
+    return {
+      status: "none",
+      note: "No Lightning wallet, so L402 endpoints can't be paid. Create one with lightning_create or lightning_import.",
+    };
+  }
+  try {
+    const result = await lightning.unlock(password);
+    return {
+      status: "unlocked",
+      balanceSats: result.balanceSats,
+      ...(result.lightningAddress && { lightningAddress: result.lightningAddress }),
+      ...(result.balanceSats === 0 && {
+        note: "Balance is 0: fund it with lightning_fund_from_btc, then lightning_claim_deposit after 3 confirmations.",
+      }),
+    };
+  } catch (error) {
+    if (error instanceof InvalidPasswordError) {
+      return {
+        status: "locked",
+        reason: "The Lightning wallet has a different password. Run lightning_unlock with it to pay L402 endpoints.",
+      };
+    }
+    return {
+      status: "locked",
+      reason: `Lightning unlock failed: ${error instanceof Error ? error.message : String(error)}. Retry with lightning_unlock.`,
+    };
+  }
+}
+
 function renderLightningSection(
   setup: LightningUnifiedSetupResult | null,
   warning?: string
@@ -206,6 +248,7 @@ The wallet is encrypted locally and stored in ~/.aibtc/.`,
     {
       description: `Unlock the agent's wallet to enable transactions.
 If no wallet ID is provided, unlocks the active wallet.
+On mainnet it also unlocks the Lightning wallet with the same password, so L402 endpoints can be paid; the result's "Lightning (L402)" section says whether that worked.
 Omit password when the server has AIBTC_WALLET_PASSWORD_FILE or AIBTC_WALLET_PASSWORD set: the server reads it, so it never enters the conversation.
 The configured password only unlocks the wallet that was active when the server started, and that unlock keeps the current session's spend budget.`,
       inputSchema: z.object({
@@ -260,6 +303,8 @@ The configured password only unlocks the wallet that was active when the server 
           throw error;
         }
 
+        const lightning = await unlockLightningAlongside(resolved.password);
+
         return createJsonResponse({
           success: true,
           message: "Wallet unlocked successfully! Bitcoin L1 (SegWit + Taproot) and Stacks L2 transactions enabled.",
@@ -272,6 +317,7 @@ The configured password only unlocks the wallet that was active when the server 
             "Address": account.address,
             "Tip": "Register a BNS name for on-chain identity",
           },
+          ...(lightning && { "Lightning (L402)": lightning }),
           network: account.network,
         });
       } catch (error) {
@@ -286,19 +332,23 @@ The configured password only unlocks the wallet that was active when the server 
   server.registerTool(
     "wallet_lock",
     {
-      description: "Lock the agent's wallet, clearing sensitive data from memory.",
+      description: "Lock the agent's wallet, clearing sensitive data from memory. Also locks the Lightning wallet, which stops L402 auto-payments.",
     },
     async () => {
       try {
         const walletManager = getWalletManager();
         const wasUnlocked = walletManager.isUnlocked();
         await walletManager.lock();
+        const lightning = getLightningManager();
+        const lightningWasUnlocked = lightning.isUnlocked();
+        lightning.lock();
 
         return createJsonResponse({
           success: true,
           message: wasUnlocked
             ? "My wallet is now locked. I'll need it unlocked again to perform transactions."
             : "My wallet was already locked.",
+          ...(lightningWasUnlocked && { lightning: "Lightning wallet locked too; L402 auto-payments are off." }),
         });
       } catch (error) {
         return createErrorResponse(error);

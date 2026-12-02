@@ -1,0 +1,183 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import axios from "axios";
+
+// The probe and the interceptor decode the invoice; the decoder is mocked so
+// invoice strings need not carry a valid checksum.
+const mockBolt11Decode = vi.fn();
+vi.mock("light-bolt11-decoder", () => ({
+  decode: (invoice: string) => mockBolt11Decode(invoice),
+}));
+
+const mockGetProvider = vi.fn();
+const mockPayInvoice = vi.fn();
+vi.mock("../../src/services/lightning-manager.js", () => ({
+  getLightningManager: () => ({ getProvider: mockGetProvider }),
+}));
+
+vi.mock("../../src/services/wallet-manager.js", () => ({
+  getWalletManager: () => ({
+    getActiveAccount: () => null,
+    isUnlocked: () => false,
+  }),
+}));
+
+const mockReserve = vi.fn();
+vi.mock("../../src/services/spend-limiter.js", () => ({
+  getSpendLimiter: () => ({ reserve: mockReserve, release: vi.fn() }),
+}));
+
+const { probeEndpoint, createApiClient, getL402Payment, L402_MAX_SATS_PER_INVOICE } =
+  await import("../../src/services/x402.service.js");
+const { clearL402Cache } = await import("../../src/utils/l402-protocol.js");
+const { X402_HEADERS } = await import("../../src/utils/x402-protocol.js");
+
+const encodePaymentRequired = (value: unknown) =>
+  Buffer.from(JSON.stringify(value)).toString("base64");
+
+function decoded(amountSats: number, description?: string) {
+  return {
+    sections: [
+      { name: "amount", letters: `${amountSats}sat`, value: String(BigInt(amountSats) * 1000n) },
+      ...(description ? [{ name: "description", tag: "d", letters: "x", value: description }] : []),
+    ],
+  };
+}
+
+const L402_HEADER = 'L402 macaroon="mac123", invoice="lnbc1pfake"';
+
+/** Make every axios instance created by the probe answer with `respond`. */
+function stubAxios(respond: (config: Record<string, unknown>) => unknown) {
+  axios.defaults.adapter = async (config) => {
+    throw respond(config as unknown as Record<string, unknown>);
+  };
+}
+
+function http402(config: unknown, headers: Record<string, string>, data: unknown) {
+  return { response: { status: 402, headers, data, config }, config };
+}
+
+describe("probeEndpoint with L402 challenges", () => {
+  const originalAdapter = axios.defaults.adapter;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockBolt11Decode.mockReturnValue(decoded(250, "Premium report"));
+  });
+
+  afterEach(() => {
+    axios.defaults.adapter = originalAdapter;
+  });
+
+  it("quotes an L402-only endpoint in sats", async () => {
+    stubAxios((config) => http402(config, { "www-authenticate": L402_HEADER }, "Payment Required"));
+
+    const result = await probeEndpoint({ method: "GET", url: "https://ln.example/report" });
+
+    expect(result).toEqual({
+      type: "l402_required",
+      endpoint: "https://ln.example/report",
+      amountSats: 250,
+      description: "Premium report",
+      maxSatsPerInvoice: L402_MAX_SATS_PER_INVOICE,
+    });
+  });
+
+  it("keeps the x402 quote and adds the L402 price when both rails are offered", async () => {
+    const paymentRequired = encodePaymentRequired({
+      x402Version: 2,
+      resource: { url: "https://both.example/data" },
+      accepts: [
+        {
+          scheme: "exact",
+          network: "stacks:1",
+          amount: "1000",
+          asset: "STX",
+          payTo: "SP000000000000000000002Q6VF78",
+          maxTimeoutSeconds: 60,
+        },
+      ],
+    });
+    stubAxios((config) =>
+      http402(
+        config,
+        { "www-authenticate": L402_HEADER, [X402_HEADERS.PAYMENT_REQUIRED]: paymentRequired },
+        {}
+      )
+    );
+
+    const result = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
+
+    expect(result.type).toBe("payment_required");
+    if (result.type !== "payment_required") throw new Error("unreachable");
+    expect(result.amount).toBe("1000");
+    expect(result.l402?.amountSats).toBe(250);
+  });
+
+  it("still reports a 402 with neither x402 terms nor an L402 challenge as invalid", async () => {
+    stubAxios((config) => http402(config, {}, "nope"));
+
+    await expect(
+      probeEndpoint({ method: "GET", url: "https://bad.example/x" })
+    ).rejects.toThrow(/Invalid 402 response/);
+  });
+
+  it("surfaces an undecodable L402 invoice instead of quoting it", async () => {
+    mockBolt11Decode.mockImplementation(() => {
+      throw new Error("bad checksum");
+    });
+    stubAxios((config) => http402(config, { "www-authenticate": L402_HEADER }, ""));
+
+    await expect(
+      probeEndpoint({ method: "GET", url: "https://ln.example/report" })
+    ).rejects.toThrow(/L402 invoice could not be decoded: bad checksum/);
+  });
+});
+
+describe("L402 interceptor reports the payment on the request config", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearL402Cache();
+    mockBolt11Decode.mockReturnValue(decoded(120));
+    mockGetProvider.mockReturnValue({ payInvoice: mockPayInvoice });
+    mockPayInvoice.mockResolvedValue({ preimage: "0".repeat(64), feesPaid: 2 });
+  });
+
+  afterEach(() => clearL402Cache());
+
+  it("records amount and fees on a fresh payment, and a reused credential on the next call", async () => {
+    const client = await createApiClient("https://ln.example");
+    client.defaults.adapter = async (config) => {
+      if (!config.headers?.["Authorization"]) {
+        throw http402(config, { "www-authenticate": L402_HEADER }, "");
+      }
+      return { data: { ok: true }, status: 200, statusText: "OK", headers: {}, config };
+    };
+
+    const first = await client.get("/report");
+    expect(getL402Payment(first.config)).toEqual({
+      amountSats: 120,
+      feesPaidSats: 2,
+      reusedCachedCredential: false,
+    });
+    expect(mockReserve).toHaveBeenCalledWith([{ unit: "sats", amount: 120n }], "__lightning__");
+
+    const second = await client.get("/report");
+    expect(getL402Payment(second.config)).toEqual({
+      amountSats: 0,
+      feesPaidSats: 0,
+      reusedCachedCredential: true,
+    });
+    expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the agent to run wallet_unlock when the Lightning wallet is locked", async () => {
+    mockGetProvider.mockReturnValue(null);
+    const client = await createApiClient("https://ln.example");
+    client.defaults.adapter = async (config) => {
+      throw http402(config, { "www-authenticate": L402_HEADER }, "");
+    };
+
+    await expect(client.get("/report")).rejects.toThrow(/Run wallet_unlock/);
+    expect(mockPayInvoice).not.toHaveBeenCalled();
+  });
+});

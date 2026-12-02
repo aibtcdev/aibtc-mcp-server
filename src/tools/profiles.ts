@@ -39,6 +39,12 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   "list_x402_endpoints",
   "probe_x402_endpoint",
   "execute_x402_endpoint",
+  // L402: wallet_unlock unlocks Lightning; these check, fund and (with a
+  // separate Lightning password) unlock it so L402 endpoints can be paid
+  "lightning_status",
+  "lightning_unlock",
+  "lightning_fund_from_btc",
+  "lightning_claim_deposit",
   // Earn (bounty_submit requires a registered identity)
   "earning_opportunities",
   "bounty_list",
