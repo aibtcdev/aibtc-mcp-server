@@ -66,11 +66,17 @@ function outputScripts(tx: ReturnType<typeof transfer>["tx"]): number[][] {
   return scripts;
 }
 
-function transfer(runeSats: number, feeSats: number) {
+function transfer(
+  runeSats: number,
+  feeSats: number,
+  { runeBalance = 20n, holdsOtherRunes = false } = {}
+) {
   return buildRuneTransfer({
     runeId: "840000:1",
     amount: 10n,
     runeUtxos: [utxo(runeSats, 0)],
+    runeBalance,
+    holdsOtherRunes,
     feeUtxos: [utxo(feeSats, 1)],
     recipientAddress,
     feeRate: 2,
@@ -146,6 +152,9 @@ describe("buildRuneTransfer", () => {
     const pointer = runestonePointer(result.tx);
 
     expect(result.btcChange).toBe(0);
+    // The 48 sats of dropped change go to the miner, so the reported fee is
+    // inputs minus outputs (606 + 48), not the 606-sat estimate.
+    expect(result.fee).toBe(654);
     expect(result.tx.outputsLength).toBe(3);
     expect(scripts).not.toContainEqual(Array.from(senderSegwitScript));
 
@@ -162,6 +171,8 @@ describe("buildRuneTransfer", () => {
       runeId: "840000:1",
       amount: 10n,
       runeUtxos: [utxo(DUST_THRESHOLD, 0), utxo(DUST_THRESHOLD, 2)],
+      runeBalance: 20n,
+      holdsOtherRunes: false,
       feeUtxos: [utxo(10_000, 1)],
       recipientAddress,
       feeRate: 2,
@@ -176,6 +187,39 @@ describe("buildRuneTransfer", () => {
     expect(Number(result.tx.getOutput(pointer).amount)).toBe(DUST_THRESHOLD + DUST_THRESHOLD - DUST_THRESHOLD);
     expect(Array.from(result.tx.getOutput(pointer).script!)).toEqual(
       Array.from(senderTaprootScript)
+    );
+    // Sized for exactly two P2TR outputs (recipient, rune change) plus the
+    // SegWit change: 10.5 + 2*57.5 + 68 + 50 + 2*43 + 31 = 360.5 vB.
+    expect(result.vsize).toBe(361);
+    expect(result.fee).toBe(721);
+  });
+
+  it("builds no rune change output when the edict moves the whole balance", () => {
+    // Nothing is left for a pointer to keep, so no Taproot change output is
+    // topped up from the fee inputs; the pointer names the recipient.
+    const result = transfer(DUST_THRESHOLD, 10_000, { runeBalance: 10n });
+    const scripts = outputScripts(result.tx);
+
+    expect(result.tx.outputsLength).toBe(3);
+    expect(scripts).not.toContainEqual(Array.from(senderTaprootScript));
+    expect(runestonePointer(result.tx)).toBe(1);
+    expect(result.fee).toBe(520); // 10.5 + 57.5 + 68 + 50 + 43 + 31 = 260 vB
+    expect(result.btcChange).toBe(10_000 - 520);
+  });
+
+  it("keeps the rune change output when the inputs hold other runes", () => {
+    const result = transfer(DUST_THRESHOLD, 10_000, { runeBalance: 10n, holdsOtherRunes: true });
+    const pointer = runestonePointer(result.tx);
+
+    expect(result.tx.outputsLength).toBe(4);
+    expect(Array.from(result.tx.getOutput(pointer).script!)).toEqual(
+      Array.from(senderTaprootScript)
+    );
+  });
+
+  it("refuses a transfer larger than the indexed rune balance", () => {
+    expect(() => transfer(DUST_THRESHOLD, 10_000, { runeBalance: 5n })).toThrow(
+      /Insufficient rune balance/
     );
   });
 

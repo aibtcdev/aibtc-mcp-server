@@ -7,8 +7,8 @@
  * - P2WPKH inputs: cardinal UTXOs for fees (signed with segwit key)
  * - OP_RETURN output: Runestone with edict + change pointer
  * - P2TR output: recipient receives runes (dust amount)
- * - P2TR output: rune change back to sender (always present, the runestone
- *   pointer targets it)
+ * - P2TR output: rune change back to sender (only when runes remain after the
+ *   edict; the runestone pointer targets it)
  * - P2WPKH output: BTC change back to sender
  */
 
@@ -30,6 +30,10 @@ export interface RuneTransferOptions {
   runeId: string;
   amount: bigint;
   runeUtxos: UTXO[];
+  /** Indexed balance of `runeId` across `runeUtxos`, in the rune's smallest unit. */
+  runeBalance: bigint;
+  /** True when any rune UTXO also holds a rune other than `runeId`. */
+  holdsOtherRunes: boolean;
   feeUtxos: UTXO[];
   recipientAddress: string;
   feeRate: number;
@@ -61,6 +65,8 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
     runeId,
     amount,
     runeUtxos,
+    runeBalance,
+    holdsOtherRunes,
     feeUtxos,
     recipientAddress,
     feeRate,
@@ -75,6 +81,11 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   if (feeUtxos.length === 0) throw new Error("No fee UTXOs provided");
   if (feeRate <= 0) throw new Error("Fee rate must be positive");
   if (amount <= 0n) throw new Error("Amount must be positive");
+  if (runeBalance < amount) {
+    throw new Error(
+      `Insufficient rune balance: the rune UTXOs hold ${runeBalance} of ${runeId}, transfer needs ${amount}`
+    );
+  }
 
   const btcNetwork = getBtcNetwork(network);
   // OP_RETURN outputs decode as an unknown script type in @scure/btc-signer, and
@@ -112,13 +123,29 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   // Runes that no edict allocates go to the Runestone pointer output, and they
   // must land on an output the sender controls as Taproot: sats on a P2WPKH
   // output are spendable as plain BTC, so leftover runes there are effectively
-  // lost. The rune change output is therefore always built, topped up from the
-  // fee inputs when the rune UTXOs are too small to keep it above dust (the
-  // common single 546-sat rune UTXO leaves nothing after the recipient's dust).
+  // lost. When runes remain (a partial transfer, or inputs holding other runes)
+  // a rune change output is built, topped up from the fee inputs when the rune
+  // UTXOs are too small to keep it above dust (the common single 546-sat rune
+  // UTXO leaves nothing after the recipient's dust). When the edict moves every
+  // rune in the inputs there is nothing to keep, so no rune change output is
+  // built and the leftover rune-input sats go to the BTC change.
+  const needsRuneChange = holdsOtherRunes || runeBalance > amount;
   const runeSats = runeUtxos.reduce((sum, u) => sum + u.value, 0);
-  const runeSatsAfterRecipient = runeSats - DUST_THRESHOLD;
-  const runeChangeOutputSats = Math.max(runeSatsAfterRecipient, DUST_THRESHOLD);
-  const runeChangeTopUpSats = runeChangeOutputSats - runeSatsAfterRecipient;
+  const runeChangeOutputSats = needsRuneChange
+    ? Math.max(runeSats - DUST_THRESHOLD, DUST_THRESHOLD)
+    : 0;
+  // Sats the fee inputs must add to cover the recipient dust and rune change
+  // (negative when the rune inputs carry more than those outputs need).
+  const runeOutputsShortfall = DUST_THRESHOLD + runeChangeOutputSats - runeSats;
+
+  const vsizeFor = (feeInputCount: number, withBtcChange: boolean) =>
+    TX_OVERHEAD_VBYTES +
+    runeUtxos.length * P2TR_INPUT_BASE_VBYTES +
+    feeInputCount * P2WPKH_INPUT_VBYTES +
+    OP_RETURN_VBYTES +
+    P2TR_OUTPUT_VBYTES + // recipient
+    (needsRuneChange ? P2TR_OUTPUT_VBYTES : 0) + // rune change
+    (withBtcChange ? P2WPKH_OUTPUT_VBYTES : 0); // BTC change
 
   const selectedFeeUtxos: UTXO[] = [];
   let feeTotal = 0;
@@ -128,20 +155,13 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
     selectedFeeUtxos.push(utxo);
     feeTotal += utxo.value;
 
-    const estimatedVsize =
-      TX_OVERHEAD_VBYTES +
-      runeUtxos.length * P2TR_INPUT_BASE_VBYTES +
-      selectedFeeUtxos.length * P2WPKH_INPUT_VBYTES +
-      OP_RETURN_VBYTES +
-      P2TR_OUTPUT_VBYTES + // recipient
-      P2TR_OUTPUT_VBYTES + // rune change
-      P2WPKH_OUTPUT_VBYTES; // BTC change
+    const estimatedVsize = vsizeFor(selectedFeeUtxos.length, true);
 
-    // The fee inputs also carry the rune change output's top-up, so reserve it
+    // The fee inputs also carry any rune-output shortfall, so reserve it
     // alongside the fee and the BTC change dust.
     if (
       feeTotal >=
-      Math.ceil(estimatedVsize * feeRate) + runeChangeTopUpSats + DUST_THRESHOLD
+      Math.ceil(estimatedVsize * feeRate) + runeOutputsShortfall + DUST_THRESHOLD
     ) {
       break;
     }
@@ -162,12 +182,13 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   // pointer field has to name an output index that actually exists:
   //   0: OP_RETURN Runestone
   //   1: Recipient (rune dust)
-  //   2: Rune change (sender Taproot)
+  //   2: Rune change (sender Taproot, only when runes remain)
   //   3: BTC change (sender SegWit, only when it is at least dust)
   // The pointer is taken from this layout instead of a hard-coded index: it must
-  // target the sender's Taproot rune change output, never the SegWit BTC change
-  // and never an index past the end (a missing pointer output, or runes on a
-  // P2WPKH output, is how runes get burned or lost).
+  // target the sender's Taproot rune change output when there is one, never the
+  // SegWit BTC change and never an index past the end (a missing pointer output,
+  // or runes on a P2WPKH output, is how runes get burned or lost). Without rune
+  // change the pointer names the recipient; no runes are left for it.
   type PlannedOutput =
     | { kind: "runestone" }
     | { kind: "recipient" | "rune-change" | "btc-change"; address: string; sats: number };
@@ -175,43 +196,41 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   const plannedOutputs: PlannedOutput[] = [
     { kind: "runestone" },
     { kind: "recipient", address: recipientAddress, sats: DUST_THRESHOLD },
-    { kind: "rune-change", address: senderTaprootAddress, sats: runeChangeOutputSats },
   ];
+  if (needsRuneChange) {
+    plannedOutputs.push({
+      kind: "rune-change",
+      address: senderTaprootAddress,
+      sats: runeChangeOutputSats,
+    });
+  }
 
-  // Fee sizing keeps the existing reserve: actualOutputCount counts the BTC change
-  // as both a Taproot and a SegWit output, so the estimate reserves about one P2TR
-  // output too many. That overpay is a pre-existing bug flagged in review for a
-  // separate PR; leaving it untouched keeps this change to the pointer and means no
-  // path can underpay the fee.
-  const actualOutputCount = 3 + (runeSatsAfterRecipient >= DUST_THRESHOLD ? 1 : 0);
-  const finalVsize =
-    TX_OVERHEAD_VBYTES +
-    runeUtxos.length * P2TR_INPUT_BASE_VBYTES +
-    selectedFeeUtxos.length * P2WPKH_INPUT_VBYTES +
-    OP_RETURN_VBYTES +
-    (actualOutputCount - 1) * P2TR_OUTPUT_VBYTES +
-    P2WPKH_OUTPUT_VBYTES;
-
-  const finalFee = Math.ceil(finalVsize * feeRate);
-  const btcChange = feeTotal - finalFee - runeChangeTopUpSats;
+  const feeWithChange = Math.ceil(vsizeFor(selectedFeeUtxos.length, true) * feeRate);
+  const btcChange = feeTotal - feeWithChange - runeOutputsShortfall;
 
   if (btcChange < 0) {
     throw new Error(
       `Insufficient fee UTXOs: have ${feeTotal} sats, need ${
-        finalFee + runeChangeTopUpSats
-      } sats for fee and rune change`
+        feeWithChange + runeOutputsShortfall
+      } sats for fee and rune outputs`
     );
   }
 
-  if (btcChange >= DUST_THRESHOLD) {
+  const keepBtcChange = btcChange >= DUST_THRESHOLD;
+  if (keepBtcChange) {
     plannedOutputs.push({ kind: "btc-change", address: senderAddress, sats: btcChange });
   }
+  // Change below dust is not created and goes to the miner, so the fee actually
+  // paid is inputs minus outputs: the estimate plus the dropped change.
+  const fee = keepBtcChange ? feeWithChange : feeWithChange + btcChange;
+  const finalVsize = vsizeFor(selectedFeeUtxos.length, keepBtcChange);
 
   const recipientOutputIndex = plannedOutputs.findIndex((o) => o.kind === "recipient");
   const runeChangeOutputIndex = plannedOutputs.findIndex((o) => o.kind === "rune-change");
+  const pointerIndex = needsRuneChange ? runeChangeOutputIndex : recipientOutputIndex;
 
   const edict: RuneEdict = { block, txIndex, amount, outputIndex: recipientOutputIndex };
-  const runestoneScript = buildRunestoneScript({ edict, changeOutput: runeChangeOutputIndex });
+  const runestoneScript = buildRunestoneScript({ edict, changeOutput: pointerIndex });
 
   // Outputs are added in the planned order, so the transaction indexes match the
   // plan's indexes and the pointer written above names the rune change output.
@@ -223,20 +242,20 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
     }
   }
 
-  const pointerOutput =
-    runeChangeOutputIndex >= 0 && runeChangeOutputIndex < tx.outputsLength
-      ? tx.getOutput(runeChangeOutputIndex)
-      : undefined;
-  if (!pointerOutput?.script || !sameScript(pointerOutput.script, taprootPayment.script)) {
-    throw new Error(
-      `Runestone pointer must target the sender's Taproot rune change output, but output ${runeChangeOutputIndex} is not it`
-    );
+  if (needsRuneChange) {
+    const pointerOutput =
+      pointerIndex >= 0 && pointerIndex < tx.outputsLength ? tx.getOutput(pointerIndex) : undefined;
+    if (!pointerOutput?.script || !sameScript(pointerOutput.script, taprootPayment.script)) {
+      throw new Error(
+        `Runestone pointer must target the sender's Taproot rune change output, but output ${pointerIndex} is not it`
+      );
+    }
   }
 
   return {
     tx,
-    fee: finalFee,
-    btcChange: btcChange >= DUST_THRESHOLD ? btcChange : 0,
+    fee,
+    btcChange: keepBtcChange ? btcChange : 0,
     vsize: Math.ceil(finalVsize),
     taprootInputIndices,
     feeInputIndices,

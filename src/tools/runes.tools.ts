@@ -528,6 +528,15 @@ export function registerRunesTools(server: McpServer): void {
           );
         }
 
+        let runeBalance = 0n;
+        let holdsOtherRunes = false;
+        for (const u of runeUtxos) {
+          for (const r of u.runes) {
+            if (r.runeid === runeId) runeBalance += BigInt(r.amount);
+            else holdsOtherRunes = true;
+          }
+        }
+
         const runeUtxosFormatted = runeUtxos.map((u) => ({
           txid: u.txid,
           vout: u.vout,
@@ -549,6 +558,8 @@ export function registerRunesTools(server: McpServer): void {
           runeId,
           amount: transferAmount,
           runeUtxos: runeUtxosFormatted,
+          runeBalance,
+          holdsOtherRunes,
           feeUtxos: cardinalUtxos,
           recipientAddress: toAddress,
           feeRate: actualFeeRate,
