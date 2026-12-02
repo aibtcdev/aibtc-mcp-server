@@ -13,7 +13,7 @@ vi.mock("../../src/transactions/builder.js", () => ({
   callContract,
 }));
 
-const { registerJingswapTools } = await import(
+const { registerJingswapTools, humanToBaseUnits } = await import(
   "../../src/tools/jingswap.tools.js"
 );
 
@@ -91,5 +91,38 @@ describe("jingswap_deposit_stx decimal conversion (#821)", () => {
     const callOpts = callContract.mock.calls[0][1];
     expect(callOpts.functionArgs).toEqual([uintCV(2_010_000n)]);
     expect(BigInt(callOpts.postConditions[0].amount)).toBe(2_010_000n);
+  });
+
+  it("refuses an amount below one base unit before signing", async () => {
+    const depositStx = getJingswapTools().get("jingswap_deposit_stx")!;
+    const res = await depositStx.handler({ amount: 0.0000004, market: "sbtc-stx" });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/below the smallest unit/);
+    expect(callContract).not.toHaveBeenCalled();
+  });
+});
+
+describe("humanToBaseUnits", () => {
+  it("truncates exponent-notation numbers instead of rounding", () => {
+    expect(humanToBaseUnits(9.9e-7, 6)).toBe(0n);
+    expect(humanToBaseUnits(1e-6, 6)).toBe(1n);
+    expect(humanToBaseUnits(1.5e-6, 6)).toBe(1n);
+    expect(humanToBaseUnits(1e-7, 8)).toBe(10n);
+  });
+
+  it("expands large numbers written in exponent notation", () => {
+    expect(humanToBaseUnits(1e21, 6)).toBe(10n ** 27n);
+    expect(humanToBaseUnits(1.5e21, 0)).toBe(1_500_000_000_000_000_000_000n);
+  });
+
+  it("truncates extra decimals in string input", () => {
+    expect(humanToBaseUnits("1.2345678", 6)).toBe(1_234_567n);
+    expect(humanToBaseUnits(" 2 ", 6)).toBe(2_000_000n);
+  });
+
+  it("rejects non-finite, negative and malformed input", () => {
+    for (const bad of [NaN, Infinity, -1, -0.5, "-0.5", "1.2.3", "", "abc", "1e5", ".5", "5."]) {
+      expect(() => humanToBaseUnits(bad as number | string, 6)).toThrow();
+    }
   });
 });
