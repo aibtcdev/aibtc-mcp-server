@@ -540,7 +540,8 @@ Set includeOrdinals=true to allow spending ordinal UTXOs (advanced users only).`
           depositResult.vout
         );
 
-        const btcAmount = satsToSbtcString(BigInt(amount));
+        const depositSats = BigInt(amount);
+        const btcAmount = `${depositSats / BigInt(100_000_000)}.${(depositSats % BigInt(100_000_000)).toString().padStart(8, "0")}`;
 
         return createJsonResponse({
           success: true,
