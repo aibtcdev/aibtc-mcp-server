@@ -119,8 +119,10 @@ export function decodeL402Invoice(invoice: string): {
     descriptionSection && "value" in descriptionSection && typeof descriptionSection.value === "string"
       ? descriptionSection.value
       : undefined;
+  // Round up: the cap, the spend meter and the quote must not under-count a
+  // fractional-sat amount, and a sub-sat invoice is not "amountless".
   return {
-    amountSats: Number(amountMsat / 1000n),
+    amountSats: Number((amountMsat + 999n) / 1000n),
     ...(description && { description }),
   };
 }
@@ -769,9 +771,11 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         return Promise.reject(
           new Error(
             "L402 payment required but the Lightning wallet is not unlocked. " +
-              (NETWORK === "mainnet"
-                ? "Run wallet_unlock (it unlocks Lightning too), or lightning_unlock if the Lightning wallet has its own password."
-                : "Lightning (L402) is mainnet-only.")
+              (NETWORK !== "mainnet"
+                ? "Lightning (L402) is mainnet-only."
+                : getWalletManager().isUnlocked()
+                  ? "wallet_unlock did not unlock it (see its Lightning (L402) section or lightning_status); run lightning_unlock."
+                  : "Run wallet_unlock (it unlocks a Lightning wallet derived from it), or lightning_unlock.")
           )
         );
       }
@@ -788,6 +792,16 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         // the next call pays again instead of looping on it.
         invalidateL402Auth(method, canonicalUrlKey);
         if (error.config?.l402Payment) error.config.l402Payment.credentialDropped = true;
+        if (error.config?.l402Payment?.reusedCachedCredential) {
+          return Promise.reject(
+            Object.assign(
+              new Error(
+                "The cached L402 credential was rejected (expired or revoked); no new payment was made. The next call pays a fresh invoice."
+              ),
+              { config: error.config }
+            )
+          );
+        }
         // Keep the request config: it carries l402Payment, so the caller can
         // report the invoice that was already paid.
         return Promise.reject(

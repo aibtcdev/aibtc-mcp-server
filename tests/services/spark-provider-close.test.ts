@@ -5,9 +5,16 @@ let finishPayment!: (value: unknown) => void;
 const payLightningInvoice = vi.fn(
   () => new Promise((resolve) => { finishPayment = resolve; })
 );
+let finishQuote!: (value: unknown) => void;
+const getClaimStaticDepositQuote = vi.fn(
+  () => new Promise((resolve) => { finishQuote = resolve; })
+);
+const claimStaticDeposit = vi.fn(async () => ({ transferId: "t1" }));
 vi.mock("@buildonspark/spark-sdk", () => ({
   SparkWallet: {
-    initialize: async () => ({ wallet: { payLightningInvoice, cleanupConnections } }),
+    initialize: async () => ({
+      wallet: { payLightningInvoice, cleanupConnections, getClaimStaticDepositQuote, claimStaticDeposit },
+    }),
   },
 }));
 
@@ -29,5 +36,21 @@ describe("SparkLightningProvider.close", () => {
     expect(cleanupConnections).toHaveBeenCalledTimes(1);
 
     await expect(provider.payInvoice("lnbc2")).rejects.toThrow(/locked/);
+  });
+
+  it("waits for a deposit claim in flight too", async () => {
+    cleanupConnections.mockClear();
+    const provider = await SparkLightningProvider.initialize("mnemonic", "mainnet");
+    const claiming = provider.claimDeposit("txid", 0).catch((e: unknown) => e);
+    await vi.waitFor(() => expect(getClaimStaticDepositQuote).toHaveBeenCalled());
+
+    const closing = provider.close();
+    await Promise.resolve();
+    expect(cleanupConnections).not.toHaveBeenCalled();
+
+    finishQuote({ creditAmountSats: 1000, signature: "sig" });
+    await claiming;
+    await closing;
+    expect(cleanupConnections).toHaveBeenCalledTimes(1);
   });
 });

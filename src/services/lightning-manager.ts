@@ -116,6 +116,14 @@ export class LightningWalletMismatchError extends WalletError {
   }
 }
 
+/** An unlock cancelled by a lock (or abandoned in the queue). Not a failure to report. */
+export class LightningUnlockCancelledError extends WalletError {
+  constructor(message = "Lightning unlock cancelled: the wallet was locked while Spark was starting.") {
+    super(message);
+    this.name = "LightningUnlockCancelledError";
+  }
+}
+
 /** An alongside unlock found a lightning_unlock session already open (left as is). */
 export class LightningAlreadyOpenError extends WalletError {
   constructor() {
@@ -441,10 +449,11 @@ class LightningManager {
       // A wallet_unlock finding another password or another wallet's keystore
       // is expected, not a failure worth reporting in lightning_status.
       const expected =
-        options.mainAddress !== undefined &&
-        (error instanceof InvalidPasswordError ||
-          error instanceof LightningWalletMismatchError ||
-          error instanceof LightningAlreadyOpenError);
+        error instanceof LightningUnlockCancelledError ||
+        (options.mainAddress !== undefined &&
+          (error instanceof InvalidPasswordError ||
+            error instanceof LightningWalletMismatchError ||
+            error instanceof LightningAlreadyOpenError));
       if (!expected) this.lastUnlockError = error instanceof Error ? error.message : String(error);
       throw error;
     }
@@ -459,12 +468,16 @@ class LightningManager {
     // Its caller already gave up (timed out or cancelled while queued): don't
     // decrypt or start Spark for nobody.
     if (Date.now() >= deadline || !isCurrent()) {
-      throw new WalletError("Lightning unlock cancelled before it started (timed out or locked while queued).");
+      throw new LightningUnlockCancelledError("Lightning unlock cancelled before it started (timed out or locked while queued).");
     }
     // An alongside unlock must not replace a session lightning_unlock opened
     // while this one waited in the queue.
     if (mainAddress && this.session && this.session.mainAddress === null) {
       throw new LightningAlreadyOpenError();
+    }
+    // Another wallet_unlock for this wallet opened it while this one waited.
+    if (mainAddress && this.session?.mainAddress === mainAddress) {
+      return { walletId: this.session.walletId, balanceSats: (await this.session.provider.getBalance()).balanceSats, lightningAddress: null };
     }
     if (!(await this.keystoreExists())) {
       throw new WalletError(
@@ -501,11 +514,7 @@ class LightningManager {
       // the wallet locked rather than paying while reported as locked.
       balance = await withDeadline(provider.getBalance(), deadline, "reading the Lightning balance");
       lightningAddress = await withDeadline(this.safeLightningAddress(provider), deadline, "reading the Lightning address");
-      if (!isCurrent()) {
-        throw new WalletError(
-          "Lightning unlock cancelled: the wallet was locked while Spark was starting."
-        );
-      }
+        if (!isCurrent()) throw new LightningUnlockCancelledError();
     } catch (error) {
       closeProvider(provider);
       throw error;
@@ -535,6 +544,7 @@ class LightningManager {
   lock(): void {
     if (this.session) closeProvider(this.session.provider);
     this.session = null;
+    this.lastUnlockError = null;
     this.lockGeneration++;
     this.mainLockGeneration++;
   }

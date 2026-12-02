@@ -293,6 +293,30 @@ describe("L402 interceptor reports the payment on the request config", () => {
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
+  it("says no new payment was made when a cached credential is rejected", async () => {
+    const client = await createApiClient("https://ln.example");
+    let calls = 0;
+    client.defaults.adapter = async (config) => {
+      calls += 1;
+      // Pay once (402 → paid → 200), then the cached credential gets 402.
+      if (calls === 2) return { data: { ok: true }, status: 200, statusText: "OK", headers: {}, config };
+      throw http402(config, { "www-authenticate": L402_HEADER }, "");
+    };
+    await client.get("/report");
+    mockPayInvoice.mockClear();
+
+    await expect(client.get("/report")).rejects.toThrow(/no new payment was made/);
+    expect(mockPayInvoice).not.toHaveBeenCalled();
+  });
+
+  it("rounds sub-sat invoice amounts up instead of calling them amountless", async () => {
+    mockBolt11Decode.mockReturnValue({ sections: [{ name: "amount", letters: "x", value: "1500" }] });
+    const { decodeL402Invoice } = await import("../../src/services/x402.service.js");
+    expect(decodeL402Invoice("lnbc").amountSats).toBe(2);
+    mockBolt11Decode.mockReturnValue({ sections: [{ name: "amount", letters: "x", value: "500" }] });
+    expect(decodeL402Invoice("lnbc").amountSats).toBe(1);
+  });
+
   it("tells the agent to run wallet_unlock when the Lightning wallet is locked", async () => {
     mockGetProvider.mockReturnValue(null);
     const client = await createApiClient("https://ln.example");

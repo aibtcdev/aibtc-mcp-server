@@ -32,7 +32,6 @@ import { NETWORK, type Network } from "../config/networks.js";
 import type { Account } from "../transactions/builder.js";
 import { resetPendingNonce } from "../transactions/builder.js";
 import { getSpendLimiter } from "./spend-limiter.js";
-import { getLightningManager } from "./lightning-manager.js";
 import { deriveBitcoinAddress, deriveBitcoinKeyPair, deriveTaprootAddress, deriveTaprootKeyPair, deriveNostrKeyPair } from "../utils/bitcoin.js";
 
 /**
@@ -305,6 +304,8 @@ class WalletManager {
     // wallet_unlock unlocks Lightning alongside, so every lock path (wallet_lock,
     // the idle timer, wallet_switch) locks that too: otherwise L402 keeps
     // paying. First, so a failure below can't leave it running.
+    // Loaded lazily so modules that never use Lightning don't load the Spark SDK.
+    const { getLightningManager } = await import("./lightning-manager.js");
     getLightningManager().lockAlongsideMain();
     // Reset pending nonce counter before clearing session
     if (this.session?.account) {

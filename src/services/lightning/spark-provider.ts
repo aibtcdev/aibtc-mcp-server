@@ -114,13 +114,14 @@ export class SparkLightningProvider implements LightningProvider {
     return new SparkLightningProvider(wallet, network);
   }
 
-  /** Payments still routing; close() waits for them. */
+  /** Calls still running (payments, claims, invoices, reads); close() waits for them. */
   private readonly inFlight = new Set<Promise<unknown>>();
   private closing = false;
 
   /**
-   * Close Spark's connections once every payment in flight has settled, so a
-   * lock never cuts a payment off mid-route. New payments are refused.
+   * Close Spark's connections once every call in flight has settled, so a
+   * lock never cuts a payment or deposit claim off midway. New calls are
+   * refused.
    */
   async close(): Promise<void> {
     this.closing = true;
@@ -128,22 +129,45 @@ export class SparkLightningProvider implements LightningProvider {
     await this.wallet.cleanupConnections();
   }
 
-  async payInvoice(
+  private async track<T>(call: () => Promise<T>): Promise<T> {
+    if (this.closing) throw new LightningProviderClosedError();
+    const running = call();
+    this.inFlight.add(running);
+    try {
+      return await running;
+    } finally {
+      this.inFlight.delete(running);
+    }
+  }
+
+  payInvoice(bolt11: string, maxFeeSats?: number): Promise<{ preimage: string; feesPaid: number }> {
+    return this.track(() => this.payInvoiceNow(bolt11, maxFeeSats));
+  }
+
+  createInvoice(amountSats: number, memo?: string): Promise<{ bolt11: string; paymentHash: string }> {
+    return this.track(() => this.createInvoiceNow(amountSats, memo));
+  }
+
+  getBalance(): Promise<{ balanceSats: number }> {
+    return this.track(() => this.getBalanceNow());
+  }
+
+  getDepositAddress(): Promise<string> {
+    return this.track(() => this.getDepositAddressNow());
+  }
+
+  claimDeposit(transactionId: string, outputIndex?: number): Promise<{ creditedSats: number; transferId: string }> {
+    return this.track(() => this.claimDepositNow(transactionId, outputIndex));
+  }
+
+  private async payInvoiceNow(
     bolt11: string,
     maxFeeSats?: number
   ): Promise<{ preimage: string; feesPaid: number }> {
-    if (this.closing) throw new LightningProviderClosedError();
-    const paying = this.wallet.payLightningInvoice({
+    const result = await this.wallet.payLightningInvoice({
       invoice: bolt11,
       maxFeeSats: maxFeeSats ?? DEFAULT_MAX_FEE_SATS,
     });
-    this.inFlight.add(paying);
-    let result: Awaited<typeof paying>;
-    try {
-      result = await paying;
-    } finally {
-      this.inFlight.delete(paying);
-    }
 
     // payLightningInvoice returns LightningSendRequest | WalletTransfer.
     // A successful Lightning payment yields a LightningSendRequest with a
@@ -175,7 +199,7 @@ export class SparkLightningProvider implements LightningProvider {
     };
   }
 
-  async createInvoice(
+  private async createInvoiceNow(
     amountSats: number,
     memo?: string
   ): Promise<{ bolt11: string; paymentHash: string }> {
@@ -190,18 +214,18 @@ export class SparkLightningProvider implements LightningProvider {
     };
   }
 
-  async getBalance(): Promise<{ balanceSats: number }> {
+  private async getBalanceNow(): Promise<{ balanceSats: number }> {
     const balance = await this.wallet.getBalance();
     return {
       balanceSats: Number(balance.satsBalance.available),
     };
   }
 
-  async getDepositAddress(): Promise<string> {
+  private async getDepositAddressNow(): Promise<string> {
     return this.wallet.getStaticDepositAddress();
   }
 
-  async claimDeposit(
+  private async claimDepositNow(
     transactionId: string,
     outputIndex?: number
   ): Promise<{ creditedSats: number; transferId: string }> {

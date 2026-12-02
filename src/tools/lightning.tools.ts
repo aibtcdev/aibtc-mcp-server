@@ -7,6 +7,7 @@
  * same LightningProvider singleton to auto-pay invoice challenges on 402s.
  */
 
+import { LightningProviderClosedError } from "../services/lightning/provider.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { decode as decodeBolt11 } from "light-bolt11-decoder";
@@ -412,12 +413,21 @@ export function registerLightningTools(server: McpServer): void {
         // Booked before paying, and kept even if payInvoice throws: a failed
         // call does not prove the payment did not route (Spark can settle a
         // payment and still report no preimage).
-        await getSpendLimiter().reserve(
+        const reservation = await getSpendLimiter().reserve(
           [{ unit: "sats", amount: BigInt(amountSats) }],
           ledgerKey
         );
 
-        const result = await provider.payInvoice(bolt11, maxFeeSats);
+        let result: { preimage: string; feesPaid: number };
+        try {
+          result = await provider.payInvoice(bolt11, maxFeeSats);
+        } catch (payError) {
+          // Refused before sending (the wallet was locked meanwhile): provably unspent.
+          if (payError instanceof LightningProviderClosedError) {
+            await getSpendLimiter().release(reservation);
+          }
+          throw payError;
+        }
 
         return createJsonResponse({
           success: true,
