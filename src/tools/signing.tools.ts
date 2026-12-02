@@ -66,6 +66,7 @@ import {
   TEST_NETWORK as BTC_TESTNET,
 } from "@scure/btc-signer";
 import { NETWORK } from "../config/networks.js";
+import { parseIntegerHint } from "../transactions/clarity-values.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import {
@@ -517,21 +518,15 @@ function isTypedValue(value: unknown): value is { type: string; value?: unknown 
  * - array -> listCV
  * - object -> tupleCV (recursively)
  */
-function jsonToClarityValue(value: unknown): ClarityValue {
+export function jsonToClarityValue(value: unknown): ClarityValue {
   // Handle explicit type hints
   if (isTypedValue(value)) {
     switch (value.type) {
       case "uint":
-        if (typeof value.value !== "number" && typeof value.value !== "string") {
-          throw new Error("uint type requires a numeric value");
-        }
-        return uintCV(BigInt(value.value));
+        return uintCV(parseIntegerHint(value.value, "uint"));
 
       case "int":
-        if (typeof value.value !== "number" && typeof value.value !== "string") {
-          throw new Error("int type requires a numeric value");
-        }
-        return intCV(BigInt(value.value));
+        return intCV(parseIntegerHint(value.value, "int"));
 
       case "principal":
         if (typeof value.value !== "string") {
@@ -556,13 +551,20 @@ function jsonToClarityValue(value: unknown): ClarityValue {
         if (typeof value.value !== "string") {
           throw new Error("buff type requires a hex string value");
         }
-        // Support both "0x..." and raw hex
-        const hexStr = value.value.startsWith("0x")
-          ? value.value.slice(2)
-          : value.value;
+        // Support both "0x..."/"0X..." and raw hex. Buffer.from(_, "hex")
+        // stops at the first non-hex character and drops an odd trailing
+        // nibble, so validate first (same check as parseArgToClarityValue).
+        const hexStr = value.value.replace(/^0x/i, "");
+        if (!/^([0-9a-f]{2})*$/i.test(hexStr)) {
+          throw new Error(`Invalid hex for buff value: "${value.value}"`);
+        }
         return bufferCV(Uint8Array.from(Buffer.from(hexStr, "hex")));
 
       case "bool":
+        // Reject non-booleans: a truthy check would hash/sign "false" as true.
+        if (typeof value.value !== "boolean") {
+          throw new Error("bool type requires a boolean value");
+        }
         return value.value ? trueCV() : falseCV();
 
       case "none":
@@ -602,8 +604,11 @@ function jsonToClarityValue(value: unknown): ClarityValue {
   }
 
   if (typeof value === "number") {
-    // Use intCV for implicit numbers (can be negative)
-    return intCV(BigInt(Math.floor(value)));
+    // Use intCV for implicit numbers (can be negative); never round
+    if (!Number.isInteger(value)) {
+      throw new Error(`Cannot convert non-integer number to Clarity int: ${value}`);
+    }
+    return intCV(BigInt(value));
   }
 
   if (typeof value === "string") {
