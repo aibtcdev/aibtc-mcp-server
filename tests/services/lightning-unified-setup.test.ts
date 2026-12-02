@@ -252,6 +252,62 @@ describe("LightningManager unlock/lock/rotate with the main wallet", () => {
     expect(manager().isUnlocked()).toBe(false);
   });
 
+  it("cancels an unlock still queued when lock() runs", async () => {
+    let finishInit!: (p: unknown) => void;
+    sparkInitialize.mockImplementationOnce(
+      () => new Promise((resolve) => { finishInit = resolve; }) as never
+    );
+    const first = manager().unlock("password-1234");
+    const second = manager().unlock("password-1234");
+    await vi.waitFor(() => expect(finishInit).toBeDefined());
+    manager().lock();
+    finishInit({ getBalance: vi.fn(async () => ({ balanceSats: 1 })) });
+
+    await expect(first).rejects.toThrow(/cancelled/);
+    await expect(second).rejects.toThrow(/cancelled/);
+    expect(manager().isUnlocked()).toBe(false);
+  });
+
+  it("fails the unlock when Spark does not start in time, so later unlocks are not blocked", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const close = vi.fn(async () => undefined);
+      let finishInit!: (p: unknown) => void;
+      let initStarted!: () => void;
+      const started = new Promise<void>((resolve) => { initStarted = resolve; });
+      sparkInitialize.mockImplementationOnce(() => {
+        initStarted();
+        return new Promise((resolve) => { finishInit = resolve; }) as never;
+      });
+      const unlocking = manager().unlock("password-1234");
+      const settled = expect(unlocking).rejects.toThrow(/timed out starting the Spark wallet/);
+      await started;
+      await vi.advanceTimersByTimeAsync(20_000);
+      await settled;
+
+      // A late start is closed, not adopted.
+      finishInit({ getBalance: vi.fn(), close });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(close).toHaveBeenCalled();
+      expect(manager().isUnlocked()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    await manager().unlock("password-1234");
+    expect(manager().isUnlocked()).toBe(true);
+  });
+
+  it("main-wallet locks close only a session the main wallet opened", async () => {
+    await manager().unlock("password-1234");
+    manager().lockAlongsideMain();
+    expect(manager().isUnlocked()).toBe(true);
+
+    await manager().unlock("password-1234", { mainAddress });
+    expect(manager().unlockedByMain()).toBe(mainAddress);
+    manager().lockAlongsideMain();
+    expect(manager().isUnlocked()).toBe(false);
+  });
+
   it("stays locked when the balance read fails", async () => {
     const close = vi.fn(async () => undefined);
     sparkInitialize.mockImplementationOnce(async () => ({

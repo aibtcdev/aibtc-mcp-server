@@ -779,9 +779,15 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // doesn't poison endpoint B.
       const attempts = getL402AttemptCount(axiosInstance, attemptKey);
       if (attempts >= 1) {
+        // Keep the request config: it carries l402Payment, so the caller can
+        // report the invoice that was already paid.
         return Promise.reject(
-          new Error(
-            "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted."
+          Object.assign(
+            new Error(
+              "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted."
+            ),
+            // Not `response`: the x402 interceptor below would treat it as a new 402.
+            { config: error.config }
           )
         );
       }
@@ -1587,7 +1593,8 @@ export async function probeEndpoint(options: {
           acceptedPayment = selectPaymentOption(paymentRequired.accepts, preferredAsset);
         } catch (selectError) {
           // Nothing payable on Stacks: the interceptor pays the L402 challenge.
-          if (l402 && !preferredAsset) return { type: 'l402_required', endpoint: url, ...l402 };
+          // (The interceptor pays L402 whatever `asset` asks for.)
+          if (l402) return { type: 'l402_required', endpoint: url, ...l402 };
           throw selectError;
         }
 

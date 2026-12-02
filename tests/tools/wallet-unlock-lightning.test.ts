@@ -17,6 +17,7 @@ const mockLnUnlock = vi.fn();
 const mockLnLock = vi.fn();
 let lnUnlocked = false;
 let lnExists = true;
+let lnOwner: string | null = null;
 class LightningWalletMismatchError extends Error {}
 vi.mock("../../src/services/lightning-manager.js", () => ({
   LightningWalletMismatchError,
@@ -25,6 +26,7 @@ vi.mock("../../src/services/lightning-manager.js", () => ({
     lock: mockLnLock,
     isUnlocked: () => lnUnlocked,
     hasWallet: async () => lnExists,
+    unlockedByMain: () => lnOwner,
   }),
 }));
 
@@ -74,6 +76,7 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
     network = "mainnet";
     lnUnlocked = false;
     lnExists = true;
+    lnOwner = null;
     mockMainUnlock.mockResolvedValue(ACCOUNT);
   });
 
@@ -140,22 +143,21 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
     expect(body["Lightning (L402)"].status).toBe("none");
   });
 
-  it("reports pending when Spark does not answer in time", async () => {
-    vi.useFakeTimers();
-    try {
-      mockLnUnlock.mockReturnValue(new Promise(() => {}));
-      const pending = tools().get("wallet_unlock")!({ password: "pw" });
-      await vi.advanceTimersByTimeAsync(20_000);
-      const body = JSON.parse((await pending).content[0].text);
-      expect(body.success).toBe(true);
-      expect(body["Lightning (L402)"].status).toBe("pending");
-    } finally {
-      vi.useRealTimers();
-    }
+  it("re-unlocks for this wallet when Lightning was unlocked alongside another wallet", async () => {
+    lnUnlocked = true;
+    lnOwner = "SP3OTHERWALLET";
+    mockLnUnlock.mockResolvedValue({ walletId: "ln-1", balanceSats: 5 });
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(mockLnLock).toHaveBeenCalled();
+    expect(mockLnUnlock).toHaveBeenCalledWith("pw", { mainAddress: ACCOUNT.address });
+    expect(body["Lightning (L402)"].status).toBe("unlocked");
   });
 
-  it("does not try again when Lightning is already unlocked", async () => {
+  it("does not try again when Lightning is already unlocked for this wallet", async () => {
     lnUnlocked = true;
+    lnOwner = ACCOUNT.address;
 
     const body = await call("wallet_unlock", { password: "pw" });
 

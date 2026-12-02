@@ -303,9 +303,9 @@ class WalletManager {
   async lock(): Promise<void> {
     this.clearAutoLockTimer();
     // wallet_unlock unlocks Lightning alongside, so every lock path (wallet_lock,
-    // the idle timer, wallet_switch) locks it too: otherwise L402 keeps paying.
-    // First, so a failure below can't leave it running.
-    getLightningManager().lock();
+    // the idle timer, wallet_switch) locks that too: otherwise L402 keeps
+    // paying. First, so a failure below can't leave it running.
+    getLightningManager().lockAlongsideMain();
     // Reset pending nonce counter before clearing session
     if (this.session?.account) {
       await resetPendingNonce(this.session.account.address);

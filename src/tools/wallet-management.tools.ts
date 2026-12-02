@@ -47,21 +47,6 @@ async function tryUnifiedLightningSetup(
   }
 }
 
-const LIGHTNING_UNLOCK_TIMEOUT_MS = 20_000;
-
-/** Resolve with the promise's value, or null if it takes longer than `ms`. */
-async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), ms);
-  });
-  try {
-    return await Promise.race([promise, timeout]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Unlock the Lightning wallet with the password that just unlocked the main
  * wallet, so L402 endpoints can be paid without a separate lightning_unlock.
@@ -77,25 +62,21 @@ async function unlockLightningAlongside(
 ): Promise<Record<string, unknown> | null> {
   if (NETWORK !== "mainnet") return null;
   const lightning = getLightningManager();
-  if (lightning.isUnlocked()) return { status: "unlocked" };
+  if (lightning.isUnlocked()) {
+    const owner = lightning.unlockedByMain();
+    // Unlocked by this wallet, or on its own with lightning_unlock: keep it.
+    if (owner === mainAddress || owner === null) return { status: "unlocked" };
+    // Unlocked alongside another main wallet: don't let it pay for this one.
+    lightning.lock();
+  }
   if (!(await lightning.hasWallet())) {
     return {
       status: "none",
       note: "No Lightning wallet, so L402 endpoints can't be paid. Create one with lightning_create or lightning_import.",
     };
   }
-  // A rejection after the timeout is recorded by the manager and shown by
-  // lightning_status; attach a handler so it is not an unhandled rejection.
-  const unlocking = lightning.unlock(password, { mainAddress });
-  unlocking.catch(() => undefined);
   try {
-    const result = await withTimeout(unlocking, LIGHTNING_UNLOCK_TIMEOUT_MS);
-    if (!result) {
-      return {
-        status: "pending",
-        reason: `Spark did not answer within ${LIGHTNING_UNLOCK_TIMEOUT_MS / 1000}s; the unlock continues in the background. lightning_status shows when it finishes or why it failed.`,
-      };
-    }
+    const result = await lightning.unlock(password, { mainAddress });
     return {
       status: "unlocked",
       balanceSats: result.balanceSats,
@@ -368,7 +349,7 @@ The configured password only unlocks the wallet that was active when the server 
   server.registerTool(
     "wallet_lock",
     {
-      description: "Lock the agent's wallet, clearing sensitive data from memory. Also locks the Lightning wallet, which stops L402 auto-payments.",
+      description: "Lock the agent's wallet, clearing sensitive data from memory. Also locks the Lightning wallet if wallet_unlock unlocked it, which stops L402 auto-payments.",
     },
     async () => {
       try {

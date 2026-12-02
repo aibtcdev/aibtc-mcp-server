@@ -50,6 +50,8 @@ interface LightningSession {
   name: string;
   network: Network;
   provider: SparkLightningProvider;
+  /** Stacks address of the main wallet that unlocked this alongside itself (wallet_unlock), null for lightning_unlock. */
+  mainAddress: string | null;
 }
 
 export interface LightningCreateResult {
@@ -114,10 +116,33 @@ export class LightningWalletMismatchError extends WalletError {
   }
 }
 
-/** Does `mnemonic` derive the Stacks address `address` (account 0)? */
-async function derivesStacksAddress(mnemonic: string, network: Network, address: string): Promise<boolean> {
+/**
+ * Does `mnemonic` derive the Stacks address `address` (account 0)? Derived
+ * for the address's own network (SP/SM mainnet, ST/SN testnet), so a testnet
+ * main wallet still matches its mainnet Lightning wallet.
+ */
+async function derivesStacksAddress(mnemonic: string, _keystoreNetwork: Network, address: string): Promise<boolean> {
+  const network: Network = /^S[PM]/.test(address) ? "mainnet" : "testnet";
   const wallet = await generateWallet({ secretKey: mnemonic, password: "" });
   return getStxAddress(wallet.accounts[0], network) === address;
+}
+
+const SPARK_STEP_TIMEOUT_MS = 20_000;
+
+/** Reject when a Spark step takes longer than SPARK_STEP_TIMEOUT_MS. */
+async function withStepTimeout<T>(promise: Promise<T>, step: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new WalletError(`Lightning unlock timed out ${step} (${SPARK_STEP_TIMEOUT_MS / 1000}s). Retry with lightning_unlock.`)),
+      SPARK_STEP_TIMEOUT_MS
+    );
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** Close a provider's connections; a failure is logged, the session is already gone. */
@@ -192,7 +217,9 @@ class LightningManager {
     name: string,
     mnemonic: string,
     password: string,
-    network: Network
+    network: Network,
+    /** Set when derived from a main wallet (setupFromMainMnemonic): that wallet's locks lock it. */
+    mainAddress: string | null = null
   ): Promise<{ walletId: string; provider: SparkLightningProvider }> {
     // 1. Bring up the Spark provider — validates the mnemonic + connectivity.
     //    If this throws, no keystore is written and the user can retry cleanly.
@@ -218,6 +245,7 @@ class LightningManager {
       name,
       network,
       provider,
+      mainAddress,
     };
 
     return { walletId, provider };
@@ -301,11 +329,13 @@ class LightningManager {
       throw new InvalidMnemonicError();
     }
 
+    const mainWallet = await generateWallet({ secretKey: normalized, password: "" });
     const { walletId, provider } = await this.storeWallet(
       name,
       normalized,
       password,
-      network
+      network,
+      getStxAddress(mainWallet.accounts[0], network)
     );
 
     const depositAddress = await provider.getDepositAddress();
@@ -359,12 +389,10 @@ class LightningManager {
 
   /**
    * Unlock the Lightning wallet by decrypting the keystore and initializing
-   * a SparkWallet session in-memory.
-   */
-  /**
-   * Unlock the Lightning wallet by decrypting the keystore and initializing
    * a SparkWallet session in-memory. Unlocks run one at a time, so a retry
-   * never starts a second Spark wallet next to one still initializing.
+   * never starts a second Spark wallet next to one still initializing, and
+   * each Spark step is bounded by SPARK_STEP_TIMEOUT_MS so a stalled network
+   * fails the unlock instead of blocking later ones.
    *
    * `mainAddress`: only unlock if this Lightning wallet was derived from the
    * main wallet with that Stacks address (same mnemonic), else throw
@@ -374,7 +402,10 @@ class LightningManager {
     password: string,
     options: { mainAddress?: string } = {}
   ): Promise<LightningUnlockResult> {
-    const run = this.unlockQueue.then(() => this.unlockNow(password, options));
+    // Read the lock generation now: a lock() while this waits in the queue
+    // must cancel it too.
+    const generation = this.lockGeneration;
+    const run = this.unlockQueue.then(() => this.unlockNow(password, options, generation));
     this.unlockQueue = run.then(
       () => undefined,
       () => undefined
@@ -391,7 +422,8 @@ class LightningManager {
 
   private async unlockNow(
     password: string,
-    { mainAddress }: { mainAddress?: string }
+    { mainAddress }: { mainAddress?: string },
+    generation: number
   ): Promise<LightningUnlockResult> {
     if (!(await this.keystoreExists())) {
       throw new WalletError(
@@ -399,7 +431,6 @@ class LightningManager {
       );
     }
 
-    const generation = this.lockGeneration;
     const keystore = await this.readKeystore();
 
     let mnemonic: string;
@@ -412,18 +443,23 @@ class LightningManager {
       throw new LightningWalletMismatchError();
     }
 
-    const provider = await SparkLightningProvider.initialize(
-      mnemonic,
-      keystore.network
-    );
+    const initializing = SparkLightningProvider.initialize(mnemonic, keystore.network);
+    let provider: SparkLightningProvider;
+    try {
+      provider = await withStepTimeout(initializing, "starting the Spark wallet");
+    } catch (error) {
+      // If it starts after the timeout, close it rather than leak it.
+      initializing.then(closeProvider, () => undefined);
+      throw error;
+    }
 
     let balance: { balanceSats: number };
     let lightningAddress: string | null;
     try {
       // Read the balance before opening the session, so a failure here leaves
       // the wallet locked rather than paying while reported as locked.
-      balance = await provider.getBalance();
-      lightningAddress = await this.safeLightningAddress(provider);
+      balance = await withStepTimeout(provider.getBalance(), "reading the Lightning balance");
+      lightningAddress = await withStepTimeout(this.safeLightningAddress(provider), "reading the Lightning address");
       if (generation !== this.lockGeneration) {
         throw new WalletError(
           "Lightning unlock cancelled: the wallet was locked while Spark was starting."
@@ -440,6 +476,7 @@ class LightningManager {
       name: keystore.name,
       network: keystore.network,
       provider,
+      mainAddress: mainAddress ?? null,
     };
 
     return {
@@ -457,6 +494,24 @@ class LightningManager {
     if (this.session) closeProvider(this.session.provider);
     this.session = null;
     this.lockGeneration++;
+  }
+
+  /**
+   * Called on every main-wallet lock: lock the Lightning session only if the
+   * main wallet unlocked it (wallet_unlock), and cancel unlocks in flight. A
+   * Lightning wallet unlocked on its own with lightning_unlock stays open.
+   */
+  lockAlongsideMain(): void {
+    if (!this.session || this.session.mainAddress !== null) {
+      this.lock();
+      return;
+    }
+    this.lockGeneration++;
+  }
+
+  /** Stacks address of the main wallet that unlocked this session, or null. */
+  unlockedByMain(): string | null {
+    return this.session?.mainAddress ?? null;
   }
 
   /**
