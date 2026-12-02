@@ -28,7 +28,7 @@ import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { getHiroApiKey } from "../utils/storage.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { MempoolApi, getMempoolAddressUrl, getMempoolTxUrl } from "../services/mempool-api.js";
-import { UnisatIndexer } from "../services/unisat-indexer.js";
+import { UnisatIndexer, type UnisatRuneUtxo } from "../services/unisat-indexer.js";
 import { buildRuneTransfer, signRuneTransfer } from "../transactions/rune-transfer-builder.js";
 import { parseRuneId } from "../transactions/runestone-builder.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
@@ -36,6 +36,35 @@ import { meteredBtcBroadcast } from "../services/btc-spend.js";
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Keep the rune UTXOs that can be spent now (not spent, not in an RBF-able
+ * mempool tx) and sum their balance of `runeId`. Ids are compared as
+ * (block, tx index) so "840000:01" matches "840000:1"; entries whose id does
+ * not parse are other runes and are skipped.
+ */
+export function spendableRuneUtxos(
+  utxos: UnisatRuneUtxo[],
+  runeId: string
+): { utxos: UnisatRuneUtxo[]; balance: bigint } {
+  const wanted = parseRuneId(runeId);
+  const spendable = utxos.filter((u) => !u.isSpent && !u.isOpInRBF);
+  let balance = 0n;
+  for (const u of spendable) {
+    for (const r of u.runes) {
+      let id: { block: bigint; txIndex: bigint };
+      try {
+        id = parseRuneId(r.runeid);
+      } catch {
+        continue;
+      }
+      if (id.block === wanted.block && id.txIndex === wanted.txIndex) {
+        balance += BigInt(r.amount);
+      }
+    }
+  }
+  return { utxos: spendable, balance };
+}
 
 function formatRuneAmount(amount: string, divisibility: number, symbol: string): string {
   if (divisibility === 0) return `${amount} ${symbol}`;
@@ -520,25 +549,16 @@ export function registerRunesTools(server: McpServer): void {
           actualFeeRate = feeRate;
         }
 
-        const runeUtxos = await indexer.getRuneUtxos(account.taprootAddress, runeId);
+        const { utxos: runeUtxos, balance: runeBalance } = spendableRuneUtxos(
+          await indexer.getRuneUtxos(account.taprootAddress, runeId),
+          runeId
+        );
         if (runeUtxos.length === 0) {
           return createErrorResponse(
             new Error(
-              `No UTXOs found for rune ${runeId} at address ${account.taprootAddress}`
+              `No unspent UTXOs found for rune ${runeId} at address ${account.taprootAddress}`
             )
           );
-        }
-
-        // Compare ids as (block, tx index) so "840000:01" matches "840000:1".
-        const wanted = parseRuneId(runeId);
-        let runeBalance = 0n;
-        for (const u of runeUtxos) {
-          for (const r of u.runes) {
-            const id = parseRuneId(r.runeid);
-            if (id.block === wanted.block && id.txIndex === wanted.txIndex) {
-              runeBalance += BigInt(r.amount);
-            }
-          }
         }
 
         const runeUtxosFormatted = runeUtxos.map((u) => ({

@@ -128,8 +128,8 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   // recipient's dust).
   const runeSats = runeUtxos.reduce((sum, u) => sum + u.value, 0);
   const runeChangeOutputSats = Math.max(runeSats - DUST_THRESHOLD, DUST_THRESHOLD);
-  // Sats the fee inputs must add to cover the recipient dust and rune change
-  // (negative when the rune inputs carry more than those outputs need).
+  // Sats the fee inputs must add to cover the recipient dust and rune change:
+  // the rune change top-up (0 when the rune inputs already cover both outputs).
   const runeOutputsShortfall = DUST_THRESHOLD + runeChangeOutputSats - runeSats;
 
   const vsizeFor = (feeInputCount: number, withBtcChange: boolean) =>
