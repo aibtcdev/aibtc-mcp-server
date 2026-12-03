@@ -395,7 +395,9 @@ export function registerLightningTools(server: McpServer): void {
             s.name === "amount"
         );
         const amountMsat = amountSection?.value ? BigInt(amountSection.value) : 0n;
-        const amountSats = Number(amountMsat / 1000n);
+        // Round up so the spend meter never under-counts a fractional-sat
+        // amount, and a sub-sat invoice is not mistaken for an amountless one.
+        const amountSats = Number((amountMsat + 999n) / 1000n);
         if (amountSats === 0) {
           throw new Error(
             "Invoice has no amount; refusing to pay amountless invoices for safety (an unmeterable spend defeats the spending cap)."

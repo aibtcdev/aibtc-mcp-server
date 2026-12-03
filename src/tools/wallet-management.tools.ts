@@ -79,7 +79,7 @@ async function unlockLightningAlongside(
   if (!(await lightning.hasWallet())) {
     return {
       status: "none",
-      note: "No Lightning wallet, so L402 endpoints can't be paid. Create one with lightning_create or lightning_import.",
+      note: "No Lightning wallet, so L402 endpoints can't be paid. Create one with lightning_create or lightning_import (in the lightning tool group: AIBTC_TOOLS=core,lightning).",
     };
   }
   try {

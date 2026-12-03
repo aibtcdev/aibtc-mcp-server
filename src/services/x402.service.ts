@@ -1626,10 +1626,11 @@ export async function probeEndpoint(options: {
           acceptedPayment = selectPaymentOption(paymentRequired.accepts, preferredAsset);
         } catch (selectError) {
           // Nothing payable on Stacks: the interceptor pays the L402 challenge.
-          // Mirrors the interceptor: with any Stacks option it takes the x402
-          // path (which fails the same way), so only quote L402 without one.
+          // Mirrors the interceptor: it takes the x402 path (which fails the
+          // same way) only with a Stacks option AND the Stacks wallet unlocked;
+          // otherwise it pays the L402 invoice, so quote that.
           const hasStacksOption = paymentRequired.accepts.some((opt) => opt.network?.startsWith('stacks:'));
-          if (!hasStacksOption) {
+          if (!hasStacksOption || !getWalletManager().isUnlocked()) {
             if (l402) return { type: 'l402_required', endpoint: url, ...l402 };
             if (l402Error) {
               throw new Error(

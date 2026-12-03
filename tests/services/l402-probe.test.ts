@@ -14,10 +14,11 @@ vi.mock("../../src/services/lightning-manager.js", () => ({
   getLightningManager: () => ({ getProvider: mockGetProvider }),
 }));
 
+let stacksUnlocked = false;
 vi.mock("../../src/services/wallet-manager.js", () => ({
   getWalletManager: () => ({
     getActiveAccount: () => null,
-    isUnlocked: () => false,
+    isUnlocked: () => stacksUnlocked,
   }),
 }));
 
@@ -168,7 +169,7 @@ describe("probeEndpoint with L402 challenges", () => {
     expect(result.type).toBe("l402_required");
   });
 
-  it("does not promise Lightning when a Stacks option exists but the requested asset is missing", async () => {
+  it("follows the interceptor when a Stacks option exists but the requested asset is missing", async () => {
     const paymentRequired = encodePaymentRequired({
       x402Version: 2,
       resource: { url: "https://both.example/data" },
@@ -180,9 +181,19 @@ describe("probeEndpoint with L402 challenges", () => {
       http402(config, { "www-authenticate": L402_HEADER, [X402_HEADERS.PAYMENT_REQUIRED]: paymentRequired }, {})
     );
 
-    await expect(
-      probeEndpoint({ method: "GET", url: "https://both.example/data", asset: "USDCx" })
-    ).rejects.toThrow(/USDCx/);
+    // Stacks wallet unlocked: the interceptor takes the x402 path, which fails on the asset.
+    stacksUnlocked = true;
+    try {
+      await expect(
+        probeEndpoint({ method: "GET", url: "https://both.example/data", asset: "USDCx" })
+      ).rejects.toThrow(/USDCx/);
+    } finally {
+      stacksUnlocked = false;
+    }
+
+    // Stacks wallet locked: the interceptor pays the L402 invoice, so that is quoted.
+    const result = await probeEndpoint({ method: "GET", url: "https://both.example/data", asset: "USDCx" });
+    expect(result.type).toBe("l402_required");
   });
 
   it("does not quote v1 terms when the L402 invoice it would be paid with is unreadable", async () => {
