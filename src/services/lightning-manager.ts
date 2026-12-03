@@ -487,6 +487,8 @@ class LightningManager {
       const open = this.session;
       const balance = await withDeadline(open.provider.getBalance(), deadline, "reading the Lightning balance");
       const lightningAddress = await withDeadline(this.safeLightningAddress(open.provider), deadline, "reading the Lightning address");
+      // A lock may have closed it during the reads.
+      if (!isCurrent() || this.session !== open) throw new LightningUnlockCancelledError();
       return { walletId: open.walletId, balanceSats: balance.balanceSats, lightningAddress };
     }
     if (!(await this.keystoreExists())) {
@@ -507,6 +509,8 @@ class LightningManager {
       throw new LightningWalletMismatchError();
     }
 
+    // Decrypt and derivation are slow: don't start Spark if the caller gave up meanwhile.
+    if (Date.now() >= deadline || !isCurrent()) throw new LightningUnlockCancelledError();
     const initializing = SparkLightningProvider.initialize(mnemonic, keystore.network);
     let provider: SparkLightningProvider;
     try {

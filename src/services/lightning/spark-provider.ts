@@ -90,6 +90,9 @@ function currencyAmountToSats(amount: SparkCurrencyAmount): number {
   }
 }
 
+/** How long close() waits for in-flight calls before releasing connections anyway. */
+const CLOSE_WAIT_MS = 120_000;
+
 export class SparkLightningProvider implements LightningProvider {
   private constructor(
     private readonly wallet: SparkWallet,
@@ -125,7 +128,15 @@ export class SparkLightningProvider implements LightningProvider {
    */
   async close(): Promise<void> {
     this.closing = true;
-    await Promise.allSettled([...this.inFlight]);
+    // Bounded: a call that never settles must not keep the connections open forever.
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.allSettled([...this.inFlight]),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, CLOSE_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
     await this.wallet.cleanupConnections();
   }
 

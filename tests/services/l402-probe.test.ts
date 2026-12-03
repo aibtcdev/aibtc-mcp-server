@@ -84,7 +84,7 @@ describe("probeEndpoint with L402 challenges", () => {
     });
   });
 
-  it("keeps the x402 quote and adds the L402 price when both rails are offered", async () => {
+  it("quotes the rail the interceptor will pay when both are offered", async () => {
     const paymentRequired = encodePaymentRequired({
       x402Version: 2,
       resource: { url: "https://both.example/data" },
@@ -107,12 +107,21 @@ describe("probeEndpoint with L402 challenges", () => {
       )
     );
 
-    const result = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
+    // Stacks wallet unlocked: the interceptor pays x402, with L402 as the alternative.
+    stacksUnlocked = true;
+    try {
+      const result = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
+      expect(result.type).toBe("payment_required");
+      if (result.type !== "payment_required") throw new Error("unreachable");
+      expect(result.amount).toBe("1000");
+      expect(result.l402?.amountSats).toBe(250);
+    } finally {
+      stacksUnlocked = false;
+    }
 
-    expect(result.type).toBe("payment_required");
-    if (result.type !== "payment_required") throw new Error("unreachable");
-    expect(result.amount).toBe("1000");
-    expect(result.l402?.amountSats).toBe(250);
+    // Stacks wallet locked: the interceptor pays the L402 invoice, so that is the quote.
+    const locked = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
+    expect(locked).toMatchObject({ type: "l402_required", amountSats: 250 });
   });
 
   it("returns the x402 quote when the L402 invoice on a dual-rail endpoint is undecodable", async () => {

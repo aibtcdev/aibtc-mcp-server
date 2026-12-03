@@ -1619,6 +1619,14 @@ export async function probeEndpoint(options: {
 
       // If v2 header is successfully parsed, use it
       if (paymentRequired?.accepts?.length) {
+        // Mirrors the interceptor: it takes x402 only with a Stacks option AND
+        // the Stacks wallet unlocked; otherwise it pays the L402 invoice. Quote
+        // the rail that will actually be paid.
+        const x402Wins =
+          paymentRequired.accepts.some((opt) => opt.network?.startsWith('stacks:')) &&
+          getWalletManager().isUnlocked();
+        if (l402 && !x402Wins) return { type: 'l402_required', endpoint: url, ...l402 };
+
         // Pick the requested asset, or the first one we can actually pay —
         // NOT blindly accepts[0], which quoted USDCx to sBTC-only wallets (#613).
         let acceptedPayment: PaymentRequirementsV2;
