@@ -136,7 +136,7 @@ function generateExampleLogic(ep: EndpointConfig): string {
       success: true,
       data: result,
       payment: {
-        txId: payment?.settleResult?.txId,
+        txId: payment?.settleResult?.transaction,
         sender: payment?.payerAddress,
       },
     });`;
@@ -155,7 +155,7 @@ function generateExampleLogic(ep: EndpointConfig): string {
       success: true,
       data,
       payment: {
-        txId: payment?.settleResult?.txId,
+        txId: payment?.settleResult?.transaction,
         sender: payment?.payerAddress,
       },
     });`;
@@ -217,8 +217,8 @@ const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 app.use('*', cors({
   origin: '*',
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['X-PAYMENT', 'X-PAYMENT-TOKEN-TYPE', 'Authorization', 'Content-Type'],
-  exposeHeaders: ['X-PAYMENT-RESPONSE', 'X-PAYER-ADDRESS'],
+  allowHeaders: ['payment-signature', 'X-PAYMENT', 'X-PAYMENT-TOKEN-TYPE', 'Authorization', 'Content-Type'],
+  exposeHeaders: ['payment-required', 'payment-response', 'X-PAYMENT-RESPONSE', 'X-PAYER-ADDRESS'],
 }));
 
 // Startup validation - fail fast if required secrets are missing
@@ -253,7 +253,8 @@ app.get('/', (c) => {
     health: '/health',
     payment: {
       tokens: ['STX', 'sBTC', 'USDCx'],
-      header: 'X-PAYMENT',
+      x402Version: 2,
+      header: 'payment-signature',
       tokenTypeHeader: 'X-PAYMENT-TOKEN-TYPE',
     },
   });
@@ -302,17 +303,17 @@ export interface X402Config {
   tokenType: TokenType;
 }
 
+/** x402 V2 settlement response from the relay's POST /settle */
 export interface SettleResult {
-  isValid: boolean;
-  txId?: string;
-  status?: string;
-  sender?: string;
-  senderAddress?: string;
-  sender_address?: string;
-  recipient?: string;
-  error?: string;
-  reason?: string;
-  validationError?: string;
+  success: boolean;
+  /** Payer's Stacks address */
+  payer?: string;
+  /** Settled transaction id (empty on failure) */
+  transaction: string;
+  /** CAIP-2 network, e.g. "stacks:1" */
+  network: string;
+  /** x402 V2 error code when success is false */
+  errorReason?: string;
 }
 
 export interface X402Context {
@@ -321,15 +322,30 @@ export interface X402Context {
   signedTx: string;
 }
 
-interface PaymentRequirement {
-  maxAmountRequired: string;
-  resource: string;
+/** x402 V2 payment requirements (one entry of accepts[]) */
+interface PaymentRequirementsV2 {
+  scheme: 'exact';
+  /** CAIP-2 network, e.g. "stacks:1" */
+  network: string;
+  /** Amount in the token's smallest unit */
+  amount: string;
+  /** "STX" or the token contract id ("address.contract-name") */
+  asset: string;
   payTo: string;
-  network: 'mainnet' | 'testnet';
-  nonce: string;
-  expiresAt: string;
-  tokenType: TokenType;
-  tokenContract?: TokenContract;
+  maxTimeoutSeconds: number;
+}
+
+/** x402 V2 402 response, sent as JSON body and base64 in the payment-required header */
+interface PaymentRequiredV2 {
+  x402Version: 2;
+  resource: { url: string; description?: string; mimeType?: string };
+  accepts: PaymentRequirementsV2[];
+}
+
+/** x402 V2 payment payload, sent by the client base64 in the payment-signature header */
+interface PaymentPayloadV2 {
+  x402Version: number;
+  payload?: { transaction?: unknown };
 }
 
 type PaymentErrorCode =
@@ -366,6 +382,31 @@ const TOKEN_CONTRACTS: Record<'mainnet' | 'testnet', Record<'sBTC' | 'USDCx', To
   },
 };
 
+// CAIP-2 network identifiers used by x402 V2
+const CAIP2_NETWORKS: Record<'mainnet' | 'testnet', string> = {
+  mainnet: 'stacks:1',
+  testnet: 'stacks:2147483648',
+};
+
+// x402 V2 HTTP headers (values are base64-encoded JSON)
+const X402_HEADERS = {
+  PAYMENT_REQUIRED: 'payment-required',
+  PAYMENT_SIGNATURE: 'payment-signature',
+  PAYMENT_RESPONSE: 'payment-response',
+} as const;
+
+function encodeBase64Json(value: unknown): string {
+  return btoa(JSON.stringify(value));
+}
+
+function decodeBase64Json<T>(encoded: string): T | null {
+  try {
+    return JSON.parse(atob(encoded)) as T;
+  } catch {
+    return null;
+  }
+}
+
 // =============================================================================
 // Error Classification
 // =============================================================================
@@ -377,10 +418,8 @@ function classifyPaymentError(error: unknown, settleResult?: SettleResult): {
   retryAfter?: number;
 } {
   const errorStr = String(error).toLowerCase();
-  const resultError = settleResult?.error?.toLowerCase() || '';
-  const resultReason = settleResult?.reason?.toLowerCase() || '';
-  const validationError = settleResult?.validationError?.toLowerCase() || '';
-  const combined = \`\${errorStr} \${resultError} \${resultReason} \${validationError}\`;
+  const errorReason = settleResult?.errorReason?.toLowerCase() || '';
+  const combined = \`\${errorStr} \${errorReason}\`;
 
   if (combined.includes('fetch') || combined.includes('network') || combined.includes('timeout')) {
     return { code: 'NETWORK_ERROR', message: 'Network error with payment relay', httpStatus: 502, retryAfter: 5 };
@@ -388,6 +427,10 @@ function classifyPaymentError(error: unknown, settleResult?: SettleResult): {
 
   if (combined.includes('503') || combined.includes('unavailable')) {
     return { code: 'RELAY_UNAVAILABLE', message: 'Payment relay temporarily unavailable', httpStatus: 503, retryAfter: 30 };
+  }
+
+  if (combined.includes('amount_insufficient')) {
+    return { code: 'AMOUNT_TOO_LOW', message: 'Payment amount below minimum required', httpStatus: 402 };
   }
 
   if (combined.includes('insufficient') || combined.includes('balance')) {
@@ -423,8 +466,10 @@ type Env = {
  * x402 Payment Middleware
  *
  * Handles the x402 payment flow:
- * 1. If no X-PAYMENT header, return 402 with payment requirements
- * 2. If X-PAYMENT header present, verify payment via relay
+ * 1. If no payment header, return 402 with x402 V2 payment requirements
+ *    (JSON body + base64 payment-required header)
+ * 2. If a payment-signature (or legacy X-PAYMENT) header is present,
+ *    settle the payment via the relay's V2 /settle
  * 3. On success, attach payment context and continue to handler
  */
 export function x402Middleware(config: X402Config) {
@@ -441,42 +486,67 @@ export function x402Middleware(config: X402Config) {
                        headerTokenType?.toUpperCase() === 'STX' ? 'STX' :
                        config.tokenType) as TokenType;
 
-    const minAmount = BigInt(config.amount);
-    const signedTx = c.req.header('X-PAYMENT');
-
-    if (!signedTx) {
-      // Return 402 Payment Required
-      let tokenContract: TokenContract | undefined;
-      if (tokenType === 'sBTC' || tokenType === 'USDCx') {
-        tokenContract = TOKEN_CONTRACTS[network][tokenType];
-      }
-
-      const paymentReq: PaymentRequirement = {
-        maxAmountRequired: config.amount,
-        resource: c.req.path,
-        payTo: recipientAddress,
-        network,
-        nonce: crypto.randomUUID(),
-        expiresAt: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
-        tokenType,
-        ...(tokenContract && { tokenContract }),
-      };
-
-      return c.json(paymentReq, 402);
+    let tokenContract: TokenContract | undefined;
+    if (tokenType === 'sBTC' || tokenType === 'USDCx') {
+      tokenContract = TOKEN_CONTRACTS[network][tokenType];
     }
 
-    // Verify payment via x402 relay
+    const paymentRequirements: PaymentRequirementsV2 = {
+      scheme: 'exact',
+      network: CAIP2_NETWORKS[network],
+      amount: config.amount,
+      asset: tokenContract ? \`\${tokenContract.address}.\${tokenContract.name}\` : 'STX',
+      payTo: recipientAddress,
+      maxTimeoutSeconds: 300,
+    };
+
+    // x402 V2 clients send a base64 payment payload in payment-signature;
+    // X-PAYMENT (the raw signed transaction hex) is still accepted.
+    const paymentSignature = c.req.header(X402_HEADERS.PAYMENT_SIGNATURE);
+    const legacyPayment = c.req.header('X-PAYMENT');
+
+    if (!paymentSignature && !legacyPayment) {
+      // Return 402 Payment Required (x402 V2)
+      const paymentRequired: PaymentRequiredV2 = {
+        x402Version: 2,
+        resource: { url: c.req.path, mimeType: 'application/json' },
+        accepts: [paymentRequirements],
+      };
+
+      c.header(X402_HEADERS.PAYMENT_REQUIRED, encodeBase64Json(paymentRequired));
+      return c.json(paymentRequired, 402);
+    }
+
+    let signedTx = legacyPayment ?? '';
+    if (paymentSignature) {
+      const paymentPayload = decodeBase64Json<PaymentPayloadV2>(paymentSignature);
+      const transaction = paymentPayload?.payload?.transaction;
+      if (paymentPayload?.x402Version !== 2 || typeof transaction !== 'string' || !transaction) {
+        const errorResponse: PaymentErrorResponse = {
+          error: 'Invalid payment-signature header',
+          code: 'PAYMENT_INVALID',
+          tokenType,
+          resource: c.req.path,
+        };
+        return c.json(errorResponse, 400);
+      }
+      signedTx = transaction;
+    }
+
+    // Verify and settle payment via the x402 relay (x402 V2 request body)
     let settleResult: SettleResult;
     try {
       const relayResponse = await fetch(\`\${relayUrl}/settle\`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          signedTx,
-          expectedRecipient: recipientAddress,
-          minAmount: config.amount,
-          tokenType,
-          network,
+          x402Version: 2,
+          paymentPayload: {
+            x402Version: 2,
+            accepted: paymentRequirements,
+            payload: { transaction: signedTx },
+          },
+          paymentRequirements,
         }),
       });
 
@@ -505,11 +575,8 @@ export function x402Middleware(config: X402Config) {
       return c.json(errorResponse, classified.httpStatus as 400 | 402 | 500 | 502 | 503);
     }
 
-    if (!settleResult.isValid) {
-      const classified = classifyPaymentError(
-        settleResult.validationError || settleResult.error || 'invalid',
-        settleResult
-      );
+    if (settleResult.success !== true) {
+      const classified = classifyPaymentError(settleResult.errorReason || 'invalid', settleResult);
 
       const errorResponse: PaymentErrorResponse = {
         error: classified.message,
@@ -518,9 +585,7 @@ export function x402Middleware(config: X402Config) {
         tokenType,
         resource: c.req.path,
         details: {
-          settleError: settleResult.error,
-          settleReason: settleResult.reason,
-          validationError: settleResult.validationError,
+          errorReason: settleResult.errorReason,
         },
       };
 
@@ -532,7 +597,7 @@ export function x402Middleware(config: X402Config) {
     }
 
     // Extract payer address
-    const payerAddress = settleResult.senderAddress || settleResult.sender_address || settleResult.sender || 'unknown';
+    const payerAddress = settleResult.payer || 'unknown';
 
     // Store context for downstream handlers
     c.set('x402', {
@@ -542,6 +607,7 @@ export function x402Middleware(config: X402Config) {
     });
 
     // Add response headers
+    c.header(X402_HEADERS.PAYMENT_RESPONSE, encodeBase64Json(settleResult));
     c.header('X-PAYMENT-RESPONSE', JSON.stringify(settleResult));
     c.header('X-PAYER-ADDRESS', payerAddress);
 
@@ -740,21 +806,28 @@ npm run deploy:production
 ## x402 Payment Flow
 
 1. Client makes request without payment header
-2. Server returns HTTP 402 with payment requirements:
+2. Server returns HTTP 402 with x402 V2 payment requirements, as the JSON body
+   and base64-encoded in the \`payment-required\` header:
    \`\`\`json
    {
-     "maxAmountRequired": "1000",
-     "resource": "/api/endpoint",
-     "payTo": "${addressDisplay}",
-     "network": "testnet",
-     "tokenType": "STX",
-     "nonce": "uuid",
-     "expiresAt": "2024-01-01T00:05:00Z"
+     "x402Version": 2,
+     "resource": { "url": "/api/endpoint", "mimeType": "application/json" },
+     "accepts": [{
+       "scheme": "exact",
+       "network": "stacks:2147483648",
+       "amount": "1000",
+       "asset": "STX",
+       "payTo": "${addressDisplay}",
+       "maxTimeoutSeconds": 300
+     }]
    }
    \`\`\`
 3. Client signs payment transaction (does NOT broadcast)
-4. Client retries request with \`X-PAYMENT\` header containing signed tx
-5. Server verifies and settles payment via relay
+4. Client retries request with a \`payment-signature\` header: base64 JSON
+   \`{ "x402Version": 2, "accepted": {...}, "payload": { "transaction": "<signed tx hex>" } }\`
+   (the raw signed tx hex in \`X-PAYMENT\` is also accepted)
+5. Server settles the payment via the relay's \`/settle\` and returns the
+   settlement base64-encoded in the \`payment-response\` header
 6. Server returns actual response
 
 ## Testing with curl
@@ -955,7 +1028,7 @@ app.post('${ep.path}',
       model: result.model,
       usage: result.usage,
       payment: {
-        txId: payment?.settleResult?.txId,
+        txId: payment?.settleResult?.transaction,
         sender: payment?.payerAddress,
       },
     });
@@ -1010,8 +1083,8 @@ const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 app.use('*', cors({
   origin: '*',
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['X-PAYMENT', 'X-PAYMENT-TOKEN-TYPE', 'Authorization', 'Content-Type'],
-  exposeHeaders: ['X-PAYMENT-RESPONSE', 'X-PAYER-ADDRESS'],
+  allowHeaders: ['payment-signature', 'X-PAYMENT', 'X-PAYMENT-TOKEN-TYPE', 'Authorization', 'Content-Type'],
+  exposeHeaders: ['payment-required', 'payment-response', 'X-PAYMENT-RESPONSE', 'X-PAYER-ADDRESS'],
 }));
 
 // Startup validation - fail fast if required secrets are missing
@@ -1050,7 +1123,8 @@ app.get('/', (c) => {
     health: '/health',
     payment: {
       tokens: ['STX', 'sBTC', 'USDCx'],
-      header: 'X-PAYMENT',
+      x402Version: 2,
+      header: 'payment-signature',
       tokenTypeHeader: 'X-PAYMENT-TOKEN-TYPE',
     },
   });
@@ -1316,10 +1390,12 @@ curl -X POST http://localhost:8787${endpoints[0]?.path || "/api/chat"} \\
 ## x402 Payment Flow
 
 1. Client makes request without payment header
-2. Server returns HTTP 402 with payment requirements
+2. Server returns HTTP 402 with x402 V2 payment requirements (JSON body and
+   base64 \`payment-required\` header)
 3. Client signs payment transaction (does NOT broadcast)
-4. Client retries request with \`X-PAYMENT\` header containing signed tx
-5. Server verifies and settles payment via relay
+4. Client retries request with a base64 x402 V2 \`payment-signature\` header
+   (the raw signed tx hex in \`X-PAYMENT\` is also accepted)
+5. Server settles the payment via the relay's \`/settle\`
 6. Server calls OpenRouter API and returns AI response
 
 ## Token Type Selection
