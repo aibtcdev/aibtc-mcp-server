@@ -631,7 +631,7 @@ If the wallet is currently unlocked, it will be locked after rotation (requires 
             const outcome = await getLightningManager().rotatePassword(oldPassword, newPassword, mainAddress);
             if (outcome === "rotated") lightning = "Lightning wallet re-encrypted with the new password.";
             if (outcome === "different-password") {
-              lightning = "The Lightning wallet uses a different password and was left unchanged, so wallet_unlock will not open it; use lightning_unlock.";
+              lightning = "The old password did not decrypt the Lightning keystore: it uses a different password, or the keystore is damaged. It was left unchanged; try lightning_unlock with its password, and re-import from the mnemonic if that fails too.";
             }
             if (outcome === "other-wallet") {
               lightning = "The Lightning wallet on this machine was not derived from this wallet and was left unchanged.";

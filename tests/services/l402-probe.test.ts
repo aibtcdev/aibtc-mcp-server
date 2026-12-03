@@ -129,7 +129,7 @@ describe("probeEndpoint with L402 challenges", () => {
     });
   });
 
-  it("returns the x402 quote when the L402 invoice on a dual-rail endpoint is undecodable", async () => {
+  it("handles an undecodable L402 invoice on a dual-rail endpoint by which rail would be paid", async () => {
     mockBolt11Decode.mockImplementation(() => {
       throw new Error("bad checksum");
     });
@@ -144,12 +144,22 @@ describe("probeEndpoint with L402 challenges", () => {
       http402(config, { "www-authenticate": L402_HEADER, [X402_HEADERS.PAYMENT_REQUIRED]: paymentRequired }, {})
     );
 
-    const result = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
+    // Stacks wallet unlocked: x402 is paid, so it is quoted, with the L402 problem noted.
+    stacksUnlocked = true;
+    try {
+      const result = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
+      expect(result.type).toBe("payment_required");
+      if (result.type !== "payment_required") throw new Error("unreachable");
+      expect(result.l402).toBeUndefined();
+      expect(result.l402Unavailable).toMatch(/bad checksum/);
+    } finally {
+      stacksUnlocked = false;
+    }
 
-    expect(result.type).toBe("payment_required");
-    if (result.type !== "payment_required") throw new Error("unreachable");
-    expect(result.l402).toBeUndefined();
-    expect(result.l402Unavailable).toMatch(/bad checksum/);
+    // Stacks wallet locked: the interceptor would go to L402 and fail, so the probe fails.
+    await expect(
+      probeEndpoint({ method: "GET", url: "https://both.example/data" })
+    ).rejects.toThrow(/bad checksum.*Stacks wallet locked/);
   });
 
   it("quotes sats for x402 v1 terms plus an L402 challenge (paid over Lightning)", async () => {

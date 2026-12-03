@@ -1331,6 +1331,8 @@ export type ProbeResultL402Required = {
   stacksUnlockSwitchesRail?: boolean;
   /** What the x402 payment would be after the Stacks wallet is unlocked. */
   x402Alternative?: { amount: string; asset: string; formatted: string };
+  /** Why x402 could not pay it, when the Stacks wallet is unlocked. */
+  x402Unavailable?: string;
 } & L402Quote;
 
 export type ProbeResult = ProbeResultFree | ProbeResultPaymentRequired | ProbeResultL402Required;
@@ -1634,10 +1636,19 @@ export async function probeEndpoint(options: {
         // the rail that will actually be paid.
         const hasStacksOption = paymentRequired.accepts.some((opt) => opt.network?.startsWith('stacks:'));
         const x402Wins = hasStacksOption && getWalletManager().isUnlocked();
+        // Stacks locked: the interceptor takes the L402 path, so an unreadable
+        // challenge makes the endpoint unpayable now. Don't quote x402.
+        if (!x402Wins && l402Error) {
+          throw new Error(
+            `${l402Error instanceof Error ? l402Error.message : String(l402Error)} ` +
+              `With the Stacks wallet locked this endpoint is paid over L402; unlock the Stacks wallet to pay its x402 option instead.`
+          );
+        }
         if (l402 && !x402Wins) {
           // With a payable Stacks option, unlocking the Stacks wallet switches
           // the payment to x402: say what that would cost.
           let x402Alternative: ProbeResultL402Required['x402Alternative'];
+          let x402Unavailable: string | undefined;
           if (hasStacksOption) {
             try {
               const opt = selectPaymentOption(paymentRequired.accepts, preferredAsset);
@@ -1646,10 +1657,10 @@ export async function probeEndpoint(options: {
                 asset: opt.asset,
                 formatted: formatPaymentAmount(opt.amount, opt.asset, opt.extra),
               };
-            } catch {
-              // No payable Stacks option: unlocking the Stacks wallet would
-              // send it to x402 and fail, so there is no alternative to quote.
-              x402Alternative = undefined;
+            } catch (selectError) {
+              // Unlocking the Stacks wallet would send this to x402, which
+              // cannot pay it: report why rather than quote an alternative.
+              x402Unavailable = selectError instanceof Error ? selectError.message : String(selectError);
             }
           }
           return {
@@ -1658,6 +1669,7 @@ export async function probeEndpoint(options: {
             ...l402,
             ...(hasStacksOption && { stacksUnlockSwitchesRail: true }),
             ...(x402Alternative && { x402Alternative }),
+            ...(x402Unavailable && { x402Unavailable }),
           };
         }
 

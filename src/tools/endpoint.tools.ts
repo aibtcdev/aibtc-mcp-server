@@ -170,7 +170,7 @@ function formatProbeResponse(
     const railNote = result.stacksUnlockSwitchesRail
       ? result.x402Alternative
         ? ` Note: the Stacks wallet is locked. Running wallet_unlock switches this payment to x402 at ${result.x402Alternative.formatted} instead.`
-        : ' Note: the Stacks wallet is locked. Running wallet_unlock sends this payment to x402, whose options this client cannot pay, so the call would fail.'
+        : ` Note: the Stacks wallet is locked. Running wallet_unlock sends this payment to x402, which would fail: ${result.x402Unavailable ?? 'no payable option'}.`
       : '';
     return createJsonResponse({
       type: 'l402_required',

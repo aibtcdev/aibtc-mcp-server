@@ -25,7 +25,7 @@ import {
 } from "../utils/errors.js";
 import { NETWORK, type Network } from "../config/networks.js";
 import { SparkLightningProvider } from "./lightning/spark-provider.js";
-import type { LightningProvider } from "./lightning/provider.js";
+import { LightningProviderClosedError, type LightningProvider } from "./lightning/provider.js";
 
 const LIGHTNING_DIR = path.join(os.homedir(), ".aibtc", "lightning");
 const KEYSTORE_FILE = path.join(LIGHTNING_DIR, "keystore.json");
@@ -438,12 +438,9 @@ class LightningManager {
     const generation = () => (options.mainAddress ? this.mainLockGeneration : this.lockGeneration);
     const startGeneration = generation();
     const isCurrent = () => generation() === startGeneration && (options.stillWanted?.() ?? true);
-    // Only the unlock wallet_unlock starts is time-boxed (it must answer within
-    // MCP client timeouts); an explicit lightning_unlock may take as long as
-    // Spark needs. The budget starts now, so time spent queued counts.
     // wallet_unlock's alongside unlock must answer within MCP client timeouts;
     // lightning_unlock gets longer, but still bounded so a hung Spark start
-    // can't block every later unlock.
+    // can't block every later unlock. The budget starts now, so time queued counts.
     const deadline = Date.now() + (options.mainAddress ? SPARK_UNLOCK_BUDGET_MS : STANDALONE_UNLOCK_BUDGET_MS);
     let started = false;
     const queued = this.unlockQueue.then(() => {
@@ -497,8 +494,16 @@ class LightningManager {
     // Another wallet_unlock for this wallet opened it while this one waited.
     if (mainAddress && this.session?.mainAddress === mainAddress) {
       const open = this.session;
-      const balance = await withDeadline(open.provider.getBalance(), deadline, "reading the Lightning balance");
-      const lightningAddress = await withDeadline(this.safeLightningAddress(open.provider), deadline, "reading the Lightning address");
+      let balance: { balanceSats: number };
+      let lightningAddress: string | null;
+      try {
+        balance = await withDeadline(open.provider.getBalance(), deadline, "reading the Lightning balance");
+        lightningAddress = await withDeadline(this.safeLightningAddress(open.provider), deadline, "reading the Lightning address");
+      } catch (error) {
+        // A lock closed the provider during the reads: that is a cancel.
+        if (error instanceof LightningProviderClosedError) throw new LightningUnlockCancelledError();
+        throw error;
+      }
       // A lock may have closed it during the reads.
       if (!isCurrent() || this.session !== open) throw new LightningUnlockCancelledError();
       return { walletId: open.walletId, balanceSats: balance.balanceSats, lightningAddress };

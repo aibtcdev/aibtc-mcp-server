@@ -105,6 +105,18 @@ describe("probe_x402_endpoint on an L402 endpoint", () => {
     expect(body.x402Alternative).toEqual({ rail: "x402", amount: "1000000", asset: "STX", formatted: "1 STX" });
   });
 
+  it("says why x402 would fail when unlocking the Stacks wallet cannot pay it", async () => {
+    mockProbe.mockResolvedValue({
+      ...L402_QUOTE,
+      stacksUnlockSwitchesRail: true,
+      x402Unavailable: 'Endpoint does not accept "USDCx"',
+    });
+
+    const body = await probe({ url: "https://both.example/data" });
+
+    expect(body.message).toMatch(/would fail: Endpoint does not accept "USDCx"/);
+  });
+
   it("says an amountless invoice will not be paid instead of quoting 0 sats", async () => {
     lightningUnlocked = true;
     mockProbe.mockResolvedValue({ ...L402_QUOTE, amountSats: 0 });
