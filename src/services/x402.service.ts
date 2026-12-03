@@ -1639,9 +1639,11 @@ export async function probeEndpoint(options: {
         // Stacks locked: the interceptor takes the L402 path, so an unreadable
         // challenge makes the endpoint unpayable now. Don't quote x402.
         if (!x402Wins && l402Error) {
+          const reason = l402Error instanceof Error ? l402Error.message : String(l402Error);
           throw new Error(
-            `${l402Error instanceof Error ? l402Error.message : String(l402Error)} ` +
-              `With the Stacks wallet locked this endpoint is paid over L402; unlock the Stacks wallet to pay its x402 option instead.`
+            hasStacksOption
+              ? `${reason} With the Stacks wallet locked this endpoint is paid over L402; unlock the Stacks wallet to pay its x402 option instead.`
+              : `${reason} None of its x402 options is on Stacks, so it can only be paid over L402, and its invoice cannot be read.`
           );
         }
         if (l402 && !x402Wins) {
@@ -1679,20 +1681,7 @@ export async function probeEndpoint(options: {
         try {
           acceptedPayment = selectPaymentOption(paymentRequired.accepts, preferredAsset);
         } catch (selectError) {
-          // Nothing payable on Stacks: the interceptor pays the L402 challenge.
-          // Mirrors the interceptor: it takes the x402 path (which fails the
-          // same way) only with a Stacks option AND the Stacks wallet unlocked;
-          // otherwise it pays the L402 invoice, so quote that.
-          const hasStacksOption = paymentRequired.accepts.some((opt) => opt.network?.startsWith('stacks:'));
-          if (!hasStacksOption || !getWalletManager().isUnlocked()) {
-            if (l402) return { type: 'l402_required', endpoint: url, ...l402 };
-            if (l402Error) {
-              throw new Error(
-                `${selectError instanceof Error ? selectError.message : String(selectError)} ` +
-                  `The L402 challenge could not be used either: ${l402Error instanceof Error ? l402Error.message : String(l402Error)}`
-              );
-            }
-          }
+          // Any L402 challenge was settled above (x402 wins here): this is final.
           throw selectError;
         }
 

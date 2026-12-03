@@ -8,7 +8,7 @@
 /** payInvoice on a provider being closed: nothing was sent. */
 export class LightningProviderClosedError extends Error {
   constructor() {
-    super("The Lightning wallet was locked; unlock it again to pay.");
+    super("The Lightning wallet was locked before this call ran; unlock it and try again.");
     this.name = "LightningProviderClosedError";
   }
 }

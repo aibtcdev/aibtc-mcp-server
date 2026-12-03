@@ -624,10 +624,11 @@ If the wallet is currently unlocked, it will be locked after rotation (requires 
 
         // Keep the Lightning keystore on the same password so wallet_unlock
         // still unlocks both.
+        // The main password is already rotated: nothing below may turn that into a failure.
         let lightning: string | undefined;
-        const mainAddress = (await walletManager.listWallets()).find((w) => w.id === targetWalletId)?.address;
-        if (mainAddress) {
-          try {
+        try {
+          const mainAddress = (await walletManager.listWallets()).find((w) => w.id === targetWalletId)?.address;
+          if (mainAddress) {
             const outcome = await getLightningManager().rotatePassword(oldPassword, newPassword, mainAddress);
             if (outcome === "rotated") lightning = "Lightning wallet re-encrypted with the new password.";
             if (outcome === "different-password") {
@@ -636,9 +637,9 @@ If the wallet is currently unlocked, it will be locked after rotation (requires 
             if (outcome === "other-wallet") {
               lightning = "The Lightning wallet on this machine was not derived from this wallet and was left unchanged.";
             }
-          } catch (error) {
-            lightning = `The main password was rotated, but re-encrypting the Lightning wallet failed: ${error instanceof Error ? error.message : String(error)}. It still uses the old password (lightning_unlock).`;
           }
+        } catch (error) {
+          lightning = `The main password was rotated, but updating the Lightning wallet failed: ${error instanceof Error ? error.message : String(error)}. It still uses the old password (lightning_unlock).`;
         }
 
         return createJsonResponse({

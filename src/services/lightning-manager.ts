@@ -592,6 +592,8 @@ class LightningManager {
   lockAlongsideMain(): boolean {
     // Cancel unlocks wallet_unlock started; a lightning_unlock in flight is not the main wallet's.
     this.mainLockGeneration++;
+    // Don't make the next wallet_unlock wait behind an unlock just cancelled.
+    this.unlockQueue = Promise.resolve();
     if (!this.session || this.session.mainAddress === null) return false;
     closeProvider(this.session.provider);
     this.session = null;
