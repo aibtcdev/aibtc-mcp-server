@@ -16,9 +16,9 @@ import {
   P2WPKH_OUTPUT_VBYTES,
   P2TR_OUTPUT_VBYTES,
   P2TR_INPUT_BASE_VBYTES,
+  P2TR_INPUT_NONWITNESS_VBYTES,
   TX_OVERHEAD_VBYTES,
   DUST_THRESHOLD,
-  WITNESS_OVERHEAD_VBYTES,
   RBF_SEQUENCE,
 } from "../config/bitcoin-constants.js";
 import type { UTXO } from "../services/mempool-api.js";
@@ -190,22 +190,10 @@ export function buildChildCommitTransaction(
   });
   const btcNetwork = getBtcNetwork(network);
 
-  // Estimate reveal tx size: 2 inputs, 2 outputs
-  // Input[0]: commit output (Taproot script-path with inscription witness)
-  // Input[1]: parent UTXO (Taproot key-path: P2TR_INPUT_BASE_VBYTES)
-  // Output[0]: parent return (P2TR: P2TR_OUTPUT_VBYTES)
-  // Output[1]: child inscription recipient (P2TR: P2TR_OUTPUT_VBYTES)
-  const revealInputSize = P2TR_INPUT_BASE_VBYTES; // commit input
-  const parentInputSize = P2TR_INPUT_BASE_VBYTES; // parent key-path input
-  const revealWitnessSize =
-    Math.ceil((inscription.body.length / 4) * 1.25) + WITNESS_OVERHEAD_VBYTES;
-  const revealTxSize =
-    TX_OVERHEAD_VBYTES +
-    revealInputSize +
-    parentInputSize +
-    revealWitnessSize +
-    P2TR_OUTPUT_VBYTES * 2; // parent return + child output
-  const revealFee = Math.ceil(revealTxSize * feeRate);
+  // Size the reveal (2 inputs, 2 outputs) with the same estimate
+  // buildChildRevealTransaction charges, so the commit locks exactly that fee
+  // plus the outputs below.
+  const revealFee = Math.ceil(estimateChildRevealVsize(p2trReveal) * feeRate);
 
   // Amount to send to reveal address must cover reveal fee + dust for both outputs
   const revealAmount = revealFee + DUST_THRESHOLD * 2 + 1000;
@@ -301,11 +289,12 @@ export function buildChildCommitTransaction(
  * path) + 2 P2TR outputs (parent return, child). Independent of the fee rate.
  */
 export function estimateChildRevealVsize(revealScript: ReturnType<typeof btc.p2tr>): number {
-  return (
+  return Math.ceil(
     TX_OVERHEAD_VBYTES +
-    P2TR_INPUT_BASE_VBYTES * 2 +
-    revealWitnessVsize(revealScript) +
-    P2TR_OUTPUT_VBYTES * 2
+      P2TR_INPUT_NONWITNESS_VBYTES + // commit input; its witness is revealWitnessVsize
+      revealWitnessVsize(revealScript) +
+      P2TR_INPUT_BASE_VBYTES + // parent input, key path, witness included
+      P2TR_OUTPUT_VBYTES * 2
   );
 }
 

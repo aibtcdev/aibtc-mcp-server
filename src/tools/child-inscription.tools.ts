@@ -18,20 +18,22 @@ import {
   P2WPKH_INPUT_VBYTES,
   P2WPKH_OUTPUT_VBYTES,
   P2TR_OUTPUT_VBYTES,
-  P2TR_INPUT_BASE_VBYTES,
   TX_OVERHEAD_VBYTES,
   DUST_THRESHOLD,
-  WITNESS_OVERHEAD_VBYTES,
 } from "../config/bitcoin-constants.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { MempoolApi, getMempoolTxUrl } from "../services/mempool-api.js";
 import { getWalletManager } from "../services/wallet-manager.js";
-import type { InscriptionData } from "../transactions/inscription-builder.js";
+import {
+  SIZING_PUBKEY,
+  type InscriptionData,
+} from "../transactions/inscription-builder.js";
 import { signBtcTransaction } from "../transactions/bitcoin-builder.js";
 import {
   buildChildCommitTransaction,
   buildChildRevealTransaction,
   deriveChildRevealScript,
+  estimateChildRevealVsize,
   lookupParentInscription,
 } from "../transactions/child-inscription-builder.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
@@ -81,16 +83,17 @@ export function registerChildInscriptionTools(server: McpServer): void {
           P2WPKH_OUTPUT_VBYTES;
         const commitFee = Math.ceil(commitSize * actualFeeRate);
 
-        // Reveal tx size: 2 inputs (commit + parent), 2 outputs (parent return + child)
-        const revealWitnessSize =
-          Math.ceil((body.length / 4) * 1.25) + WITNESS_OVERHEAD_VBYTES;
-        const revealSize =
-          TX_OVERHEAD_VBYTES +
-          P2TR_INPUT_BASE_VBYTES + // commit input (script-path)
-          P2TR_INPUT_BASE_VBYTES + // parent input (key-path)
-          revealWitnessSize +
-          P2TR_OUTPUT_VBYTES * 2; // parent return + child output
-        const revealFee = Math.ceil(revealSize * actualFeeRate);
+        // Reveal fee from the same estimate inscribe_child's commit locks:
+        // 2 inputs (commit + parent), 2 outputs (parent return + child). The
+        // parent id is not an input here; an i0 id sizes the parent tag (a
+        // higher index adds at most 4 bytes, 1 vB).
+        const revealScript = deriveChildRevealScript({
+          inscription: { contentType, body },
+          parentInscriptionId: `${"0".repeat(64)}i0`,
+          senderPubKey: SIZING_PUBKEY,
+          network: NETWORK,
+        });
+        const revealFee = Math.ceil(estimateChildRevealVsize(revealScript) * actualFeeRate);
 
         // Amount locked in reveal output
         const revealAmount = revealFee + DUST_THRESHOLD * 2 + 1000;

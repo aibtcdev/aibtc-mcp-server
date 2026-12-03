@@ -21,8 +21,6 @@ import {
   P2TR_OUTPUT_VBYTES,
   TX_OVERHEAD_VBYTES,
   DUST_THRESHOLD,
-  P2TR_INPUT_BASE_VBYTES,
-  WITNESS_OVERHEAD_VBYTES,
 } from "../config/bitcoin-constants.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import {
@@ -35,6 +33,8 @@ import {
   buildCommitTransaction,
   buildRevealTransaction,
   deriveRevealScript,
+  estimateRevealVsize,
+  SIZING_PUBKEY,
   type InscriptionData,
 } from "../transactions/inscription-builder.js";
 import { signBtcTransaction } from "../transactions/bitcoin-builder.js";
@@ -146,15 +146,13 @@ export function registerOrdinalsTools(server: McpServer): void {
           P2WPKH_OUTPUT_VBYTES;
         const commitFee = Math.ceil(commitSize * actualFeeRate);
 
-        // Reveal tx size (1 input with inscription witness + 1 output)
-        const revealWitnessSize =
-          Math.ceil((body.length / 4) * 1.25) + WITNESS_OVERHEAD_VBYTES;
-        const revealSize =
-          TX_OVERHEAD_VBYTES +
-          P2TR_INPUT_BASE_VBYTES +
-          revealWitnessSize +
-          P2TR_OUTPUT_VBYTES;
-        const revealFee = Math.ceil(revealSize * actualFeeRate);
+        // Reveal fee from the same estimate inscribe's commit locks
+        const revealScript = deriveRevealScript({
+          inscription: { contentType, body },
+          senderPubKey: SIZING_PUBKEY,
+          network: NETWORK,
+        });
+        const revealFee = Math.ceil(estimateRevealVsize(revealScript) * actualFeeRate);
 
         // Amount locked in reveal output
         const revealAmount = revealFee + DUST_THRESHOLD + 1000;
