@@ -1677,13 +1677,9 @@ export async function probeEndpoint(options: {
 
         // Pick the requested asset, or the first one we can actually pay —
         // NOT blindly accepts[0], which quoted USDCx to sBTC-only wallets (#613).
-        let acceptedPayment: PaymentRequirementsV2;
-        try {
-          acceptedPayment = selectPaymentOption(paymentRequired.accepts, preferredAsset);
-        } catch (selectError) {
-          // Any L402 challenge was settled above (x402 wins here): this is final.
-          throw selectError;
-        }
+        // Any L402 challenge was settled above (x402 wins here), so a selection
+        // error is final.
+        const acceptedPayment = selectPaymentOption(paymentRequired.accepts, preferredAsset);
 
         // Convert CAIP-2 network identifier to human-readable format
         const network = getNetworkFromStacksChainId(acceptedPayment.network) ?? NETWORK;

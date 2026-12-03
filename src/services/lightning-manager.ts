@@ -551,6 +551,12 @@ class LightningManager {
       throw error;
     }
 
+    // Recheck ownership now: a lightning_unlock session opened while this one
+    // ran is never replaced by wallet_unlock's alongside unlock.
+    if (mainAddress && this.session && this.session.mainAddress === null) {
+      closeProvider(provider);
+      throw new LightningAlreadyOpenError();
+    }
     if (this.session) closeProvider(this.session.provider);
     this.session = {
       walletId: keystore.walletId,
@@ -592,8 +598,8 @@ class LightningManager {
   lockAlongsideMain(): boolean {
     // Cancel unlocks wallet_unlock started; a lightning_unlock in flight is not the main wallet's.
     this.mainLockGeneration++;
-    // Don't make the next wallet_unlock wait behind an unlock just cancelled.
-    this.unlockQueue = Promise.resolve();
+    // The queue is kept: a lightning_unlock may still be running in it, and a
+    // new wallet_unlock must not run beside it.
     if (!this.session || this.session.mainAddress === null) return false;
     closeProvider(this.session.provider);
     this.session = null;

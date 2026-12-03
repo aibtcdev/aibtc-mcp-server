@@ -146,20 +146,4 @@ describe("probe_x402_endpoint on an L402 endpoint", () => {
     expect(body.message).toMatch(/also accepts 250 sats over Lightning.*Stacks wallet is locked/);
   });
 
-  it("says Lightning is used when no x402 option is on Stacks", async () => {
-    mockProbe.mockResolvedValue({
-      type: "payment_required",
-      amount: "1000",
-      asset: "0xusdc",
-      recipient: "0xabc",
-      network: "base",
-      endpoint: "https://both.example/data",
-      accepts: [{ asset: "0xusdc", formatted: "1000 USDC", payable: false, network: "eip155:8453" }],
-      l402: { amountSats: 250, maxSatsPerInvoice: 10_000 },
-    });
-
-    const body = await probe({ url: "https://both.example/data" });
-
-    expect(body.message).toMatch(/none of the x402 options above is on Stacks/);
-  });
 });

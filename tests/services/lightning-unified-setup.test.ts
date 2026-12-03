@@ -341,6 +341,29 @@ describe("LightningManager unlock/lock/rotate with the main wallet", () => {
     expect(manager().isUnlocked()).toBe(false);
   });
 
+  it("wallet_unlock's unlock never replaces a lightning_unlock session that opened meanwhile", async () => {
+    let finishInit!: (p: unknown) => void;
+    let initStarted!: () => void;
+    const started = new Promise<void>((resolve) => { initStarted = resolve; });
+    const lateClose = vi.fn(async () => undefined);
+    sparkInitialize.mockImplementationOnce(() => {
+      initStarted();
+      return new Promise((resolve) => { finishInit = resolve; }) as never;
+    });
+    const alongside = manager().unlock("password-1234", { mainAddress });
+    await started;
+
+    // A standalone session opens while Spark is still starting for wallet_unlock.
+    const standalone = { walletId: "ln", name: "ln", network: "mainnet", provider: { getBalance: vi.fn() }, mainAddress: null };
+    (manager() as unknown as { session: unknown }).session = standalone;
+    finishInit({ getBalance: vi.fn(async () => ({ balanceSats: 1 })), close: lateClose });
+
+    await expect(alongside).rejects.toThrow(/already open/);
+    expect((manager() as unknown as { session: unknown }).session).toBe(standalone);
+    expect(lateClose).toHaveBeenCalled();
+    manager().lock();
+  });
+
   it("a lock frees the queue behind a hung lightning_unlock", async () => {
     let initStarted!: () => void;
     const started = new Promise<void>((resolve) => { initStarted = resolve; });

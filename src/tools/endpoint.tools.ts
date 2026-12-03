@@ -203,10 +203,9 @@ function formatProbeResponse(
     const capNote = amountSats > maxSatsPerInvoice
       ? ` (above the ${maxSatsPerInvoice}-sat per-invoice cap, so it is refused)`
       : '';
-    const hasStacksOption = (result.accepts ?? []).some((o) => o.network?.startsWith('stacks:'));
-    return hasStacksOption
-      ? ` It also accepts ${amountSats} sats over Lightning (L402)${capNote}, used only when the Stacks wallet is locked and the Lightning wallet is unlocked.`
-      : ` It also accepts ${amountSats} sats over Lightning (L402)${capNote}; none of the x402 options above is on Stacks, so this client pays over Lightning.`;
+    // The probe returns payment_required with an L402 quote only when x402
+    // wins (a Stacks option and the Stacks wallet unlocked).
+    return ` It also accepts ${amountSats} sats over Lightning (L402)${capNote}, used only when the Stacks wallet is locked and the Lightning wallet is unlocked.`;
   })();
   const alternatives = (result.accepts ?? []).filter((o) => o.asset !== result.asset);
   const altNote =
