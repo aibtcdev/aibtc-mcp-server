@@ -148,6 +148,16 @@ describe("wallet_unlock unlocks the Lightning wallet too", () => {
     expect(body["Lightning (L402)"].reason).toMatch(/spark unreachable/);
   });
 
+  it("does not repeat the retry hint when the error already carries it", async () => {
+    mockLnUnlock.mockRejectedValue(new Error("Lightning unlock timed out starting the Spark wallet. Retry with lightning_unlock."));
+
+    const body = await call("wallet_unlock", { password: "pw" });
+
+    expect(body["Lightning (L402)"].reason).toBe(
+      "Lightning unlock failed: Lightning unlock timed out starting the Spark wallet. Retry with lightning_unlock."
+    );
+  });
+
   it("says there is no Lightning wallet when none exists", async () => {
     lnExists = false;
 

@@ -70,7 +70,7 @@ async function unlockLightningAlongside(
     if (owner === null) {
       return {
         status: "unlocked",
-        note: "A Lightning wallet unlocked separately with lightning_unlock is open and pays L402 invoices; it is not tied to this wallet, and wallet_lock leaves it open (lightning_lock closes it).",
+        note: "A Lightning wallet opened separately (lightning_unlock, lightning_create or lightning_import) is open and pays L402 invoices; it is not tied to this wallet, and wallet_lock leaves it open (lightning_lock closes it).",
       };
     }
     // Unlocked alongside another main wallet: don't let it pay for this one.
@@ -104,7 +104,7 @@ async function unlockLightningAlongside(
       };
     }
     if (error instanceof LightningAlreadyOpenError) {
-      return { status: "unlocked", note: "A Lightning wallet unlocked with lightning_unlock is already open; it was left as is." };
+      return { status: "unlocked", note: "A Lightning wallet opened separately (lightning_unlock, lightning_create or lightning_import) is already open; it was left as is." };
     }
     if (error instanceof LightningWalletMismatchError) {
       return {
@@ -114,7 +114,7 @@ async function unlockLightningAlongside(
     }
     return {
       status: "locked",
-      reason: `Lightning unlock failed: ${error instanceof Error ? error.message : String(error)}. Retry with lightning_unlock.`,
+      reason: `Lightning unlock failed: ${(error instanceof Error ? error.message : String(error)).replace(/\.?\s*(Retry with lightning_unlock\.)?\s*$/, "")}. Retry with lightning_unlock.`,
     };
   }
 }
@@ -382,7 +382,7 @@ The configured password only unlocks the wallet that was active when the server 
             : "My wallet was already locked.",
           ...(lightningLocked && !lightningStillOpen && { lightning: "Lightning wallet locked too; L402 auto-payments are off." }),
           ...(lightningStillOpen && {
-            lightning: "The Lightning wallet unlocked with lightning_unlock is still open and can pay L402 invoices; run lightning_lock to stop that.",
+            lightning: "The Lightning wallet opened separately (lightning_unlock, lightning_create or lightning_import) is still open and can pay L402 invoices; run lightning_lock to stop that.",
           }),
         });
       } catch (error) {

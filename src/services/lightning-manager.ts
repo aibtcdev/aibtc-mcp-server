@@ -127,7 +127,7 @@ export class LightningUnlockCancelledError extends WalletError {
 /** An alongside unlock found a lightning_unlock session already open (left as is). */
 export class LightningAlreadyOpenError extends WalletError {
   constructor() {
-    super("A Lightning wallet unlocked with lightning_unlock is already open.");
+    super("A Lightning wallet opened separately (lightning_unlock, lightning_create or lightning_import) is already open.");
     this.name = "LightningAlreadyOpenError";
   }
 }
