@@ -163,11 +163,19 @@ function formatProbeResponse(
       ? `It is above the ${result.maxSatsPerInvoice}-sat per-invoice cap (L402_MAX_SATS_PER_INVOICE), so it will not be paid automatically.`
       : lightningReady
         ? 'To execute and pay over Lightning, call execute_x402_endpoint with autoApprove: true and the parameters shown in callWith below.'
-        : 'The Lightning wallet is locked: run wallet_unlock (it unlocks a Lightning wallet derived from it with the same password) or lightning_unlock, then call execute_x402_endpoint with autoApprove: true and the parameters in callWith. Check lightning_status for the balance.';
+        : result.stacksUnlockSwitchesRail
+          ? 'The Lightning wallet is locked: run lightning_unlock, then call execute_x402_endpoint with autoApprove: true and the parameters in callWith. Check lightning_status for the balance.'
+          : 'The Lightning wallet is locked: run wallet_unlock (it unlocks a Lightning wallet derived from it with the same password) or lightning_unlock, then call execute_x402_endpoint with autoApprove: true and the parameters in callWith. Check lightning_status for the balance.';
+    // Unlocking the Stacks wallet changes which rail is paid: say so up front.
+    const railNote = result.stacksUnlockSwitchesRail
+      ? result.x402Alternative
+        ? ` Note: the Stacks wallet is locked. Running wallet_unlock switches this payment to x402 at ${result.x402Alternative.formatted} instead.`
+        : ' Note: the Stacks wallet is locked. Running wallet_unlock sends this payment to x402, whose options this client cannot pay, so the call would fail.'
+      : '';
     return createJsonResponse({
       type: 'l402_required',
       endpoint: `${method} ${fullUrl}`,
-      message: `${prefix}This endpoint costs ${result.amountSats} sats, paid over Lightning (L402). ${nextStep}`,
+      message: `${prefix}This endpoint costs ${result.amountSats} sats, paid over Lightning (L402). ${nextStep}${railNote}`,
       payment: {
         rail: 'L402',
         amountSats: result.amountSats,
@@ -175,6 +183,7 @@ function formatProbeResponse(
         maxSatsPerInvoice: result.maxSatsPerInvoice,
       },
       lightningUnlocked: lightningReady,
+      ...(result.x402Alternative && { x402Alternative: { rail: 'x402', ...result.x402Alternative } }),
       callWith: buildCallWith(callWithOptions),
     });
   }

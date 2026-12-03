@@ -145,14 +145,16 @@ async function derivesStacksAddress(mnemonic: string, address: string): Promise<
 
 /** Whole-unlock budget for the Spark steps, kept well under MCP client tool timeouts. */
 const SPARK_UNLOCK_BUDGET_MS = 30_000;
+/** Budget for an explicit lightning_unlock: generous, but bounded. */
+const STANDALONE_UNLOCK_BUDGET_MS = 5 * 60_000;
 
 /** Reject when a Spark step is still running at `deadline`. */
-async function withDeadline<T>(promise: Promise<T>, deadline: number, step: string): Promise<T> {
+async function withDeadline<T>(promise: Promise<T>, deadline: number, step: string | (() => string)): Promise<T> {
   if (!Number.isFinite(deadline)) return promise;
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(new WalletError(`Lightning unlock timed out ${step} (${SPARK_UNLOCK_BUDGET_MS / 1000}s budget). Retry with lightning_unlock.`)),
+      () => reject(new WalletError(`Lightning unlock timed out ${typeof step === "function" ? step() : step}. Retry with lightning_unlock.`)),
       Math.max(0, deadline - Date.now())
     );
   });
@@ -439,11 +441,20 @@ class LightningManager {
     // Only the unlock wallet_unlock starts is time-boxed (it must answer within
     // MCP client timeouts); an explicit lightning_unlock may take as long as
     // Spark needs. The budget starts now, so time spent queued counts.
-    const deadline = options.mainAddress ? Date.now() + SPARK_UNLOCK_BUDGET_MS : Number.POSITIVE_INFINITY;
-    const queued = this.unlockQueue.then(() => this.unlockNow(password, options, isCurrent, deadline));
+    // wallet_unlock's alongside unlock must answer within MCP client timeouts;
+    // lightning_unlock gets longer, but still bounded so a hung Spark start
+    // can't block every later unlock.
+    const deadline = Date.now() + (options.mainAddress ? SPARK_UNLOCK_BUDGET_MS : STANDALONE_UNLOCK_BUDGET_MS);
+    let started = false;
+    const queued = this.unlockQueue.then(() => {
+      started = true;
+      return this.unlockNow(password, options, isCurrent, deadline);
+    });
     // The inner steps share this deadline and reject first with their own
     // step name; this outer timer only fires while still queued.
-    const run = withDeadline(queued, deadline + 50, "waiting for another Lightning unlock");
+    const run = withDeadline(queued, deadline + 50, () =>
+      started ? "decrypting the Lightning keystore" : "waiting for another Lightning unlock"
+    );
     this.unlockQueue = queued.then(
       () => undefined,
       () => undefined
@@ -461,7 +472,8 @@ class LightningManager {
           (error instanceof InvalidPasswordError ||
             error instanceof LightningWalletMismatchError ||
             error instanceof LightningAlreadyOpenError));
-      if (!expected) this.lastUnlockError = error instanceof Error ? error.message : String(error);
+      // An expected outcome replaces, rather than leaves standing, an older error.
+      this.lastUnlockError = expected ? null : error instanceof Error ? error.message : String(error);
       throw error;
     }
   }
@@ -559,6 +571,9 @@ class LightningManager {
     if (this.session) closeProvider(this.session.provider);
     this.session = null;
     this.lastUnlockError = null;
+    // Unlocks still queued are cancelled (generation below); let new ones start
+    // without waiting behind a Spark start that may be hung.
+    this.unlockQueue = Promise.resolve();
     this.lockGeneration++;
     this.mainLockGeneration++;
   }

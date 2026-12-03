@@ -871,11 +871,17 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // Kept even if the payment throws: that does not prove it did not route.
       const l402Addr = getWalletManager().getActiveAccount()?.address ?? "__lightning__";
       const reservation = await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
+      // reserve() can wait on a lease: pay with the session open now, not the one read before.
+      const payProvider = getLightningManager().getProvider();
+      if (!payProvider) {
+        await getSpendLimiter().release(reservation);
+        return Promise.reject(new Error("The Lightning wallet was locked before the L402 invoice was paid; nothing was sent."));
+      }
 
       // Pay the Lightning invoice.
       let payment: { preimage: string; feesPaid: number };
       try {
-        payment = await lnProvider.payInvoice(challenge.invoice);
+        payment = await payProvider.payInvoice(challenge.invoice);
       } catch (payErr) {
         const message = `L402 payment failed: ${payErr instanceof Error ? payErr.message : String(payErr)}`;
         // Refused before sending (wallet locked meanwhile): provably unspent.
@@ -1321,6 +1327,10 @@ export type L402Quote = {
 export type ProbeResultL402Required = {
   type: 'l402_required';
   endpoint: string;
+  /** The endpoint also offers x402 on Stacks: unlocking the Stacks wallet makes the interceptor pay that instead. */
+  stacksUnlockSwitchesRail?: boolean;
+  /** What the x402 payment would be after the Stacks wallet is unlocked. */
+  x402Alternative?: { amount: string; asset: string; formatted: string };
 } & L402Quote;
 
 export type ProbeResult = ProbeResultFree | ProbeResultPaymentRequired | ProbeResultL402Required;
@@ -1622,10 +1632,34 @@ export async function probeEndpoint(options: {
         // Mirrors the interceptor: it takes x402 only with a Stacks option AND
         // the Stacks wallet unlocked; otherwise it pays the L402 invoice. Quote
         // the rail that will actually be paid.
-        const x402Wins =
-          paymentRequired.accepts.some((opt) => opt.network?.startsWith('stacks:')) &&
-          getWalletManager().isUnlocked();
-        if (l402 && !x402Wins) return { type: 'l402_required', endpoint: url, ...l402 };
+        const hasStacksOption = paymentRequired.accepts.some((opt) => opt.network?.startsWith('stacks:'));
+        const x402Wins = hasStacksOption && getWalletManager().isUnlocked();
+        if (l402 && !x402Wins) {
+          // With a payable Stacks option, unlocking the Stacks wallet switches
+          // the payment to x402: say what that would cost.
+          let x402Alternative: ProbeResultL402Required['x402Alternative'];
+          if (hasStacksOption) {
+            try {
+              const opt = selectPaymentOption(paymentRequired.accepts, preferredAsset);
+              x402Alternative = {
+                amount: opt.amount,
+                asset: opt.asset,
+                formatted: formatPaymentAmount(opt.amount, opt.asset, opt.extra),
+              };
+            } catch {
+              // No payable Stacks option: unlocking the Stacks wallet would
+              // send it to x402 and fail, so there is no alternative to quote.
+              x402Alternative = undefined;
+            }
+          }
+          return {
+            type: 'l402_required',
+            endpoint: url,
+            ...l402,
+            ...(hasStacksOption && { stacksUnlockSwitchesRail: true }),
+            ...(x402Alternative && { x402Alternative }),
+          };
+        }
 
         // Pick the requested asset, or the first one we can actually pay —
         // NOT blindly accepts[0], which quoted USDCx to sBTC-only wallets (#613).

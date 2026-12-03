@@ -121,7 +121,12 @@ describe("probeEndpoint with L402 challenges", () => {
 
     // Stacks wallet locked: the interceptor pays the L402 invoice, so that is the quote.
     const locked = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
-    expect(locked).toMatchObject({ type: "l402_required", amountSats: 250 });
+    expect(locked).toMatchObject({
+      type: "l402_required",
+      amountSats: 250,
+      stacksUnlockSwitchesRail: true,
+      x402Alternative: { amount: "1000", asset: "STX" },
+    });
   });
 
   it("returns the x402 quote when the L402 invoice on a dual-rail endpoint is undecodable", async () => {
@@ -352,6 +357,19 @@ describe("L402 interceptor reports the payment on the request config", () => {
     expect(error.message).toMatch(/retry limit exceeded/);
     expect(getL402Payment(error.config as never)).toMatchObject({ amountSats: 120, credentialDropped: true });
     expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+  });
+
+  it("releases the booking when the Lightning wallet is locked while the spend is reserved", async () => {
+    const client = await createApiClient("https://ln.example");
+    client.defaults.adapter = async (config) => {
+      throw http402(config, { "www-authenticate": L402_HEADER }, "");
+    };
+    // Unlocked when the interceptor checks, locked once reserve() returns.
+    mockGetProvider.mockReturnValueOnce({ payInvoice: mockPayInvoice }).mockReturnValueOnce(null);
+
+    await expect(client.get("/race")).rejects.toThrow(/nothing was sent/);
+    expect(mockPayInvoice).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
   it("tells the agent to run wallet_unlock when the Lightning wallet is locked", async () => {

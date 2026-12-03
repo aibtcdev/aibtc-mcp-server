@@ -341,6 +341,22 @@ describe("LightningManager unlock/lock/rotate with the main wallet", () => {
     expect(manager().isUnlocked()).toBe(false);
   });
 
+  it("a lock frees the queue behind a hung lightning_unlock", async () => {
+    let initStarted!: () => void;
+    const started = new Promise<void>((resolve) => { initStarted = resolve; });
+    sparkInitialize.mockImplementationOnce(() => {
+      initStarted();
+      return new Promise(() => {}) as never;
+    });
+    const hung = manager().unlock("password-1234");
+    hung.catch(() => undefined);
+    await started;
+
+    manager().lock();
+    await manager().unlock("password-1234");
+    expect(manager().isUnlocked()).toBe(true);
+  });
+
   it("stays locked when the balance read fails", async () => {
     const close = vi.fn(async () => undefined);
     sparkInitialize.mockImplementationOnce(async () => ({

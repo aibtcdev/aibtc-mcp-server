@@ -90,6 +90,21 @@ describe("probe_x402_endpoint on an L402 endpoint", () => {
     expect(body.message).toMatch(/above the 10000-sat per-invoice cap/);
   });
 
+  it("warns that unlocking the Stacks wallet switches the payment to x402", async () => {
+    mockProbe.mockResolvedValue({
+      ...L402_QUOTE,
+      stacksUnlockSwitchesRail: true,
+      x402Alternative: { amount: "1000000", asset: "STX", formatted: "1 STX" },
+    });
+
+    const body = await probe({ url: "https://both.example/data" });
+
+    expect(body.message).toMatch(/run lightning_unlock/);
+    expect(body.message).not.toMatch(/run wallet_unlock \(it unlocks/);
+    expect(body.message).toMatch(/wallet_unlock switches this payment to x402 at 1 STX/);
+    expect(body.x402Alternative).toEqual({ rail: "x402", amount: "1000000", asset: "STX", formatted: "1 STX" });
+  });
+
   it("says an amountless invoice will not be paid instead of quoting 0 sats", async () => {
     lightningUnlocked = true;
     mockProbe.mockResolvedValue({ ...L402_QUOTE, amountSats: 0 });
