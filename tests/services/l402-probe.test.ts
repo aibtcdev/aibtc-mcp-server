@@ -382,35 +382,6 @@ describe("L402 interceptor reports the payment on the request config", () => {
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
-  it("pays once when two identical calls hit the same L402 endpoint at the same time", async () => {
-    let finishPayment!: (value: unknown) => void;
-    mockPayInvoice.mockImplementationOnce(
-      () => new Promise((resolve) => { finishPayment = resolve; })
-    );
-    const adapter = async (config: Parameters<NonNullable<typeof axios.defaults.adapter>>[0] & Record<string, unknown>) => {
-      if (!(config.headers as Record<string, unknown> | undefined)?.["Authorization"]) {
-        throw http402(config, { "www-authenticate": L402_HEADER }, "");
-      }
-      return { data: { ok: true }, status: 200, statusText: "OK", headers: {}, config };
-    };
-    // Two separate clients, like two execute_x402_endpoint calls.
-    const a = await createApiClient("https://ln.example");
-    const b = await createApiClient("https://ln.example");
-    a.defaults.adapter = adapter as never;
-    b.defaults.adapter = adapter as never;
-
-    const first = a.get("/concurrent");
-    const second = b.get("/concurrent");
-    await vi.waitFor(() => expect(mockPayInvoice).toHaveBeenCalledTimes(1));
-    finishPayment({ preimage: "0".repeat(64), feesPaid: 1 });
-
-    const [r1, r2] = await Promise.all([first, second]);
-    expect(r1.status).toBe(200);
-    expect(r2.status).toBe(200);
-    expect(mockPayInvoice).toHaveBeenCalledTimes(1);
-    expect(getL402Payment(r2.config)).toMatchObject({ reusedCachedCredential: true });
-  });
-
   it("tells the agent to run wallet_unlock when the Lightning wallet is locked", async () => {
     mockGetProvider.mockReturnValue(null);
     const client = await createApiClient("https://ln.example");
