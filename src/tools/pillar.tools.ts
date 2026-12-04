@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 // MCP creates intent → Opens frontend → Frontend handles signing → MCP polls for result
 import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
+import { getHiroApi } from "../services/hiro-api.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
 import { exec } from "child_process";
@@ -681,32 +682,30 @@ export function registerPillarTools(server: McpServer): void {
 
         const walletAddress = session.walletAddress;
 
-        // Fetch balances directly from Hiro API
-        const balanceRes = await fetch(
-          `https://api.hiro.so/extended/v1/address/${walletAddress}/balances`
-        );
-
+        // Fetch fungible token balances via Hiro API v3
         let sbtcBalance = 0;
         let zsbtcBalance = 0;
 
-        if (balanceRes.ok) {
-          const balanceData = await balanceRes.json();
+        try {
+          const tokens = await getHiroApi("mainnet").getUserTokens(walletAddress);
 
           // sBTC balance (wallet balance)
-          const sbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("sbtc-token")
+          const sbtcToken = tokens.find((t) =>
+            t.asset_identifier.includes("sbtc-token")
           );
-          if (sbtcKey) {
-            sbtcBalance = parseInt(balanceData.fungible_tokens[sbtcKey].balance) || 0;
+          if (sbtcToken) {
+            sbtcBalance = parseInt(sbtcToken.balance, 10) || 0;
           }
 
           // zsBTC balance (collateral in Zest)
-          const zsbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("zsbtc")
+          const zsbtcToken = tokens.find((t) =>
+            t.asset_identifier.includes("zsbtc")
           );
-          if (zsbtcKey) {
-            zsbtcBalance = parseInt(balanceData.fungible_tokens[zsbtcKey].balance) || 0;
+          if (zsbtcToken) {
+            zsbtcBalance = parseInt(zsbtcToken.balance, 10) || 0;
           }
+        } catch {
+          // Balance fetch failed, continue with zeroed balances
         }
 
         // Fetch BTC price for USD values
