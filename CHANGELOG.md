@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.83.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.82.1...mcp-server-v1.83.0) (2026-12-04)
+
+
+### Features
+
+* **l402:** unlock Lightning with wallet_unlock and quote L402 prices in probe ([#832](https://github.com/aibtcdev/aibtc-mcp-server/issues/832)) ([d10421e](https://github.com/aibtcdev/aibtc-mcp-server/commit/d10421eb9032308a48dadc9177966acfd0cca85e))
+
 ## [1.82.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.82.0...mcp-server-v1.82.1) (2026-12-02)
 
 
