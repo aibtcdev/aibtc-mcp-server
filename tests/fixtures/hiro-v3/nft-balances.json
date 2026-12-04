@@ -1,0 +1,67 @@
+{
+  "total": 8,
+  "limit": 50,
+  "cursor": {
+    "next": null,
+    "previous": null,
+    "current": "5849929:2147483647:0:6"
+  },
+  "results": [
+    {
+      "asset_identifier": "SP3N0NQ47ABAZV68PQSJY7V2H4F2J709ATTESYBRD.nft-airdrop-5e477c68::airdrop-nft",
+      "value": {
+        "hex": "0x0100000000000000000000000000000007",
+        "repr": "u7"
+      }
+    },
+    {
+      "asset_identifier": "SP26QQ5BGSFYSSK6RE33VB97X1V1W96GSXXXHA7CZ.aibtcdev-airdrop-2::aibtcdev-2",
+      "value": {
+        "hex": "0x010000000000000000000000000001cc06",
+        "repr": "u117766"
+      }
+    },
+    {
+      "asset_identifier": "SPVD6CE8RW90BGGKJZTKCSMGKS7HP0K8364TFR48.bitcoin-faces-airdrop::bitcoin-faces",
+      "value": {
+        "hex": "0x010000000000000000000000000008299e",
+        "repr": "u534942"
+      }
+    },
+    {
+      "asset_identifier": "SP97M6Z0T8MHKJ6NZE0GS6TRERCG3GW1WVJ4NVGT.aibtcdev-airdrop-1::aibtcdev-1",
+      "value": {
+        "hex": "0x010000000000000000000000000008299e",
+        "repr": "u534942"
+      }
+    },
+    {
+      "asset_identifier": "SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF.BNS-V2::BNS-V2",
+      "value": {
+        "hex": "0x0100000000000000000000000000035ab6",
+        "repr": "u219830"
+      }
+    },
+    {
+      "asset_identifier": "SP2JMM3PH9AGMASBD11SHG4HWDS6CTY9MGN6CW48G.BNS-V2::BNS-V2",
+      "value": {
+        "hex": "0x01000000000000000000000000000357fa",
+        "repr": "u219130"
+      }
+    },
+    {
+      "asset_identifier": "SPBNM1GTXG6BGF3MERGPW0M3G05K31H5EFKAAKR1.cubeheads::cubeheads",
+      "value": {
+        "hex": "0x0100000000000000000000000000000001",
+        "repr": "u1"
+      }
+    },
+    {
+      "asset_identifier": "SP000000000000000000002Q6VF78.bns::names",
+      "value": {
+        "hex": "0x0c00000002046e616d650200000007616c657864616f096e616d6573706163650200000003627463",
+        "repr": "(tuple (name 0x616c657864616f) (namespace 0x627463))"
+      }
+    }
+  ]
+}

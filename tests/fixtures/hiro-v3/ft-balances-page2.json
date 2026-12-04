@@ -1,0 +1,35 @@
+{
+  "total": 56,
+  "limit": 50,
+  "cursor": {
+    "next": null,
+    "previous": "58643312774067234764:SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.token-amm-swap-pool-v1-1::amm-swap-pool-v1-1",
+    "current": "2502500:SP12JCJYJJ31C59MV94SNFFM4687H9A04Q3BHTAJM.NoCodeClarity-Token::NoCodeClarity-Token"
+  },
+  "results": [
+    {
+      "asset_identifier": "SP12JCJYJJ31C59MV94SNFFM4687H9A04Q3BHTAJM.NoCodeClarity-Token::NoCodeClarity-Token",
+      "balance": "2502500"
+    },
+    {
+      "asset_identifier": "SP2HQVTV14DE31XQZE84G0EA2MFQY8G49R7RBAQZ2.theroaringkitty::DFV",
+      "balance": "1008000"
+    },
+    {
+      "asset_identifier": "SP32AEEF6WW5Y0NMJ1S8SBSZDAY8R5J32NBZFPKKZ.nope::NOT",
+      "balance": "20000"
+    },
+    {
+      "asset_identifier": "SP1Q4E6971M7HJ6H8XXDSCAFJ96GEQ02RNN8S55ZZ.bull::BULL",
+      "balance": "1976"
+    },
+    {
+      "asset_identifier": "SP13XTE1X5CBEDB8N3YNZBPZP59TGA8W6F36WQ1T8.foundry-s44cbmYK::TRUMP",
+      "balance": "1"
+    },
+    {
+      "asset_identifier": "SP3DX3H4FEYZJZ586MFBS25ZW3HZDMEW92260R2PR.Wrapped-Bitcoin::wrapped-bitcoin",
+      "balance": "1"
+    }
+  ]
+}

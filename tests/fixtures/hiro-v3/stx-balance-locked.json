@@ -1,0 +1,13 @@
+{
+  "balance": "1072005892941",
+  "available": "12005892941",
+  "locked": {
+    "amount": "1060000000000",
+    "pox_version": 5,
+    "lock_tx_id": "0x6632026b9e6b898ce6c8987083011b81ce18244a5ea9c50098e66ea379412fbf",
+    "stacks_lock_height": 8669986,
+    "burn_lock_height": 960319,
+    "burn_unlock_height": 987350
+  },
+  "mempool": null
+}
