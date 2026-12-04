@@ -30,6 +30,15 @@ import {
 } from "./inscription-builder.js";
 
 /**
+ * Parent id for sizing a child reveal when the real parent is not known (fee
+ * estimates). The parent tag holds the 32-byte txid plus the index as a
+ * minimal little-endian u32, so the largest index gives the longest tag (36
+ * bytes) and the estimate is an upper bound for any parent, including where
+ * the longer tag pushes the leaf script past a CompactSize boundary.
+ */
+export const WORST_CASE_PARENT_INSCRIPTION_ID = `${"0".repeat(64)}i4294967295`;
+
+/**
  * Parent inscription info from Xverse API lookup
  */
 export interface ParentInscriptionInfo {
@@ -462,4 +471,39 @@ export function computeMaxRevealFeeRate(
   }
   const spendable = revealAmount + parentValue - DUST_THRESHOLD * 2;
   return Math.floor(spendable / estimateChildRevealVsize(revealScript));
+}
+
+/**
+ * Pick the reveal fee rate the commit output can pay, the way the Legion
+ * reveal does. The commit locks the reveal fee at the commit-time rate plus a
+ * fixed padding, so a live tier that rose since then can exceed what the
+ * output holds and leave it under dust. A named tier (or the default) is
+ * capped at maxRevealFeeRate; an explicit number above it is refused, since
+ * it can never produce a spendable reveal.
+ */
+export function capRevealFeeRate(options: {
+  requested: "fast" | "medium" | "slow" | number | undefined;
+  resolvedFeeRate: number;
+  maxRevealFeeRate: number;
+  revealAmount: number;
+}): { feeRate: number; clamped: boolean } {
+  const { requested, resolvedFeeRate, maxRevealFeeRate, revealAmount } = options;
+  if (maxRevealFeeRate < 1) {
+    throw new Error(
+      `revealAmount ${revealAmount} sats cannot pay a reveal even at 1 sat/vB and ` +
+        `leave the ${DUST_THRESHOLD}-sat dust output. Check that revealAmount matches ` +
+        `the commit response. Nothing was broadcast.`
+    );
+  }
+  if (typeof requested === "number" && resolvedFeeRate > maxRevealFeeRate) {
+    throw new Error(
+      `feeRate ${resolvedFeeRate} sat/vB is above the reveal ceiling of ` +
+        `${maxRevealFeeRate} sat/vB for revealAmount ${revealAmount} sats: the ` +
+        `reveal output would fall below the ${DUST_THRESHOLD}-sat dust threshold. ` +
+        `Nothing was broadcast and the commit output is still spendable. Retry with ` +
+        `feeRate ${maxRevealFeeRate} or lower.`
+    );
+  }
+  const feeRate = Math.min(resolvedFeeRate, maxRevealFeeRate);
+  return { feeRate, clamped: feeRate < resolvedFeeRate };
 }

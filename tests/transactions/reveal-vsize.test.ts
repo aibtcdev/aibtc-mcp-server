@@ -4,6 +4,7 @@ import {
   buildRevealTransaction,
   deriveRevealScript,
   estimateRevealVsize,
+  revealWitnessVsize,
   SIZING_PUBKEY,
   type InscriptionData,
 } from "../../src/transactions/inscription-builder.js";
@@ -132,6 +133,33 @@ describe("reveal vsize estimate", () => {
       expect(commit.revealAmount + parentValue).toBe(reveal.fee + DUST_THRESHOLD + reveal.outputAmount);
       expect(reveal.outputAmount).toBe(parentValue + DUST_THRESHOLD + PADDING);
     });
+  });
+
+  it("signs reveals with a 64-byte (SIGHASH_DEFAULT) signature, as WITNESS_OVERHEAD_VBYTES assumes", () => {
+    const plain = plainRoundTrip(100, 1).reveal.tx.getInput(0).finalScriptWitness!;
+    const child = childRoundTrip(100, 1).reveal.tx;
+    expect(plain[0].length).toBe(64);
+    expect(child.getInput(0).finalScriptWitness![0].length).toBe(64);
+    expect(child.getInput(1).finalScriptWitness![0].length).toBe(64);
+  });
+
+  it("revealWitnessVsize refuses a script without exactly one leaf", () => {
+    const script = deriveRevealScript({
+      inscription: inscriptionOf(100),
+      senderPubKey: btcKey.publicKeyBytes,
+      network: "mainnet",
+    });
+    expect(() => revealWitnessVsize(script)).not.toThrow();
+    expect(() => revealWitnessVsize({ ...script, tapLeafScript: undefined })).toThrow(
+      /exactly one tapscript leaf.*got none/
+    );
+    expect(() => revealWitnessVsize({ ...script, tapLeafScript: [] })).toThrow(
+      /exactly one tapscript leaf.*got 0/
+    );
+    const leaf = script.tapLeafScript![0];
+    expect(() => revealWitnessVsize({ ...script, tapLeafScript: [leaf, leaf] })).toThrow(
+      /exactly one tapscript leaf.*got 2/
+    );
   });
 
   it("sizes the same with SIZING_PUBKEY as with the wallet key (fee estimate tools)", () => {

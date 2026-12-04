@@ -384,16 +384,23 @@ function compactSizeBytes(length: number): number {
  * Witness vbytes of the reveal input's script-path spend: one signature, the
  * leaf script and the control block, each with its length prefix, plus the
  * item count. Shared by the plain and child reveal size estimates.
+ *
+ * A script-path spend reveals exactly one leaf, so the script must have
+ * exactly one; anything else would be priced wrong and is refused.
  */
 export function revealWitnessVsize(revealScript: ReturnType<typeof btc.p2tr>): number {
-  const leafBytes = revealScript.tapLeafScript
-    ? revealScript.tapLeafScript.reduce((sum, [controlBlock, scriptWithVersion]) => {
-        // tapLeafScript holds the leaf script followed by its 1-byte leaf version
-        const scriptLength = scriptWithVersion.length - 1;
-        const controlBlockLength = 33 + 32 * controlBlock.merklePath.length;
-        return sum + compactSizeBytes(scriptLength) + scriptLength + controlBlockLength;
-      }, 0)
-    : 0;
+  const leaves = revealScript.tapLeafScript;
+  if (!leaves || leaves.length !== 1) {
+    throw new Error(
+      `Reveal script must have exactly one tapscript leaf to size its witness, ` +
+        `got ${leaves ? leaves.length : "none"}.`
+    );
+  }
+  const [controlBlock, scriptWithVersion] = leaves[0];
+  // tapLeafScript holds the leaf script followed by its 1-byte leaf version
+  const scriptLength = scriptWithVersion.length - 1;
+  const controlBlockLength = 33 + 32 * controlBlock.merklePath.length;
+  const leafBytes = compactSizeBytes(scriptLength) + scriptLength + controlBlockLength;
   return WITNESS_OVERHEAD_VBYTES + leafBytes / 4;
 }
 

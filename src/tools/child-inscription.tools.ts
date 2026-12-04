@@ -32,9 +32,12 @@ import { signBtcTransaction } from "../transactions/bitcoin-builder.js";
 import {
   buildChildCommitTransaction,
   buildChildRevealTransaction,
+  capRevealFeeRate,
+  computeMaxRevealFeeRate,
   deriveChildRevealScript,
   estimateChildRevealVsize,
   lookupParentInscription,
+  WORST_CASE_PARENT_INSCRIPTION_ID,
 } from "../transactions/child-inscription-builder.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
 
@@ -85,11 +88,11 @@ export function registerChildInscriptionTools(server: McpServer): void {
 
         // Reveal fee from the same estimate inscribe_child's commit locks:
         // 2 inputs (commit + parent), 2 outputs (parent return + child). The
-        // parent id is not an input here; an i0 id sizes the parent tag (a
-        // higher index adds at most 4 bytes, 1 vB).
+        // parent id is not an input here, so the parent tag is sized with the
+        // largest index: the quote is an upper bound for any parent.
         const revealScript = deriveChildRevealScript({
           inscription: { contentType, body },
-          parentInscriptionId: `${"0".repeat(64)}i0`,
+          parentInscriptionId: WORST_CASE_PARENT_INSCRIPTION_ID,
           senderPubKey: SIZING_PUBKEY,
           network: NETWORK,
         });
@@ -326,7 +329,10 @@ export function registerChildInscriptionTools(server: McpServer): void {
         feeRate: z
           .union([z.enum(["fast", "medium", "slow"]), z.number().positive()])
           .optional()
-          .describe("Fee rate for reveal tx (default: medium)"),
+          .describe(
+            "Fee rate for reveal tx (default: medium). A named tier is capped at the most " +
+              "the commit output can pay; a number above that is refused."
+          ),
       }),
     },
     async ({
@@ -388,22 +394,22 @@ export function registerChildInscriptionTools(server: McpServer): void {
 
         // Get fee rate
         const mempoolApi = new MempoolApi(NETWORK);
-        let actualFeeRate: number;
+        let resolvedFeeRate: number;
 
         if (typeof feeRate === "string") {
           const fees = await mempoolApi.getFeeEstimates();
           switch (feeRate) {
             case "fast":
-              actualFeeRate = fees.fastestFee;
+              resolvedFeeRate = fees.fastestFee;
               break;
             case "slow":
-              actualFeeRate = fees.hourFee;
+              resolvedFeeRate = fees.hourFee;
               break;
             default:
-              actualFeeRate = fees.halfHourFee;
+              resolvedFeeRate = fees.halfHourFee;
           }
         } else {
-          actualFeeRate =
+          resolvedFeeRate =
             feeRate || (await mempoolApi.getFeeEstimates()).halfHourFee;
         }
 
@@ -413,6 +419,21 @@ export function registerChildInscriptionTools(server: McpServer): void {
           parentInscriptionId,
           senderPubKey: account.btcPublicKey,
           network: NETWORK,
+        });
+
+        // The commit locked the reveal fee at its own rate plus 1,000 sats of
+        // padding. Cap a named tier at what that output and the parent UTXO
+        // can pay; refuse an explicit rate above it.
+        const maxRevealFeeRate = computeMaxRevealFeeRate(
+          revealAmount,
+          p2trReveal,
+          parentInfo.value
+        );
+        const { feeRate: actualFeeRate, clamped: feeRateClamped } = capRevealFeeRate({
+          requested: feeRate,
+          resolvedFeeRate,
+          maxRevealFeeRate,
+          revealAmount,
         });
 
         // Build child reveal transaction
@@ -461,8 +482,15 @@ export function registerChildInscriptionTools(server: McpServer): void {
           reveal: {
             txid: revealTxid,
             fee: revealResult.fee,
+            feeRate: actualFeeRate,
+            maxRevealFeeRate,
             explorerUrl: revealExplorerUrl,
           },
+          feeRateNote: feeRateClamped
+            ? `The live "${feeRate ?? "medium"}" rate was ${resolvedFeeRate} sat/vB, above the ` +
+              `${maxRevealFeeRate} sat/vB the commit output can pay, so the reveal was sent at ` +
+              `${actualFeeRate} sat/vB. It may confirm slowly; it is RBF-enabled.`
+            : undefined,
           recipientAddress: sessionInfo.taprootAddress,
           note: "Child inscription will appear at the recipient address once the reveal transaction confirms. The parent inscription has been returned to your address.",
         });

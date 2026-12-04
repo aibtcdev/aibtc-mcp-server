@@ -49,6 +49,11 @@ export const P2TR_INPUT_NONWITNESS_VBYTES = 41;
  * (1) + signature push (1 + 64, default sighash) + control block length (1) = 67
  * bytes at 1/4 weight. The leaf script with its length prefix and the control
  * block itself are sized per script (revealWitnessVsize).
+ *
+ * Assumes SIGHASH_DEFAULT: a 64-byte Schnorr signature with no sighash byte,
+ * which is what the reveal signers here produce. A signer that appends an
+ * explicit sighash byte (65-byte signature) adds 0.25 vB per reveal that this
+ * estimate does not cover.
  */
 export const WITNESS_OVERHEAD_VBYTES = 16.75;
 
