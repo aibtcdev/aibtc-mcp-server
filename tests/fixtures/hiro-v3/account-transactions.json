@@ -1,0 +1,103 @@
+{
+  "total": 109,
+  "limit": 2,
+  "cursor": {
+    "next": "9538232:2147483647:1",
+    "previous": null,
+    "current": "9599145:2147483647:0"
+  },
+  "results": [
+    {
+      "transaction": {
+        "tx_id": "0xb869181830c712b60ed82782b0ea1ce1d5a4500a4bae339fa1dfe9887c9b1d71",
+        "sender": {
+          "address": "SP2PNAQ53R54WSWG27R56V13CZ619Z0TYW86Y0MB1",
+          "nonce": 109
+        },
+        "sponsor": null,
+        "fee_rate": "3000",
+        "block": {
+          "height": 9599145,
+          "hash": "0x3546683dee2adb7af2722069e0cf4849c5ee560430a34ebf0f713429e3215a14",
+          "index_hash": "0xc1922e7e476d4f07a51ba3ba1d26b18bd44599b81f69d40578e18bcc691de539",
+          "time": 1795845962,
+          "time_iso": "2026-11-28T06:06:02.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 977907,
+          "time": 1795845924,
+          "time_iso": "2026-11-28T06:05:24.000Z"
+        },
+        "status": "success",
+        "event_count": 3,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SP2369QN53586176SYRF4XFGF4E84V0J0EWKRG0ZH.signer-manager",
+          "function_name": "claim-staker-rewards"
+        }
+      },
+      "involvement": "affected",
+      "balance_changes": {
+        "stx": {
+          "sent": "0",
+          "received": "0",
+          "net": "0"
+        }
+      },
+      "affected_balances": {
+        "stx": false,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x10c8628e7c04111a1141b663a05c4e9a32a43c57bd13385f7821dfe6d2f43270",
+        "sender": {
+          "address": "SP1D8113G9CXE9V9V4H1YDGG7D3V7ZRRNN5RK8ZBP",
+          "nonce": 59
+        },
+        "sponsor": null,
+        "fee_rate": "300",
+        "block": {
+          "height": 9565382,
+          "hash": "0xc954190b59d91d3cc63d2b01a0e4ad6ad1ddcf56a9566e47bb44c46193bc94c7",
+          "index_hash": "0xd2ed2c1e7db755b261b3c39f2b04ad7d2040be2e98f8e09838a0e3db6b4959ee",
+          "time": 1795534888,
+          "time_iso": "2026-11-24T15:41:28.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 977381,
+          "time": 1795533363,
+          "time_iso": "2026-11-24T15:16:03.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "token_transfer",
+        "token_transfer": {
+          "recipient": "SP000000000F5JQ6BAK9582TC1M6TSKKZWS",
+          "amount": "1",
+          "memo": {
+            "hex": "0x00000000000000000000000000000000000000000000000000000000000000000000",
+            "repr": ""
+          }
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "301",
+          "received": "0",
+          "net": "-301"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    }
+  ]
+}

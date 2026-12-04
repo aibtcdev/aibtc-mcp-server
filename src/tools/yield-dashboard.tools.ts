@@ -265,24 +265,13 @@ async function readStackingPosition(walletAddress: string): Promise<ProtocolPosi
 async function getWalletBalances(
   walletAddress: string
 ): Promise<{ stxMicroStx: number; sbtcSats: number }> {
-  const res = await fetch(
-    `${MAINNET_HIRO_API}/extended/v1/address/${walletAddress}/balances`
-  );
-  if (!res.ok) {
-    throw new Error(
-      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${res.status}`
-    );
-  }
-  const data = (await res.json()) as {
-    stx?: { balance?: string };
-    fungible_tokens?: Record<string, { balance?: string }>;
-  };
-  const stxMicroStx = parseInt(data.stx?.balance ?? "0", 10);
-  const sbtcKey = Object.keys(data.fungible_tokens ?? {}).find((k) =>
+  const balances = await getHiroApi("mainnet").getAccountBalances(walletAddress);
+  const stxMicroStx = parseInt(balances.stx?.balance ?? "0", 10);
+  const sbtcKey = Object.keys(balances.fungible_tokens ?? {}).find((k) =>
     k.toLowerCase().includes("sbtc")
   );
   const sbtcSats = sbtcKey
-    ? parseInt(data.fungible_tokens?.[sbtcKey]?.balance ?? "0", 10)
+    ? parseInt(balances.fungible_tokens?.[sbtcKey]?.balance ?? "0", 10)
     : 0;
   return { stxMicroStx, sbtcSats };
 }

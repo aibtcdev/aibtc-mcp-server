@@ -1,0 +1,211 @@
+{
+  "total": 56,
+  "limit": 50,
+  "cursor": {
+    "next": "2502500:SP12JCJYJJ31C59MV94SNFFM4687H9A04Q3BHTAJM.NoCodeClarity-Token::NoCodeClarity-Token",
+    "previous": null,
+    "current": "58643312774067234764:SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.token-amm-swap-pool-v1-1::amm-swap-pool-v1-1"
+  },
+  "results": [
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.token-amm-swap-pool-v1-1::amm-swap-pool-v1-1",
+      "balance": "58643312774067234764"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-sats::brc20-sats",
+      "balance": "5500010000000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-aiptp::brc20-aiptp",
+      "balance": "758110908518300"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.auto-alex::auto-alex",
+      "balance": "53686155508026"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.token-ssko::bridged-sko",
+      "balance": "17499901162791"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-ormm::brc20-ormm",
+      "balance": "17110563736980"
+    },
+    {
+      "asset_identifier": "SP1Z92MPDQEWZXW36VX71Q25HKF5K2EPCJ304F275.tokensoft-token-v4kr5skoysg::tokensoft-token",
+      "balance": "5050000000000"
+    },
+    {
+      "asset_identifier": "SP1V5D6BNV5VB5DNGA28RW8P4XD3XNK8QBZSG217A.nakamoto-token-v2::nakamoto",
+      "balance": "2100000000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-reos::brc20-reos",
+      "balance": "1500000000000"
+    },
+    {
+      "asset_identifier": "SP3XR2EN9C51B09MJE7EF73Q3GR4HXY1Z28KR4QY8.fox::FOX",
+      "balance": "586942069420"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-shnt::brc20-shnt",
+      "balance": "510893279515"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-dexm::brc20-dexm",
+      "balance": "457590851800"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-long::brc20-long",
+      "balance": "340021721700"
+    },
+    {
+      "asset_identifier": "SP2A8GZ4JQ10D52CJ34MWHN05EQDRK5DQZT7SCM5E.InfiniteQuadrant::IQ",
+      "balance": "200000000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-oxbt::brc20-oxbt",
+      "balance": "168466000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-tx20::brc20-tx20",
+      "balance": "104664000000"
+    },
+    {
+      "asset_identifier": "SP3FDZ98RZZ67SDNSCXT4TQAYHWCAH0H37K2V153F.yiyayiya::yiyayiya",
+      "balance": "100000000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-chax::brc20-chax",
+      "balance": "95005789474"
+    },
+    {
+      "asset_identifier": "SPWECF3XYVRBRCN23CJJCX9XKSF8RFWQPAQMWXT.blockstack::BLOCKSTACK",
+      "balance": "70000000000"
+    },
+    {
+      "asset_identifier": "SP2QF5522FB9Y4X35TPGX29H7F4EMH5RSZV27X7FH.wemp-token::WelshMarioPizzaParty69Inu",
+      "balance": "69000000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-ornj::brc20-ornj",
+      "balance": "65000000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-db20::brc20-db20",
+      "balance": "57291379386"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-cvlt::brc20-cvlt",
+      "balance": "43330000000"
+    },
+    {
+      "asset_identifier": "SP16KWQY6ZPXNYT43A4RKXBXMFT3V7ZMV5YYNR1CK.mojo::Mojo",
+      "balance": "40000000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.token-slunr::bridged-lunr",
+      "balance": "32562391242"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-insc::brc20-insc",
+      "balance": "25124453900"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-maxi::brc20-maxi",
+      "balance": "22429172100"
+    },
+    {
+      "asset_identifier": "SP1Q4E6971M7HJ6H8XXDSCAFJ96GEQ02RNN8S55ZZ.doge::DOGE",
+      "balance": "19696969696"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-piza::brc20-piza",
+      "balance": "16217639700"
+    },
+    {
+      "asset_identifier": "SP01B280QNV2KZ5R9D4EW54AQWWVM3THH9KNVK2S.floki::floki",
+      "balance": "15000000000"
+    },
+    {
+      "asset_identifier": "SP32AEEF6WW5Y0NMJ1S8SBSZDAY8R5J32NBZFPKKZ.wrapped-nothing-v8::wrapped-nthng",
+      "balance": "14206942069"
+    },
+    {
+      "asset_identifier": "SP1EJYSM3PDXCFKPY09CM2M13FPS26YVTCAH0R95E.TardlexLabsTokenContract::TardlexLabs",
+      "balance": "10000000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.stx20-stxs::stx20-stxs",
+      "balance": "8000000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-taro::brc20-taro",
+      "balance": "6600000000"
+    },
+    {
+      "asset_identifier": "SP3NE50GEXFG9SZGTT51P40X2CKYSZ5CC4ZTZ7A2G.welshcorgicoin-token::welshcorgicoin",
+      "balance": "4924890000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-majo::brc20-majo",
+      "balance": "4456444500"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-ordg::brc20-ordg",
+      "balance": "2600000000"
+    },
+    {
+      "asset_identifier": "SPR3DVDH77P3TTDWZVWB6F04BQJR1H9TRAWQPVR4.Emote::Emo",
+      "balance": "2000100000"
+    },
+    {
+      "asset_identifier": "SP2S3EAXSRJBVQ1GQSKTM1D14C1ED8KG9H43KF0FC.Fight::Fight",
+      "balance": "1350000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-lbow::brc20-lbow",
+      "balance": "1200000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-vmpx::brc20-vmpx",
+      "balance": "1000000000"
+    },
+    {
+      "asset_identifier": "SP3MRT36YWK7R0SKFCQ1TDJB3Y3XBAVRFXPYBQ33E.Something-v420::Something",
+      "balance": "777000000"
+    },
+    {
+      "asset_identifier": "SPBNMD07T0WD2WJAH6JZJG07GYSF0X413V69J3T9.Ponzy-STACKS::PonzyStacks",
+      "balance": "300000000"
+    },
+    {
+      "asset_identifier": "SP1Z92MPDQEWZXW36VX71Q25HKF5K2EPCJ304F275.tokensoft-token-v4kr9vt747c::tokensoft-token",
+      "balance": "285250000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.auto-alex-v2::auto-alex-v2",
+      "balance": "107204466"
+    },
+    {
+      "asset_identifier": "SPYM12M2CNYEPFQAG2W6MQHHF5MQCFWDR3PP67QZ.just_up::just_up",
+      "balance": "100000000"
+    },
+    {
+      "asset_identifier": "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.brc20-ordi::brc20-ordi",
+      "balance": "42100000"
+    },
+    {
+      "asset_identifier": "SPZPCKV8CNH9PRX2D3XB44DR9S72H10ERB6S57HG.satoshi-btc-stxcity::SABTC",
+      "balance": "10000000"
+    },
+    {
+      "asset_identifier": "SP1DKB7A30ZRKCPN46Y2J1NQWA1GYT44R0ZMBXF6X.ToDaMoon::ToDaMoon",
+      "balance": "5000000"
+    },
+    {
+      "asset_identifier": "SP26BVHEKMZSAKZ4PZ5SFPZVMRHDKH99D2Z38TK1Y.kiki-token::kiki",
+      "balance": "5000000"
+    }
+  ]
+}
