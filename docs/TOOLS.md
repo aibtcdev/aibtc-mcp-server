@@ -85,6 +85,13 @@ Embedded, self-custodial Lightning wallet backed by the [Spark SDK](https://www.
 
 **Rail preference:** if an endpoint advertises both x402-stacks and L402, the x402-stacks rail is preferred when a Stacks wallet is unlocked. Otherwise, the L402 rail is used if the Lightning wallet is unlocked.
 
+**Agent flow (same tools as x402):**
+1. `wallet_unlock` — on mainnet it also unlocks the Lightning wallet with the same password when that Lightning wallet was derived from this wallet (`wallet_create`/`wallet_import` store it under the same password; `wallet_rotate_password` re-encrypts it too). The result's `Lightning (L402)` section reports `unlocked`, `none`, or `locked` with the reason (e.g. a Lightning wallet with its own password → `lightning_unlock`). Locking the main wallet (`wallet_lock`, idle timer, `wallet_switch`) locks a Lightning wallet it unlocked; one unlocked separately with `lightning_unlock` stays open. The Lightning unlock that `wallet_unlock` starts has a 30s budget; `lightning_unlock` has 5 minutes. Unlocks run one at a time; `lightning_lock` frees the queue, and a `wallet_unlock` never replaces a session opened with `lightning_unlock`. When the Stacks wallet is locked and an endpoint also offers x402, the L402 quote includes `x402Alternative`: running `wallet_unlock` switches the payment to that rail.
+2. `probe_x402_endpoint` / `execute_x402_endpoint` without `autoApprove` — an L402-only endpoint returns `type: "l402_required"` with `payment.amountSats` decoded from the invoice, the per-invoice cap and whether Lightning is unlocked. An endpoint that offers both rails returns its x402 quote plus `l402.amountSats`.
+3. `execute_x402_endpoint` with `autoApprove: true` — pays the invoice and returns `lightning: { amountSats, feesPaidSats, reusedCachedCredential }`.
+
+Funding: `lightning_fund_from_btc`, then `lightning_claim_deposit` after 3 confirmations. `lightning_status`, `lightning_unlock`, `lightning_lock`, `lightning_fund_from_btc` and `lightning_claim_deposit` are in the lean core.
+
 **Storage:** encrypted keystore at `~/.aibtc/lightning/keystore.json` (AES-256-GCM with scrypt KDF — same scheme as the Stacks wallet).
 
 **Configuration:**

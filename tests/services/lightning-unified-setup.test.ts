@@ -195,3 +195,232 @@ describe("LightningManager.setupFromMainMnemonic", () => {
     expect(sparkInitialize).toHaveBeenCalledWith(VALID_MNEMONIC, "mainnet");
   });
 });
+
+describe("LightningManager unlock/lock/rotate with the main wallet", () => {
+  const manager = () => getLightningManager();
+  let mainAddress: string;
+
+  beforeEach(async () => {
+    files.clear();
+    dirs.clear();
+    sparkInitialize.mockClear();
+    manager().lock();
+    const setup = await manager().setupFromMainMnemonic(VALID_MNEMONIC, "password-1234", "w", "mainnet");
+    expect(setup.kind).toBe("setup");
+    manager().lock();
+    const { generateWallet, getStxAddress } = await import("@stacks/wallet-sdk");
+    const wallet = await generateWallet({ secretKey: VALID_MNEMONIC, password: "" });
+    mainAddress = getStxAddress(wallet.accounts[0], "mainnet");
+  });
+
+  it("unlocks only a Lightning wallet derived from the given main wallet", async () => {
+    await expect(
+      manager().unlock("password-1234", { mainAddress: "SP000000000000000000002Q6VF78" })
+    ).rejects.toThrow(/not derived from this wallet/);
+    expect(manager().isUnlocked()).toBe(false);
+
+    await manager().unlock("password-1234", { mainAddress });
+    expect(manager().isUnlocked()).toBe(true);
+  });
+
+  it("closes the dropped provider on lock, and reports the last unlock failure", async () => {
+    const close = vi.fn(async () => undefined);
+    sparkInitialize.mockImplementationOnce(async () => ({
+      getBalance: vi.fn(async () => ({ balanceSats: 1 })),
+      close,
+    }) as never);
+    await manager().unlock("password-1234");
+    manager().lock();
+    expect(manager().isUnlocked()).toBe(false);
+    expect(close).toHaveBeenCalledTimes(1);
+
+    await expect(manager().unlock("wrong-password")).rejects.toThrow();
+    expect((await manager().getStatus()).lastUnlockError).toBeDefined();
+  });
+
+  it("does not record an expected alongside failure as the last unlock error", async () => {
+    await manager().unlock("password-1234"); // a success clears any earlier error
+    manager().lock();
+    await expect(
+      manager().unlock("password-1234", { mainAddress: "SP000000000000000000002Q6VF78" })
+    ).rejects.toThrow(/not derived/);
+    expect((await manager().getStatus()).lastUnlockError).toBeUndefined();
+  });
+
+  it("a main-wallet lock does not cancel a lightning_unlock in flight, and stillWanted=false does", async () => {
+    let finishInit!: (p: unknown) => void;
+    sparkInitialize.mockImplementationOnce(
+      () => new Promise((resolve) => { finishInit = resolve; }) as never
+    );
+    const standalone = manager().unlock("password-1234");
+    await vi.waitFor(() => expect(finishInit).toBeDefined());
+    manager().lockAlongsideMain();
+    finishInit({ getBalance: vi.fn(async () => ({ balanceSats: 1 })) });
+    await standalone;
+    expect(manager().isUnlocked()).toBe(true);
+    manager().lock();
+
+    await expect(
+      manager().unlock("password-1234", { mainAddress, stillWanted: () => false })
+    ).rejects.toThrow(/cancelled/);
+    expect(manager().isUnlocked()).toBe(false);
+  });
+
+  it("does not open a session when lock() runs while Spark is still starting", async () => {
+    let finishInit!: (p: unknown) => void;
+    sparkInitialize.mockImplementationOnce(
+      () => new Promise((resolve) => { finishInit = resolve; }) as never
+    );
+
+    const unlocking = manager().unlock("password-1234");
+    await vi.waitFor(() => expect(finishInit).toBeDefined());
+    manager().lock();
+    finishInit({ getBalance: vi.fn(async () => ({ balanceSats: 10 })) });
+
+    await expect(unlocking).rejects.toThrow(/cancelled/);
+    expect(manager().isUnlocked()).toBe(false);
+  });
+
+  it("cancels an unlock still queued when lock() runs", async () => {
+    let finishInit!: (p: unknown) => void;
+    sparkInitialize.mockImplementationOnce(
+      () => new Promise((resolve) => { finishInit = resolve; }) as never
+    );
+    const first = manager().unlock("password-1234");
+    const second = manager().unlock("password-1234");
+    await vi.waitFor(() => expect(finishInit).toBeDefined());
+    manager().lock();
+    finishInit({ getBalance: vi.fn(async () => ({ balanceSats: 1 })) });
+
+    await expect(first).rejects.toThrow(/cancelled/);
+    await expect(second).rejects.toThrow(/cancelled/);
+    expect(manager().isUnlocked()).toBe(false);
+  });
+
+  it("fails wallet_unlock's Lightning unlock when Spark does not start in time, so later unlocks are not blocked", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const close = vi.fn(async () => undefined);
+      let finishInit!: (p: unknown) => void;
+      let initStarted!: () => void;
+      const started = new Promise<void>((resolve) => { initStarted = resolve; });
+      sparkInitialize.mockImplementationOnce(() => {
+        initStarted();
+        return new Promise((resolve) => { finishInit = resolve; }) as never;
+      });
+      // Only wallet_unlock's alongside unlock (mainAddress) is time-boxed.
+      const unlocking = manager().unlock("password-1234", { mainAddress });
+      const settled = expect(unlocking).rejects.toThrow(/timed out starting the Spark wallet/);
+      await started;
+      await vi.advanceTimersByTimeAsync(30_000);
+      await settled;
+
+      // A late start is closed, not adopted.
+      finishInit({ getBalance: vi.fn(), close });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(close).toHaveBeenCalled();
+      expect(manager().isUnlocked()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+    await manager().unlock("password-1234");
+    expect(manager().isUnlocked()).toBe(true);
+  });
+
+  it("main-wallet locks close only a session the main wallet opened", async () => {
+    await manager().unlock("password-1234");
+    manager().lockAlongsideMain();
+    expect(manager().isUnlocked()).toBe(true);
+    // An alongside unlock does not replace a lightning_unlock session.
+    await expect(manager().unlock("password-1234", { mainAddress })).rejects.toThrow(/already open/);
+    manager().lock();
+
+    await manager().unlock("password-1234", { mainAddress });
+    expect(manager().unlockedByMain()).toBe(mainAddress);
+    manager().lockAlongsideMain();
+    expect(manager().isUnlocked()).toBe(false);
+  });
+
+  it("wallet_unlock's unlock never replaces a lightning_unlock session that opened meanwhile", async () => {
+    let finishInit!: (p: unknown) => void;
+    let initStarted!: () => void;
+    const started = new Promise<void>((resolve) => { initStarted = resolve; });
+    const lateClose = vi.fn(async () => undefined);
+    sparkInitialize.mockImplementationOnce(() => {
+      initStarted();
+      return new Promise((resolve) => { finishInit = resolve; }) as never;
+    });
+    const alongside = manager().unlock("password-1234", { mainAddress });
+    await started;
+
+    // A standalone session opens while Spark is still starting for wallet_unlock.
+    const standalone = { walletId: "ln", name: "ln", network: "mainnet", provider: { getBalance: vi.fn() }, mainAddress: null };
+    (manager() as unknown as { session: unknown }).session = standalone;
+    finishInit({ getBalance: vi.fn(async () => ({ balanceSats: 1 })), close: lateClose });
+
+    await expect(alongside).rejects.toThrow(/already open/);
+    expect((manager() as unknown as { session: unknown }).session).toBe(standalone);
+    expect(lateClose).toHaveBeenCalled();
+    manager().lock();
+  });
+
+  it("a lock frees the queue behind a hung lightning_unlock", async () => {
+    let initStarted!: () => void;
+    const started = new Promise<void>((resolve) => { initStarted = resolve; });
+    sparkInitialize.mockImplementationOnce(() => {
+      initStarted();
+      return new Promise(() => {}) as never;
+    });
+    const hung = manager().unlock("password-1234");
+    hung.catch(() => undefined);
+    await started;
+
+    manager().lock();
+    await manager().unlock("password-1234");
+    expect(manager().isUnlocked()).toBe(true);
+  });
+
+  it("stays locked when the balance read fails", async () => {
+    const close = vi.fn(async () => undefined);
+    sparkInitialize.mockImplementationOnce(async () => ({
+      getBalance: vi.fn(async () => {
+        throw new Error("spark down");
+      }),
+      close,
+    }) as never);
+
+    await expect(manager().unlock("password-1234")).rejects.toThrow(/spark down/);
+    expect(manager().isUnlocked()).toBe(false);
+    expect(close).toHaveBeenCalled();
+  });
+
+  it("re-encrypts the keystore when it shares the old password", async () => {
+    expect(await manager().rotatePassword("password-1234", "new-password-99", mainAddress)).toBe("rotated");
+
+    await expect(manager().unlock("password-1234")).rejects.toThrow();
+    await manager().unlock("new-password-99");
+    expect(manager().isUnlocked()).toBe(true);
+  });
+
+  it("leaves a keystore with another password unchanged", async () => {
+    const before = files.get(KEYSTORE_PATH);
+
+    expect(await manager().rotatePassword("not-the-password", "new-password-99", mainAddress)).toBe("different-password");
+    expect(files.get(KEYSTORE_PATH)).toBe(before);
+  });
+
+  it("leaves another wallet's Lightning keystore unchanged even when the password matches", async () => {
+    const before = files.get(KEYSTORE_PATH);
+
+    expect(
+      await manager().rotatePassword("password-1234", "new-password-99", "SP000000000000000000002Q6VF78")
+    ).toBe("other-wallet");
+    expect(files.get(KEYSTORE_PATH)).toBe(before);
+  });
+
+  it("reports none without a keystore", async () => {
+    files.clear();
+
+    expect(await manager().rotatePassword("password-1234", "new-password-99", mainAddress)).toBe("none");
+  });
+});
