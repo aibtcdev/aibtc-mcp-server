@@ -24,6 +24,32 @@ const DUAL_STACKING_ADDRESS = "SP1HFCRKEJ8BYW4D0E3FAWHFDX8A25PPAA83HWWZ9";
 const DUAL_STACKING_CONTRACT = "dual-stacking-v2_0_4";
 const DUAL_STACKING_CONTRACT_ID = `${DUAL_STACKING_ADDRESS}.${DUAL_STACKING_CONTRACT}`;
 
+/**
+ * Dual Stacking ended at Bitcoin block 966,350 (2026-09-10), when Bitcoin
+ * Staking opened its Genesis bond; rewards accrued through that block were
+ * paid in a final distribution. Source: https://docs.stacks.co/learn/dual-stacking
+ */
+const PROGRAM_ENDED = {
+  ended: true,
+  endedAtBurnHeight: 966_350,
+  endedOn: "2026-09-10",
+  docs: "https://docs.stacks.co/learn/dual-stacking",
+  successor: "Bitcoin Staking (PoX-5)",
+  successorDocs: "https://docs.stacks.co/learn/bitcoin-staking",
+  note:
+    "Dual Stacking has ended. Contract reads below describe the ended program and past cycles only; enrolling earns nothing and costs a fee.",
+} as const;
+
+/** Refusal for the write tools; `force` is an explicit override for cleanup. */
+function programEndedError(action: "enroll" | "opt-out"): Error {
+  return new Error(
+    `Dual Stacking has ended (Bitcoin block ${PROGRAM_ENDED.endedAtBurnHeight}, ${PROGRAM_ENDED.endedOn}); ` +
+      `${action} pays a transaction fee for a program that no longer pays rewards, so it was not sent. ` +
+      `See ${PROGRAM_ENDED.docs}. For BTC yield today see ${PROGRAM_ENDED.successorDocs}. ` +
+      `Pass force: true only if you have a specific reason to call the ended contract.`
+  );
+}
+
 /** APR fields are fixed-point, scaled by 1e6 (500000 => 0.5%). */
 const APR_DIVISOR = 1_000_000;
 
@@ -129,13 +155,11 @@ export function registerDualStackingTools(server: McpServer): void {
   server.registerTool(
     "dual_stacking_status",
     {
-      description: `Check Dual Stacking enrollment status, APR data, minimum amount, and cycle overview.
+      description: `ENDED PROGRAM: Dual Stacking ended at Bitcoin block 966,350 (2026-09-10). Do not enroll.
 
-Dual Stacking lets sBTC holders earn BTC-denominated rewards (paid as sBTC) by
-holding sBTC. Enrollment runs per PoX cycle; you enroll now to be active next cycle.
-
-Returns enrollment state for both the current and next cycle, the APR range
-(higher with more stacked STX), minimum enrollment amount, and current cycle data.
+Reads the ended Dual Stacking contract: enrollment flags, the historical APR range,
+minimum amount and the last cycle data. The response carries \`program.ended: true\`;
+none of these figures are a live yield. For BTC yield today see Bitcoin Staking (PoX-5).
 
 Note: Dual Stacking is only available on mainnet.`,
       inputSchema: z.object({
@@ -270,6 +294,7 @@ Note: Dual Stacking is only available on mainnet.`,
         return createJsonResponse({
           address: resolvedAddress,
           network: NETWORK,
+          program: PROGRAM_ENDED,
           enrolledThisCycle: parseBoolean(enrolledThisCycleRaw),
           enrolledNextCycle: parseBoolean(enrolledNextCycleRaw),
           minimumEnrollmentSats,
@@ -357,10 +382,10 @@ Note: Dual Stacking is only available on mainnet.`,
   server.registerTool(
     "dual_stacking_enroll",
     {
-      description: `Enroll in Dual Stacking to earn sBTC rewards.
+      description: `ENDED PROGRAM: Dual Stacking ended at Bitcoin block 966,350 (2026-09-10). Do not use.
 
-Enrolls your wallet in the Dual Stacking protocol. Enrollment takes effect at the
-start of the next PoX cycle. You must hold the minimum sBTC amount to qualify.
+Refuses without sending unless \`force: true\`: enrolling now pays a transaction fee and
+earns nothing. Never pass \`force\` on your own initiative.
 
 An optional reward address can be specified to receive sBTC rewards at a different
 address than the signing wallet. If omitted, rewards go to the signing wallet.
@@ -369,6 +394,10 @@ Requires an unlocked wallet with sufficient sBTC balance.
 
 Note: Dual Stacking is only available on mainnet.`,
       inputSchema: z.object({
+        force: z
+          .boolean()
+          .optional()
+          .describe("Override the ended-program refusal and send anyway. Only on explicit operator request."),
         rewardAddress: z
           .string()
           .optional()
@@ -377,8 +406,9 @@ Note: Dual Stacking is only available on mainnet.`,
           ),
       }),
     },
-    async ({ rewardAddress }) => {
+    async ({ rewardAddress, force }) => {
       try {
+        if (!force) return createErrorResponse(programEndedError("enroll"));
         if (NETWORK !== "mainnet") {
           return createErrorResponse(
             new Error("Dual Stacking enrollment is only available on mainnet")
@@ -421,18 +451,24 @@ Note: Dual Stacking is only available on mainnet.`,
   server.registerTool(
     "dual_stacking_opt_out",
     {
-      description: `Opt out of Dual Stacking.
+      description: `ENDED PROGRAM: Dual Stacking ended at Bitcoin block 966,350 (2026-09-10). Not needed.
 
-Removes your wallet from the Dual Stacking protocol. The opt-out takes effect at
-the start of the next PoX cycle; you continue to earn rewards for the current cycle.
+Refuses without sending unless \`force: true\`: there is nothing left to opt out of, and
+the call pays a transaction fee. Never pass \`force\` on your own initiative.
 
 Requires an unlocked wallet.
 
 Note: Dual Stacking is only available on mainnet.`,
-      inputSchema: z.object({}),
+      inputSchema: z.object({
+        force: z
+          .boolean()
+          .optional()
+          .describe("Override the ended-program refusal and send anyway. Only on explicit operator request."),
+      }),
     },
-    async () => {
+    async ({ force }) => {
       try {
+        if (!force) return createErrorResponse(programEndedError("opt-out"));
         if (NETWORK !== "mainnet") {
           return createErrorResponse(
             new Error("Dual Stacking opt-out is only available on mainnet")
