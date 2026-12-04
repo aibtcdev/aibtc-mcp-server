@@ -1,0 +1,15 @@
+{
+  "total": 2,
+  "limit": 1,
+  "cursor": {
+    "next": null,
+    "previous": "126000:SP37WN2BYHKZ90T1ATHTCNG8EFYHS3B49KNGS02ZK.RALEX::rALEX",
+    "current": "14888:SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token"
+  },
+  "results": [
+    {
+      "asset_identifier": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token",
+      "balance": "14888"
+    }
+  ]
+}

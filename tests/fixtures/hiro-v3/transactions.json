@@ -1,0 +1,99 @@
+{
+  "total": 20,
+  "limit": 2,
+  "cursor": {
+    "next": "9281022:2147483647:9",
+    "previous": null,
+    "current": "9533093:2147483647:7"
+  },
+  "results": [
+    {
+      "transaction": {
+        "tx_id": "0x124c23ea62d03c5bad76943dc621ec3cd92b1a8c7bea98cff0eb312d51691bc9",
+        "sender": {
+          "address": "SPFGAM7AVVF5FTWTMDRV3TRW95K8FJQ5EJ1A2WTD",
+          "nonce": 3125
+        },
+        "sponsor": null,
+        "fee_rate": "226",
+        "block": {
+          "height": 9533093,
+          "hash": "0xb069daf5c7e66eaebd4e85cbec0f5c702d1c6b82335015ec7dda54bf9861a0be",
+          "index_hash": "0x4b93edd1043a3da5d9698462d8b4f44d5c2c5a5a639e56ce7413764126e7524c",
+          "time": 1795242418,
+          "time_iso": "2026-11-21T06:26:58.000Z",
+          "tx_index": 7
+        },
+        "bitcoin_block": {
+          "height": 976860,
+          "time": 1795241773,
+          "time_iso": "2026-11-21T06:16:13.000Z"
+        },
+        "status": "success",
+        "event_count": 3,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SP8HK160YD5GHXP69VGA0TC7AQJ1X4CDW3XVERSE.xverse-signer-manager-2",
+          "function_name": "claim-staker-rewards"
+        }
+      },
+      "involvement": "affected",
+      "balance_changes": {
+        "stx": {
+          "sent": "0",
+          "received": "0",
+          "net": "0"
+        }
+      },
+      "affected_balances": {
+        "stx": false,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x0d1bfca78363eab3d0a5b3ee0615991d78d51563c092a57d9841b5c6845edc4f",
+        "sender": {
+          "address": "SP2K00B69Y3X6NYK65T1QWWDYWPR9T79CZ06G5MZ0",
+          "nonce": 2548
+        },
+        "sponsor": null,
+        "fee_rate": "226",
+        "block": {
+          "height": 9423165,
+          "hash": "0x2f05cf131c31b99d7fba0ba7dd0f94672a826429b3547974995e60f4921d931f",
+          "index_hash": "0x0b99a44161e29c3f2a59d2f38aa7645012b2b50ae6d224271dd222c5bf8c49ce",
+          "time": 1793934488,
+          "time_iso": "2026-11-06T03:08:08.000Z",
+          "tx_index": 11
+        },
+        "bitcoin_block": {
+          "height": 974753,
+          "time": 1793932222,
+          "time_iso": "2026-11-06T02:30:22.000Z"
+        },
+        "status": "success",
+        "event_count": 3,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SP8HK160YD5GHXP69VGA0TC7AQJ1X4CDW3XVERSE.xverse-signer-manager-2",
+          "function_name": "claim-staker-rewards"
+        }
+      },
+      "involvement": "affected",
+      "balance_changes": {
+        "stx": {
+          "sent": "0",
+          "received": "0",
+          "net": "0"
+        }
+      },
+      "affected_balances": {
+        "stx": false,
+        "ft": true,
+        "nft": false
+      }
+    }
+  ]
+}

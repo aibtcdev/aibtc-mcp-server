@@ -1,0 +1,41 @@
+{
+  "stx": {
+    "balance": "2784329178",
+    "total_miner_rewards_received": "0",
+    "lock_tx_id": "0x7dd6505fcfca6a539d731070f9e5b657bfbdf00f1e4ec9df9085b9aaf317353f",
+    "locked": "2780000000",
+    "lock_height": 9002885,
+    "burnchain_lock_height": 967277,
+    "burnchain_unlock_height": 1170050,
+    "estimated_balance": "2784329178",
+    "pending_balance_inbound": "0",
+    "pending_balance_outbound": "0",
+    "total_sent": "0",
+    "total_received": "2785190400",
+    "total_fees_sent": "861222"
+  },
+  "fungible_tokens": {
+    "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token": {
+      "balance": "14888",
+      "total_sent": "0",
+      "total_received": "14888"
+    },
+    "SP37WN2BYHKZ90T1ATHTCNG8EFYHS3B49KNGS02ZK.RALEX::rALEX": {
+      "balance": "126000",
+      "total_sent": "0",
+      "total_received": "126000"
+    }
+  },
+  "non_fungible_tokens": {
+    "SP37WN2BYHKZ90T1ATHTCNG8EFYHS3B49KNGS02ZK.ALEX-voucher::ALEX-voucher": {
+      "count": "2",
+      "total_sent": "0",
+      "total_received": "2"
+    },
+    "SPR7J46ZR98WFCR4VWCHRGTBQ9YKTJ86MP0X7PW3.ststx::ststx": {
+      "count": "1",
+      "total_sent": "0",
+      "total_received": "1"
+    }
+  }
+}

@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
+import { getHiroApi } from "../services/hiro-api.js";
 import { exec } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -681,17 +682,15 @@ export function registerPillarTools(server: McpServer): void {
 
         const walletAddress = session.walletAddress;
 
-        // Fetch balances directly from Hiro API
-        const balanceRes = await fetch(
-          `https://api.hiro.so/extended/v1/address/${walletAddress}/balances`
-        );
+        // Fetch FT balances from the Hiro API (mainnet)
+        const balanceData = await getHiroApi("mainnet")
+          .getAccountBalances(walletAddress)
+          .catch(() => null);
 
         let sbtcBalance = 0;
         let zsbtcBalance = 0;
 
-        if (balanceRes.ok) {
-          const balanceData = await balanceRes.json();
-
+        if (balanceData) {
           // sBTC balance (wallet balance)
           const sbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
             (k: string) => k.includes("sbtc-token")
