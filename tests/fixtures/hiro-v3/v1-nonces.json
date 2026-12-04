@@ -1,0 +1,7 @@
+{
+  "last_mempool_tx_nonce": null,
+  "last_executed_tx_nonce": 2,
+  "possible_next_nonce": 3,
+  "detected_missing_nonces": [],
+  "detected_mempool_nonces": []
+}
