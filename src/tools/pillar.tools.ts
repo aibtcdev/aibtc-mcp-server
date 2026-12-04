@@ -17,6 +17,40 @@ const POLL_TIMEOUT_MS = parseInt(process.env.PILLAR_POLL_TIMEOUT_MS || "300000",
 const MCP_DEFAULT_REFERRAL = process.env.PILLAR_DEFAULT_REFERRAL || "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.beta-v2-wallet";
 const SESSION_FILE = path.join(os.homedir(), ".aibtc", "pillar-session.json");
 
+interface HiroFungibleTokenBalance {
+  asset_identifier: string;
+  balance: string;
+}
+
+/**
+ * Read every fungible token balance for an address from the Hiro v3 API.
+ * The v1 balances endpoint for an address is deprecated;
+ * v3 serves token balances as a cursor-paginated list, so follow the
+ * cursor until it runs out. A failed response returns whatever was
+ * gathered so far, which keeps the old "no data, zero balances" behavior.
+ */
+async function fetchFungibleTokenBalances(
+  address: string
+): Promise<HiroFungibleTokenBalance[]> {
+  const tokens: HiroFungibleTokenBalance[] = [];
+  let cursor: string | null = null;
+  do {
+    const params = new URLSearchParams({ limit: "100" });
+    if (cursor) params.set("cursor", cursor);
+    const res = await fetch(
+      `https://api.hiro.so/extended/v3/principals/${address}/balances/ft?${params.toString()}`
+    );
+    if (!res.ok) return tokens;
+    const page = (await res.json()) as {
+      results?: HiroFungibleTokenBalance[];
+      cursor?: { next: string | null };
+    };
+    tokens.push(...(page.results ?? []));
+    cursor = page.cursor?.next ?? null;
+  } while (cursor);
+  return tokens;
+}
+
 // Session management
 interface PillarSession {
   walletAddress: string;
@@ -681,32 +715,26 @@ export function registerPillarTools(server: McpServer): void {
 
         const walletAddress = session.walletAddress;
 
-        // Fetch balances directly from Hiro API
-        const balanceRes = await fetch(
-          `https://api.hiro.so/extended/v1/address/${walletAddress}/balances`
-        );
-
+        // Fetch token balances directly from the Hiro v3 API
         let sbtcBalance = 0;
         let zsbtcBalance = 0;
 
-        if (balanceRes.ok) {
-          const balanceData = await balanceRes.json();
+        const tokenBalances = await fetchFungibleTokenBalances(walletAddress);
 
-          // sBTC balance (wallet balance)
-          const sbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("sbtc-token")
-          );
-          if (sbtcKey) {
-            sbtcBalance = parseInt(balanceData.fungible_tokens[sbtcKey].balance) || 0;
-          }
+        // sBTC balance (wallet balance)
+        const sbtcToken = tokenBalances.find((t) =>
+          t.asset_identifier.includes("sbtc-token")
+        );
+        if (sbtcToken) {
+          sbtcBalance = parseInt(sbtcToken.balance) || 0;
+        }
 
-          // zsBTC balance (collateral in Zest)
-          const zsbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("zsbtc")
-          );
-          if (zsbtcKey) {
-            zsbtcBalance = parseInt(balanceData.fungible_tokens[zsbtcKey].balance) || 0;
-          }
+        // zsBTC balance (collateral in Zest)
+        const zsbtcToken = tokenBalances.find((t) =>
+          t.asset_identifier.includes("zsbtc")
+        );
+        if (zsbtcToken) {
+          zsbtcBalance = parseInt(zsbtcToken.balance) || 0;
         }
 
         // Fetch BTC price for USD values
