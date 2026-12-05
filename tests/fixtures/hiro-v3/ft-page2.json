@@ -1,0 +1,79 @@
+{
+  "total": 34,
+  "limit": 17,
+  "cursor": {
+    "next": null,
+    "previous": "616517177255508:SP4M2C88EE8RQZPYTC4PZ88CE16YGP825EYF6KBQ.stacks-rock::rock",
+    "current": "1962555972:SP2C2YFP12AJZB4MABJBAJ55XECVS7E4PMMZ89YZR.arkadiko-token::diko"
+  },
+  "results": [
+    {
+      "asset_identifier": "SP2C2YFP12AJZB4MABJBAJ55XECVS7E4PMMZ89YZR.arkadiko-token::diko",
+      "balance": "1962555972"
+    },
+    {
+      "asset_identifier": "SP1KNRNZET8ZC5Q9P6F1FFW8YQH45CKMNY132B36S.ned2gsk-bonding-curve::NEDeX",
+      "balance": "460000000"
+    },
+    {
+      "asset_identifier": "SP1F8AEVYSYK572MNYYNAX5XAH4M8PRHH0R7VDZEW.stand-with-crypto::SAVE",
+      "balance": "100000000"
+    },
+    {
+      "asset_identifier": "SP3XXMS38VTAWTVPE5682XSBFXPTH7XCPEBTX8AN2.focus-faktory::ONE",
+      "balance": "100000000"
+    },
+    {
+      "asset_identifier": "SP1T0VY3DNXRVP6HBM75DFWW0199CR0X15PC1D81B.teiko-token-stxcity::Teiko",
+      "balance": "10000000"
+    },
+    {
+      "asset_identifier": "SP2P1DFKBG6PH922B02BE2KSE458ZYQG0DEWA2KWY.stxanta::stxanta",
+      "balance": "10000000"
+    },
+    {
+      "asset_identifier": "SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE.usdcx::usdcx-token",
+      "balance": "2558129"
+    },
+    {
+      "asset_identifier": "SPX7Z21BD3HR8VXQE6NS38KX6PY7V184KDVVYMZW.x::X",
+      "balance": "1000000"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.ai3-faktory::ai",
+      "balance": "997815"
+    },
+    {
+      "asset_identifier": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token",
+      "balance": "120000"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.lwb-faktory-pool::sBTC-LWB",
+      "balance": "50000"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.play-faktory-pool-2::sBTC-play",
+      "balance": "24331"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.bai2-faktory::bai2",
+      "balance": "14037"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.bai-faktory::bai",
+      "balance": "13186"
+    },
+    {
+      "asset_identifier": "SP2EEV5QBZA454MSMW9W3WJNRXVJF36VPV17FFKYH.DROID::droid",
+      "balance": "1"
+    },
+    {
+      "asset_identifier": "SP2XCME6ED8RERGR9R7YDZW7CA6G3F113Y8JMVA46.tcorn-stxcity::TCORN",
+      "balance": "1"
+    },
+    {
+      "asset_identifier": "SP3DX3H4FEYZJZ586MFBS25ZW3HZDMEW92260R2PR.Wrapped-Bitcoin::wrapped-bitcoin",
+      "balance": "1"
+    }
+  ]
+}

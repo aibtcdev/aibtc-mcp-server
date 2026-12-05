@@ -1,0 +1,79 @@
+{
+  "total": 34,
+  "limit": 17,
+  "cursor": {
+    "next": "1962555972:SP2C2YFP12AJZB4MABJBAJ55XECVS7E4PMMZ89YZR.arkadiko-token::diko",
+    "previous": null,
+    "current": "616517177255508:SP4M2C88EE8RQZPYTC4PZ88CE16YGP825EYF6KBQ.stacks-rock::rock"
+  },
+  "results": [
+    {
+      "asset_identifier": "SP4M2C88EE8RQZPYTC4PZ88CE16YGP825EYF6KBQ.stacks-rock::rock",
+      "balance": "616517177255508"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.b-faktory::B",
+      "balance": "38663948305718"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.bushcoin-faktory::BUSH",
+      "balance": "17250064687419"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.magic-faktory::BUSH",
+      "balance": "17250064687419"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.cat-pepe-faktory::WOOF",
+      "balance": "16382187023912"
+    },
+    {
+      "asset_identifier": "SP1AY6K3PQV5MRT6R4S671NWW2FRVPKM0BR162CT6.leo-token::leo",
+      "balance": "3029271454814"
+    },
+    {
+      "asset_identifier": "SPV00QHST52GD7D0SEWV3R5N04RD4Q1PMA3TE2MP.frankthepug-faktory::PUG",
+      "balance": "1667775865845"
+    },
+    {
+      "asset_identifier": "SP3NE50GEXFG9SZGTT51P40X2CKYSZ5CC4ZTZ7A2G.welshcorgicoin-token::welshcorgicoin",
+      "balance": "634563059145"
+    },
+    {
+      "asset_identifier": "SP3W69VDG9VTZNG7NTW1QNCC1W45SNY98W1JSZBJH.flat-earth-stxcity::FlatEarth",
+      "balance": "482660011510"
+    },
+    {
+      "asset_identifier": "SP1X4F4PE8ZJ46628482Z6DEC4PQ9J3A5W8S9749D.degencoin-stxcity::DEGEN",
+      "balance": "458295000000"
+    },
+    {
+      "asset_identifier": "SP1H1733V5MZ3SZ9XRW9FKYGEZT0JDGEB8Y634C7R.miamicoin-token-v2::miamicoin",
+      "balance": "386292733414"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.bet-last-faktory::last",
+      "balance": "229401415240"
+    },
+    {
+      "asset_identifier": "SP1MR5NKZPJX9CGYPH6YKBHAKK3JM581F1A35JXP6.sbtcdao::sbtcdao",
+      "balance": "80000000000"
+    },
+    {
+      "asset_identifier": "SP3E8B51MF5E28BD82FM95VDSQ71VK4KFNZX7ZK2R.frog-faktory::FROGGY",
+      "balance": "50000000000"
+    },
+    {
+      "asset_identifier": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.testmask2-faktory::testMASK2",
+      "balance": "47432985643"
+    },
+    {
+      "asset_identifier": "SP1Z92MPDQEWZXW36VX71Q25HKF5K2EPCJ304F275.tokensoft-token-v4k68639zxz::tokensoft-token",
+      "balance": "44985548493"
+    },
+    {
+      "asset_identifier": "SP1JBV7TE0490KNVM1VAM19KHZG0CPC9426YCY3ZF.drones-stxcity::UAP",
+      "balance": "30420354717"
+    }
+  ]
+}

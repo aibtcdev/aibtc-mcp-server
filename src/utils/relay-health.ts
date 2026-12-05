@@ -199,7 +199,7 @@ export async function checkRelayHealth(network: Network): Promise<RelayHealthSta
     const gapCount = nonceInfo.detected_missing_nonces.length;
 
     // Mempool desync: sponsor has far more queued/broadcast transactions than confirmed ones
-    const lastExecuted = nonceInfo.last_executed_tx_nonce || 0;
+    const lastExecuted = nonceInfo.last_executed_tx_nonce ?? 0;
     const lastMempool = nonceInfo.last_mempool_tx_nonce;
     const desyncGap = lastMempool !== null ? lastMempool - lastExecuted : 0;
     const mempoolDesync = desyncGap > 5;
