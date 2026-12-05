@@ -455,10 +455,15 @@ export async function lookupParentInscription(
 }
 
 /**
- * The highest whole fee rate (sat/vB) a reveal can pay from revealAmount and
- * still leave its outputs at dust or above. For a child reveal the parent
- * UTXO also funds the transaction, and the parent return output takes its own
- * dust. Computed from the reveal script's size, not from a fee rate, so the
+ * The highest whole fee rate (sat/vB) a reveal can pay out of its own commit
+ * output (revealAmount) and still leave the reveal output at dust or above.
+ * The fee budget is always the reveal's own spendable, revealAmount minus one
+ * dust output — never the parent. A child reveal also spends the parent UTXO,
+ * but the parent is a provenance input that must come back whole in the
+ * outputs, not fee budget: counting it here let the ceiling spend the parent's
+ * postage on fees (#826 review). Passing parentValue only selects the child
+ * vsize (parent input + two dust outputs); its value is not added to the
+ * budget. Computed from the reveal script's size, not from a fee rate, so the
  * commit and the reveal always agree on it. Can be 0 when nothing is payable.
  */
 export function computeMaxRevealFeeRate(
@@ -466,11 +471,11 @@ export function computeMaxRevealFeeRate(
   revealScript: ReturnType<typeof btc.p2tr>,
   parentValue?: number
 ): number {
-  if (parentValue === undefined) {
-    return Math.floor((revealAmount - DUST_THRESHOLD) / estimateRevealVsize(revealScript));
-  }
-  const spendable = revealAmount + parentValue - DUST_THRESHOLD * 2;
-  return Math.floor(spendable / estimateChildRevealVsize(revealScript));
+  const revealVsize =
+    parentValue === undefined
+      ? estimateRevealVsize(revealScript)
+      : estimateChildRevealVsize(revealScript);
+  return Math.floor((revealAmount - DUST_THRESHOLD) / revealVsize);
 }
 
 /**

@@ -485,7 +485,8 @@ export function registerOrdinalsTools(server: McpServer): void {
           feeRateNote: feeRateClamped
             ? `The live "${feeRate ?? "medium"}" rate was ${resolvedFeeRate} sat/vB, above the ` +
               `${maxRevealFeeRate} sat/vB the commit output can pay, so the reveal was sent at ` +
-              `${actualFeeRate} sat/vB. It may confirm slowly; it is RBF-enabled.`
+              `${actualFeeRate} sat/vB. It may confirm slowly; wait, or CPFP it from a ` +
+              `wallet that won't spend the inscription output.`
             : undefined,
           recipientAddress: sessionInfo.taprootAddress,
           note: "Inscription will appear at the recipient address once the reveal transaction confirms.",

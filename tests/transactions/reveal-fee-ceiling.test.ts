@@ -7,9 +7,12 @@ import {
 import {
   buildChildCommitTransaction,
   buildChildRevealTransaction,
+  capRevealFeeRate,
   computeMaxRevealFeeRate,
+  estimateChildRevealVsize,
 } from "../../src/transactions/child-inscription-builder.js";
 import { deriveBitcoinKeyPair, deriveTaprootAddress } from "../../src/utils/bitcoin.js";
+import { DUST_THRESHOLD } from "../../src/config/bitcoin-constants.js";
 import type { UTXO } from "../../src/services/mempool-api.js";
 
 // #759: the ceiling a commit reports must be the ceiling its reveal enforces,
@@ -89,17 +92,60 @@ describe("computeMaxRevealFeeRate", () => {
     expect(() => plainReveal(commit, ceiling + 1)).toThrow(/below dust threshold/);
   });
 
-  it("counts the parent UTXO and both dust outputs for a child reveal", () => {
+  // #826 review: the child ceiling must not count the parent UTXO as fee
+  // budget. The parent is a provenance input that comes back whole; only the
+  // reveal's own commit value (revealAmount - one dust output) funds the fee.
+  it("leaves the parent UTXO out of the child reveal ceiling", () => {
     const commit = childCommit(5);
-    for (const parentValue of [546, 10_000]) {
-      const ceiling = computeMaxRevealFeeRate(commit.revealAmount, commit.revealScript, parentValue);
-      expect(ceiling).toBeGreaterThanOrEqual(5);
-      expect(() => childReveal(commit, parentValue, ceiling)).not.toThrow();
-      expect(() => childReveal(commit, parentValue, ceiling + 1)).toThrow(/below dust threshold/);
+    const childVsize = estimateChildRevealVsize(commit.revealScript);
+    // Same formula as the plain path (revealAmount - dust), only the child vsize.
+    const expected = Math.floor((commit.revealAmount - DUST_THRESHOLD) / childVsize);
+    expect(expected).toBeGreaterThanOrEqual(5);
+
+    // The ceiling does not move with the parent's value.
+    for (const parentValue of [546, 10_000, 1_000_000]) {
+      expect(
+        computeMaxRevealFeeRate(commit.revealAmount, commit.revealScript, parentValue)
+      ).toBe(expected);
     }
-    // A larger parent funds a higher rate.
-    expect(computeMaxRevealFeeRate(commit.revealAmount, commit.revealScript, 10_000)).toBeGreaterThan(
-      computeMaxRevealFeeRate(commit.revealAmount, commit.revealScript, 546)
-    );
+  });
+
+  it("never spends the parent's postage at the child ceiling, so it comes back whole", () => {
+    const commit = childCommit(5);
+    const ceiling = computeMaxRevealFeeRate(commit.revealAmount, commit.revealScript, 10_000);
+
+    // A parent far larger than the reveal's own spendable: the fee stays below
+    // it, proving no part of the parent funds the fee (the old ceiling made the
+    // fee revealAmount + parentValue - 1092, always more than parentValue).
+    const parentValue = 1_000_000;
+    const built = childReveal(commit, parentValue, ceiling);
+    expect(built.fee).toBeLessThan(parentValue);
+    // The reveal only ever spends its own budget: revealAmount - one dust output.
+    expect(built.fee).toBeLessThanOrEqual(commit.revealAmount - DUST_THRESHOLD);
+    // The full parent value survives in the outputs (childOutput >= parentValue,
+    // plus the dust parent-return): input - fee leaves the whole parent intact.
+    const totalIn = commit.revealAmount + parentValue;
+    expect(totalIn - built.fee).toBeGreaterThanOrEqual(parentValue + DUST_THRESHOLD);
+    expect(built.outputAmount).toBeGreaterThanOrEqual(parentValue);
+
+    // The existing fee-cap behaviour still holds: the ceiling builds, a named
+    // tier above it is clamped down, and an explicit number above it is refused.
+    expect(() => childReveal(commit, 546, ceiling)).not.toThrow();
+    expect(
+      capRevealFeeRate({
+        requested: "fast",
+        resolvedFeeRate: ceiling + 5,
+        maxRevealFeeRate: ceiling,
+        revealAmount: commit.revealAmount,
+      })
+    ).toEqual({ feeRate: ceiling, clamped: true });
+    expect(() =>
+      capRevealFeeRate({
+        requested: ceiling + 1,
+        resolvedFeeRate: ceiling + 1,
+        maxRevealFeeRate: ceiling,
+        revealAmount: commit.revealAmount,
+      })
+    ).toThrow(/above the reveal ceiling/);
   });
 });
