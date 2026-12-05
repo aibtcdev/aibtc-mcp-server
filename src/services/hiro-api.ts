@@ -83,6 +83,114 @@ export interface AccountBalances {
   non_fungible_tokens: Record<string, { count: number; total_sent: number; total_received: number }>;
 }
 
+// ============================================================================
+// v3 (cursor-paginated, nested) shapes, and the adapters that keep callers on
+// the v1 shapes above. See the Hiro v1-to-v3 migration guide.
+// ============================================================================
+
+/** Cursor envelope shared by every v3 list endpoint. */
+export interface V3Page<T> {
+  limit: number;
+  total: number;
+  cursor: { next: string | null; previous: string | null; current: string | null };
+  results: T[];
+}
+
+/** `GET /extended/v3/principals/{principal}/balances/stx` */
+export interface V3StxBalance {
+  balance: string;
+  available: string;
+  locked: {
+    amount: string;
+    lock_tx_id?: string;
+    stacks_lock_height?: number;
+    burn_lock_height?: number;
+    burn_unlock_height?: number;
+    pox_version?: string;
+  } | null;
+  mempool: {
+    estimated_balance: string;
+    inbound: string;
+    outbound: string;
+  } | null;
+}
+
+/** `GET /extended/v3/principals/{principal}/nonces` */
+export interface V3Nonces {
+  next_nonce: number;
+  last_confirmed_nonce: number | null;
+  mempool: {
+    last_nonce: number | null;
+    pending_nonces: number[];
+    missing_nonces: number[];
+  };
+}
+
+/**
+ * Rebuild the v1 `StxBalance` from a v3 STX balance.
+ *
+ * v1 flattened `locked` and the pending totals onto the response; v3 nests
+ * them and no longer returns `total_sent` / `total_received`, so those come
+ * back as `"0"` rather than being invented. `locked` is `nil` when nothing is
+ * locked, which v1 spelled as `"0"`.
+ */
+export function fromV3StxBalance(raw: V3StxBalance): StxBalance {
+  const locked = raw.locked;
+  return {
+    balance: raw.balance,
+    total_sent: "0",
+    total_received: "0",
+    locked: locked?.amount ?? "0",
+    lock_height: locked?.stacks_lock_height ?? 0,
+    lock_tx_id: locked?.lock_tx_id ?? "",
+    burnchain_lock_height: locked?.burn_lock_height ?? 0,
+    burnchain_unlock_height: locked?.burn_unlock_height ?? 0,
+  };
+}
+
+/**
+ * Rebuild the v1 `AccountBalances` from the split v3 resources.
+ *
+ * v3 returns FT balances as a cursor-paginated array sorted by balance
+ * descending; v1 returned a `fungible_tokens` map keyed by asset identifier
+ * whose rows carried `total_sent` / `total_received`. v3 does not report those
+ * runs, so they are `"0"`. v3 has no per-collection NFT count (it lists owned
+ * instances), so `non_fungible_tokens` stays empty here; callers that need NFT
+ * instances use the dedicated holdings endpoint.
+ */
+export function fromV3AccountBalances(
+  stx: V3StxBalance,
+  ftHoldings: FungibleTokenHolding[]
+): AccountBalances {
+  const fungible_tokens: Record<string, TokenBalance> = {};
+  for (const holding of ftHoldings) {
+    fungible_tokens[holding.asset_identifier] = {
+      balance: holding.balance,
+      total_sent: "0",
+      total_received: "0",
+    };
+  }
+
+  return {
+    stx: fromV3StxBalance(stx),
+    fungible_tokens,
+    non_fungible_tokens: {},
+  };
+}
+
+/** Rebuild the v1 `NonceInfo` from v3's renamed nonce fields. */
+export function fromV3Nonces(raw: V3Nonces): NonceInfo {
+  return {
+    // v3 returns null for an account that has never sent a confirmed transaction;
+    // v1 reported 0 in that case.
+    last_executed_tx_nonce: raw.last_confirmed_nonce ?? 0,
+    last_mempool_tx_nonce: raw.mempool?.last_nonce ?? null,
+    possible_next_nonce: raw.next_nonce,
+    detected_missing_nonces: raw.mempool?.missing_nonces ?? [],
+    detected_mempool_nonces: raw.mempool?.pending_nonces ?? [],
+  };
+}
+
 export interface Transaction {
   tx_id: string;
   nonce: number;
@@ -425,11 +533,44 @@ export class HiroApiService {
   }
 
   async getStxBalance(address: string): Promise<StxBalance> {
-    return this.fetch<StxBalance>(`/extended/v1/address/${address}/stx`);
+    // v3 nests locked/mempool and drops the running totals; shape is restored
+    // below so callers keep reading `locked`, `lock_height`, etc.
+    const raw = await this.fetch<V3StxBalance>(`/extended/v3/principals/${address}/balances/stx`);
+    return fromV3StxBalance(raw);
   }
 
   async getAccountBalances(address: string): Promise<AccountBalances> {
-    return this.fetch<AccountBalances>(`/extended/v1/address/${address}/balances`);
+    // v3 splits the old kitchen-sink response across three resources, and FT
+    // balances are cursor-paginated, so walk the cursor to the end.
+    const [stx, fungibleTokens] = await Promise.all([
+      this.fetch<V3StxBalance>(`/extended/v3/principals/${address}/balances/stx`),
+      this.fetchAllV3FtBalances(address),
+    ]);
+
+    return fromV3AccountBalances(stx, fungibleTokens);
+  }
+
+  /**
+   * Walk `/balances/ft` with `cursor.next` until it is null, then index the
+   * rows by `asset_identifier` the way v1's `fungible_tokens` map was keyed.
+   */
+  private async fetchAllV3FtBalances(
+    address: string
+  ): Promise<FungibleTokenHolding[]> {
+    const rows: FungibleTokenHolding[] = [];
+    let cursor: string | null = null;
+
+    do {
+      const params = new URLSearchParams({ limit: "200" });
+      if (cursor) params.set("cursor", cursor);
+      const page = await this.fetch<V3Page<FungibleTokenHolding>>(
+        `/extended/v3/principals/${address}/balances/ft?${params.toString()}`
+      );
+      rows.push(...(page.results ?? []));
+      cursor = page.cursor?.next ?? null;
+    } while (cursor);
+
+    return rows;
   }
 
   async getAccountTransactions(
@@ -442,7 +583,7 @@ export class HiroApiService {
     if (options?.type) options.type.forEach((t) => params.append("type", t));
 
     const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/address/${address}/transactions${query}`);
+    return this.fetch(`/extended/v3/principals/${address}/transactions${query}`);
   }
 
   async getAccountNonce(address: string): Promise<number> {
@@ -451,7 +592,9 @@ export class HiroApiService {
   }
 
   async getNonceInfo(address: string): Promise<NonceInfo> {
-    return this.fetch<NonceInfo>(`/extended/v1/address/${address}/nonces`);
+    // v3 renames every field; map back so existing callers are unaffected.
+    const raw = await this.fetch<V3Nonces>(`/extended/v3/principals/${address}/nonces`);
+    return fromV3Nonces(raw);
   }
 
   // ==========================================================================
@@ -707,7 +850,7 @@ export class HiroApiService {
   }
 
   async getStackerInfo(address: string): Promise<unknown> {
-    return this.fetch(`/extended/v1/address/${address}/stx_inbound`);
+    return this.fetch(`/extended/v3/principals/${address}/transfers/stx/inbound`);
   }
 
   // ==========================================================================
