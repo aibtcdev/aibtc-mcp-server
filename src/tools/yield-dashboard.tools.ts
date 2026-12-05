@@ -265,18 +265,9 @@ async function readStackingPosition(walletAddress: string): Promise<ProtocolPosi
 async function getWalletBalances(
   walletAddress: string
 ): Promise<{ stxMicroStx: number; sbtcSats: number }> {
-  const res = await fetch(
-    `${MAINNET_HIRO_API}/extended/v1/address/${walletAddress}/balances`
-  );
-  if (!res.ok) {
-    throw new Error(
-      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${res.status}`
-    );
-  }
-  const data = (await res.json()) as {
-    stx?: { balance?: string };
-    fungible_tokens?: Record<string, { balance?: string }>;
-  };
+  // Mainnet-only dashboard: read balances through the Hiro client
+  // (v3 principals endpoints) instead of the retired v1 address route.
+  const data = await getHiroApi("mainnet").getAccountBalances(walletAddress);
   const stxMicroStx = parseInt(data.stx?.balance ?? "0", 10);
   const sbtcKey = Object.keys(data.fungible_tokens ?? {}).find((k) =>
     k.toLowerCase().includes("sbtc")

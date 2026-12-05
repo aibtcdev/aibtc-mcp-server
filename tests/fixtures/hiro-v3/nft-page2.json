@@ -1,0 +1,39 @@
+{
+  "total": 8,
+  "limit": 4,
+  "cursor": {
+    "next": null,
+    "previous": "8856822:2147483647:0:0",
+    "current": "8802934:2147483647:0:0"
+  },
+  "results": [
+    {
+      "asset_identifier": "SP3JNSEXAZP4BDSHV0DN3M8R3P0MY0EEBQQZX743X.xtrata-v3-2-3::xtrata-inscription",
+      "value": {
+        "hex": "0x0100000000000000000000000000000bca",
+        "repr": "u3018"
+      }
+    },
+    {
+      "asset_identifier": "SP3JNSEXAZP4BDSHV0DN3M8R3P0MY0EEBQQZX743X.xtrata-v3-2-3::xtrata-inscription",
+      "value": {
+        "hex": "0x0100000000000000000000000000000443",
+        "repr": "u1091"
+      }
+    },
+    {
+      "asset_identifier": "SP2RNHHQDTHGHPEVX83291K4AQZVGWEJ7WCQQDA9R.giga-pepe-v2::giga-pepe-v2",
+      "value": {
+        "hex": "0x010000000000000000000000000000090c",
+        "repr": "u2316"
+      }
+    },
+    {
+      "asset_identifier": "SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF.BNS-V2::BNS-V2",
+      "value": {
+        "hex": "0x0100000000000000000000000000052d49",
+        "repr": "u339273"
+      }
+    }
+  ]
+}

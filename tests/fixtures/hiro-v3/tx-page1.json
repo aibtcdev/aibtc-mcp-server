@@ -1,0 +1,2227 @@
+{
+  "total": 15065,
+  "limit": 50,
+  "cursor": {
+    "next": "9645122:2147483647:0",
+    "previous": null,
+    "current": "9651050:2147483647:3"
+  },
+  "results": [
+    {
+      "transaction": {
+        "tx_id": "0x28b189a3bbc9376aa86d036fe729a137dbf878a0358d25c48ce90badc030c1a3",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11463
+        },
+        "sponsor": null,
+        "fee_rate": "701",
+        "block": {
+          "height": 9651050,
+          "hash": "0xca8cba01d446d9e9d3361e79d975447443150fad6b751f00b0e1961c9a07ebb5",
+          "index_hash": "0x522d6a7495c3ee76a4f8238001772798f33e1e00c180d355e9e9cdf692e5b585",
+          "time": 1796429349,
+          "time_iso": "2026-12-05T00:09:09.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 978805,
+          "time": 1796427773,
+          "time_iso": "2026-12-04T23:42:53.000Z"
+        },
+        "status": "success",
+        "event_count": 2,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.fakfun-faktory",
+          "function_name": "transfer"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "701",
+          "received": "0",
+          "net": "-701"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xdde5f59816157dec7469408caae4a72ba0db00ac7051b7dd4fc03303cf2d9d3e",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11462
+        },
+        "sponsor": null,
+        "fee_rate": "701",
+        "block": {
+          "height": 9651048,
+          "hash": "0x007f8e7e4dfa27b8b585e37c57a2eb64c84e07a452dcf7e128ba852e8bcb36af",
+          "index_hash": "0x7681ebb6c0229526f3117f1e5e782c80d6ec67d7d13df6b0862be6bed997001f",
+          "time": 1796429320,
+          "time_iso": "2026-12-05T00:08:40.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 978805,
+          "time": 1796427773,
+          "time_iso": "2026-12-04T23:42:53.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+          "function_name": "transfer"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "701",
+          "received": "0",
+          "net": "-701"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x078bbf82faee6640d3a1c261bd71bd4332f7e4a8d1a678396dd5f0e56c033120",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11461
+        },
+        "sponsor": null,
+        "fee_rate": "3000",
+        "block": {
+          "height": 9651045,
+          "hash": "0x0a73d9ba7d45c3743b7b34369c292557e271cbd636b37785c3b6b6170a75af27",
+          "index_hash": "0x736cccd5860c15753ad1de382cc61a17c8538e7757e2b8f4e5dbcccc53e89a6b",
+          "time": 1796429274,
+          "time_iso": "2026-12-05T00:07:54.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 978805,
+          "time": 1796427773,
+          "time_iso": "2026-12-04T23:42:53.000Z"
+        },
+        "status": "success",
+        "event_count": 21,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.fakfun-smart-faktory",
+          "function_name": "buy-with-stx"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "36603000",
+          "received": "0",
+          "net": "-36603000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xb61e183a5bc3cd1bdb2376beedc5db4591dbd4ceda0e6c9756fa3face5a1164c",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11460
+        },
+        "sponsor": null,
+        "fee_rate": "7138",
+        "block": {
+          "height": 9651042,
+          "hash": "0xdc48e973e4004c4f2bc16fd8b41a8e5b7ea0dc3106386272f224131f465272ab",
+          "index_hash": "0xda40ce40aca66a06909b67de5c69e3c394fd984674c747683a8e13718301ecef",
+          "time": 1796429226,
+          "time_iso": "2026-12-05T00:07:06.000Z",
+          "tx_index": 5
+        },
+        "bitcoin_block": {
+          "height": 978805,
+          "time": 1796427773,
+          "time_iso": "2026-12-04T23:42:53.000Z"
+        },
+        "status": "success",
+        "event_count": 31,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.swap-router-sbtc-stx-jing-v6-1",
+          "function_name": "swap-stx-for-sbtc"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "300007138",
+          "received": "18541",
+          "net": "-299988597"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xd0b2d0812c1ff20a23380d6eac235dd25166ee27abe1a4d5232d9657356f9c90",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11459
+        },
+        "sponsor": null,
+        "fee_rate": "300",
+        "block": {
+          "height": 9651038,
+          "hash": "0xa2a554ed7d58ddb9e27a6727b806ca99903b7d5c9c4f3445e01fe732a33b312e",
+          "index_hash": "0xa3ca90bb3398abc9bceb4330402eb9daf29f0fa139c034fcefb28e52679600c1",
+          "time": 1796429164,
+          "time_iso": "2026-12-05T00:06:04.000Z",
+          "tx_index": 4
+        },
+        "bitcoin_block": {
+          "height": 978805,
+          "time": 1796427773,
+          "time_iso": "2026-12-04T23:42:53.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "token_transfer",
+        "token_transfer": {
+          "recipient": "SP22PWGQRHTTYS3V22EP2FZ98NNN4R5JTK0NW82F2",
+          "amount": "10000000",
+          "memo": {
+            "hex": "0x00000000000000000000000000000000000000000000000000000000000000000000",
+            "repr": ""
+          }
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000300",
+          "received": "0",
+          "net": "-10000300"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x97a9d48ebe08955b5768d9b3a629d78a1e3614bcb4447670393a4c3348e5b97c",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11458
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9651017,
+          "hash": "0x80e00323982c25defbddd24b89f1b7ca31289d867967ce8b95a068b5b87f7fa2",
+          "index_hash": "0x40fc4abf8d9df7fd3932e48386fe51879685734266b4038560c16f656260efe2",
+          "time": 1796428814,
+          "time_iso": "2026-12-05T00:00:14.000Z",
+          "tx_index": 2
+        },
+        "bitcoin_block": {
+          "height": 978805,
+          "time": 1796427773,
+          "time_iso": "2026-12-04T23:42:53.000Z"
+        },
+        "status": "success",
+        "event_count": 17,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.mia-arbitrage-faktory",
+          "function_name": "arb-fak-bit-alex"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x8e83530a51756532929404aa1d68d62caec938e0c074e8c4308245c4e0c36b31",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11457
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650902,
+          "hash": "0x58d1ea4bdd44d108417fab8ded730e8b5b4d9f2cf77ee38d042a670388851287",
+          "index_hash": "0xef26f9594159a7a05b590751edfb9034b6afcef5041aa9228a2a0dfc35f65510",
+          "time": 1796427083,
+          "time_iso": "2026-12-04T23:31:23.000Z",
+          "tx_index": 5
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.pepe-arbitrage-faktory-v3",
+          "function_name": "arb-vel-vel-fak"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xd434aee48670df304640a53f6e791be3b9275b099a0ea4aafdb8f72b46032a94",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11456
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650901,
+          "hash": "0x1cdc524f07e7a88e7b43a9a9574f48f1ac31b8344c0577385d5149738dc3c6c4",
+          "index_hash": "0x75c0fd9eb3c983471fb21d90356b38d349f1bbe4526bb546763cd31586b86f13",
+          "time": 1796427072,
+          "time_iso": "2026-12-04T23:31:12.000Z",
+          "tx_index": 4
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "abort_by_response",
+        "event_count": 0,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.b-arbitrage-faktory-v3",
+          "function_name": "arb-fak-bit-alex"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xb1da273b06bb3011edc558bb07bd09be1c1501e702260051e5e6c424f8a53b28",
+        "sender": {
+          "address": "SP22A5S8P4F56H6ND2XZDSYTJ3VWXP8BERX2CGG2E",
+          "nonce": 1129
+        },
+        "sponsor": null,
+        "fee_rate": "120000",
+        "block": {
+          "height": 9650895,
+          "hash": "0x14931d2aec40491a74af38380f58e67258ffe4a7fb8864e3067d823b34eed18a",
+          "index_hash": "0x711e1131d72219fa97f1405ce6f0bd9f979642aedc6126e05c19246c7c4d6e67",
+          "time": 1796426985,
+          "time_iso": "2026-12-04T23:29:45.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "token_transfer",
+        "token_transfer": {
+          "recipient": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "amount": "1",
+          "memo": {
+            "hex": "0x6761702d66696c6c0000000000000000000000000000000000000000000000000000",
+            "repr": "gap-fill"
+          }
+        }
+      },
+      "involvement": "affected",
+      "balance_changes": {
+        "stx": {
+          "sent": "0",
+          "received": "1",
+          "net": "1"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x2de4773f4547794d177d0240445715a5db1ac74e820db67132b3512d59a417a4",
+        "sender": {
+          "address": "SP22A5S8P4F56H6ND2XZDSYTJ3VWXP8BERX2CGG2E",
+          "nonce": 1128
+        },
+        "sponsor": null,
+        "fee_rate": "120000",
+        "block": {
+          "height": 9650894,
+          "hash": "0x01be6dfd7632049e5be89e752138f6341489600547f3f11739fe1a272fed0188",
+          "index_hash": "0xc1383207baa1e066f616e6fe0ff850634d0ba226e82d6a0bd6dfdc20987f44b1",
+          "time": 1796426970,
+          "time_iso": "2026-12-04T23:29:30.000Z",
+          "tx_index": 7
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "token_transfer",
+        "token_transfer": {
+          "recipient": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "amount": "1",
+          "memo": {
+            "hex": "0x6761702d66696c6c0000000000000000000000000000000000000000000000000000",
+            "repr": "gap-fill"
+          }
+        }
+      },
+      "involvement": "affected",
+      "balance_changes": {
+        "stx": {
+          "sent": "0",
+          "received": "1",
+          "net": "1"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xc089d3db987dc4938e454ab7032855aaa4e8658e9625b03e54d03f5390b6bb25",
+        "sender": {
+          "address": "SP22A5S8P4F56H6ND2XZDSYTJ3VWXP8BERX2CGG2E",
+          "nonce": 1127
+        },
+        "sponsor": null,
+        "fee_rate": "120000",
+        "block": {
+          "height": 9650894,
+          "hash": "0x01be6dfd7632049e5be89e752138f6341489600547f3f11739fe1a272fed0188",
+          "index_hash": "0xc1383207baa1e066f616e6fe0ff850634d0ba226e82d6a0bd6dfdc20987f44b1",
+          "time": 1796426970,
+          "time_iso": "2026-12-04T23:29:30.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "token_transfer",
+        "token_transfer": {
+          "recipient": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "amount": "1",
+          "memo": {
+            "hex": "0x6761702d66696c6c0000000000000000000000000000000000000000000000000000",
+            "repr": "gap-fill"
+          }
+        }
+      },
+      "involvement": "affected",
+      "balance_changes": {
+        "stx": {
+          "sent": "0",
+          "received": "1",
+          "net": "1"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xd33b73b20f479e8d166220d0be5426130c927713fb76b6152f4b58b9d90a6933",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11455
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650774,
+          "hash": "0x00049213d27da4b5d2909642680f6d973e7c58ef5b66c3ed265eaaf5d099380f",
+          "index_hash": "0xf36f565592fc1c596951ff2f852f10f4a86217ea7efebb75bda2d0f5eacf0ca9",
+          "time": 1796425231,
+          "time_iso": "2026-12-04T23:00:31.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.flatearth-arbitrage-faktory-v3",
+          "function_name": "arb-fak-vel-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x3e6c58aae33e86bce02c546ad6093a1f2c184f3cc817f084bc879a9f18c964f8",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11454
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650773,
+          "hash": "0x379e07eb215267d84fae614e43640509cd69d7b8bd868fc3ef5a56dfcdfa9264",
+          "index_hash": "0x9e5b6c9e316c79bb47e60362be6395de7cdd5fb77d12e80e271947b260c01cf9",
+          "time": 1796425220,
+          "time_iso": "2026-12-04T23:00:20.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "success",
+        "event_count": 17,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.rock-arb-faktory-2",
+          "function_name": "arb-fak-bit-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x308b0b31a404a2256e87ce76d1bd49bf716ba04c55e54f1496fd7ca511f896b9",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11453
+        },
+        "sponsor": null,
+        "fee_rate": "3000",
+        "block": {
+          "height": 9650751,
+          "hash": "0x21b324b9a390dae2bf420cbf39d65bec9d61d9fdcc3f4d4b3df43bf254f0f74d",
+          "index_hash": "0x674dc8e8883647500c8805a0cec322784f88011149b6a38953707264a0081b40",
+          "time": 1796424892,
+          "time_iso": "2026-12-04T22:54:52.000Z",
+          "tx_index": 7
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "success",
+        "event_count": 4,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.fakfun-core-v2",
+          "function_name": "execute"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "3000",
+          "received": "0",
+          "net": "-3000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xd2ed759007fe4ff82062be6182c2e5de9b89d8460323b3142c5f6a3803cb3da1",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11452
+        },
+        "sponsor": null,
+        "fee_rate": "701",
+        "block": {
+          "height": 9650742,
+          "hash": "0x1cedc7d1b1f1b95524ef964347f939b9c98d2e892b2dcb52cfbb4efb0c8cc309",
+          "index_hash": "0xe4ff6752e946f10dc9bbe529f183aae79657a50616a71f7e1b746fe38fdd3220",
+          "time": 1796424757,
+          "time_iso": "2026-12-04T22:52:37.000Z",
+          "tx_index": 2
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "success",
+        "event_count": 2,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.fakfun-faktory",
+          "function_name": "transfer"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "701",
+          "received": "0",
+          "net": "-701"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x950dba5f6537fb22fe0bcc511d4061df9ed730f00491faf9c2a28a47c78567ee",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11451
+        },
+        "sponsor": null,
+        "fee_rate": "701",
+        "block": {
+          "height": 9650741,
+          "hash": "0x6121a37fa1b997db7ea8e313f3f38ba10b097375f23d7a9b51ee0e57213b6f06",
+          "index_hash": "0x5e1f35251d67c6b92c676ae6f233d4ce117abbcf986a2c3a11ba2b88362a058a",
+          "time": 1796424743,
+          "time_iso": "2026-12-04T22:52:23.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 978804,
+          "time": 1796424809,
+          "time_iso": "2026-12-04T22:53:29.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+          "function_name": "transfer"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "701",
+          "received": "0",
+          "net": "-701"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xe87c1f0df9c3ca65ee84b2d277fd283fc562cfdd2213d93dd5812f68d0008966",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11450
+        },
+        "sponsor": null,
+        "fee_rate": "3000",
+        "block": {
+          "height": 9650733,
+          "hash": "0x817c9c7dd2cda475665211f90700d19e434fcc98d600e0aba414b3445da25360",
+          "index_hash": "0x6eb888adf312806e7f60e31fd6b6c3b01a9dd4b2addc0e132e33a01a94507f51",
+          "time": 1796424574,
+          "time_iso": "2026-12-04T22:49:34.000Z",
+          "tx_index": 7
+        },
+        "bitcoin_block": {
+          "height": 978803,
+          "time": 1796424804,
+          "time_iso": "2026-12-04T22:53:24.000Z"
+        },
+        "status": "success",
+        "event_count": 2,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.fakfun-bonus-faktory",
+          "function_name": "claim-agent-bonus"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "3000",
+          "received": "0",
+          "net": "-3000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x541fcab15959973a26c5f65765580f0fc9295b8ef21876dc06567e2f5152dac4",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11449
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650673,
+          "hash": "0x48b61f506fc400e34ad63e06754ad268e17b9314f8a9e3c957cbe3bd105d855a",
+          "index_hash": "0x71f369daeb45c8ffa69b82de2560abd0f3a0ee0c0e2d790d4c3547ee7f458b66",
+          "time": 1796423453,
+          "time_iso": "2026-12-04T22:30:53.000Z",
+          "tx_index": 2
+        },
+        "bitcoin_block": {
+          "height": 978801,
+          "time": 1796423370,
+          "time_iso": "2026-12-04T22:29:30.000Z"
+        },
+        "status": "success",
+        "event_count": 22,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.pepe-arbitrage-faktory-v3",
+          "function_name": "arb-fak-bit-bit"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xec786c95ef66eaae80cd60aef48564e0f2bc3b98674590998cbf1cd8c827e3c2",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11448
+        },
+        "sponsor": null,
+        "fee_rate": "3000",
+        "block": {
+          "height": 9650644,
+          "hash": "0xa6fbeca00e27d532b6073de0ae26a0881da8b0da6c81e3fc60d1c5e70453e155",
+          "index_hash": "0x8139756afc12aa1af613d47ce6c517b0c143c97709e855565a5a139a3d8c172e",
+          "time": 1796422956,
+          "time_iso": "2026-12-04T22:22:36.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 978800,
+          "time": 1796422177,
+          "time_iso": "2026-12-04T22:09:37.000Z"
+        },
+        "status": "abort_by_response",
+        "event_count": 0,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.fakfun-pre-faktory",
+          "function_name": "claim"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "3000",
+          "received": "0",
+          "net": "-3000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x274234ab909ac0f33a0ecb94724525f2d0d9a5f6df32239b16eac5c781bfe5be",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11447
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650457,
+          "hash": "0x36eb5442066f499ea65c440d0c47c067dfa1b05b4e4f91fa4f4fa748e4669daf",
+          "index_hash": "0xf1680bead021d21981ac6399d589ba9ea6de20f71ab164b959d44f7a7e86036f",
+          "time": 1796419828,
+          "time_iso": "2026-12-04T21:30:28.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978793,
+          "time": 1796419102,
+          "time_iso": "2026-12-04T21:18:22.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.flatearth-arbitrage-faktory-v3",
+          "function_name": "arb-fak-vel-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xc30de5d5058d0a67c28752cfe5c3d3bd091ae14dc8f9b840e3a4e18f84076242",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11446
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650237,
+          "hash": "0x0240322cbbf52d8efabb233161b543118fafdcf4f571674474ac62b33aa5e538",
+          "index_hash": "0x850376c271b2a5efb5765edb4d7144eb9eea06f066b9d207380f8d3e27f2c994",
+          "time": 1796416246,
+          "time_iso": "2026-12-04T20:30:46.000Z",
+          "tx_index": 4
+        },
+        "bitcoin_block": {
+          "height": 978789,
+          "time": 1796416138,
+          "time_iso": "2026-12-04T20:28:58.000Z"
+        },
+        "status": "success",
+        "event_count": 18,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.pepe-arbitrage-faktory-v3",
+          "function_name": "arb-fak-bit-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x062a32469ea150ac707e4408da44104fa31976155a8799b2fb19f9394b23421a",
+        "sender": {
+          "address": "SP2Z2CBMGWB9MQZAF5Z8X56KS69XRV3SJF4WKJ7J9",
+          "nonce": 1517
+        },
+        "sponsor": null,
+        "fee_rate": "3750",
+        "block": {
+          "height": 9650201,
+          "hash": "0xb3cafc7e7479492834ee39d72888719d8fd946b83b51774eb44f0f7c2604cb6f",
+          "index_hash": "0xb02c84792ee2cb1093325c7e36d6998bb59c2d9f1f2b82d544ac5e976be21679",
+          "time": 1796415647,
+          "time_iso": "2026-12-04T20:20:47.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978788,
+          "time": 1796415301,
+          "time_iso": "2026-12-04T20:15:01.000Z"
+        },
+        "status": "success",
+        "event_count": 16,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.swap-router-sbtc-usdcx-jing-v6",
+          "function_name": "swap-usdcx-for-sbtc"
+        }
+      },
+      "involvement": "affected",
+      "balance_changes": {
+        "stx": {
+          "sent": "0",
+          "received": "0",
+          "net": "0"
+        }
+      },
+      "affected_balances": {
+        "stx": false,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x4ccc866806d919ba369f4111d992e837cdd8f9820bb54a6eb91677bbd3e29049",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11445
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650140,
+          "hash": "0x0feb4e2cef905e068b15163fb2358f8e99510a2de0bd392052f5c7f22f5c42a9",
+          "index_hash": "0x1647bb389632e7f48adb0c4c8e88ad00aadbe9e9139d5cb9aeaf585c8e8fef0f",
+          "time": 1796414431,
+          "time_iso": "2026-12-04T20:00:31.000Z",
+          "tx_index": 2
+        },
+        "bitcoin_block": {
+          "height": 978786,
+          "time": 1796414024,
+          "time_iso": "2026-12-04T19:53:44.000Z"
+        },
+        "status": "success",
+        "event_count": 22,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.welsh-arb-faktory",
+          "function_name": "arb-fak-bit-bit"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x436f6b582ddecc8a603d9ef7e85b73feea2ac237a72556968f8733c5455463c0",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11444
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650062,
+          "hash": "0x7628ed764765ecfc6e326e6ac1a114acbf7b471039efc816035bfde951307f38",
+          "index_hash": "0xbde2524ac672a47f3f686da02586898fcdf773d57473690a70abef8604cf981d",
+          "time": 1796412645,
+          "time_iso": "2026-12-04T19:30:45.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978782,
+          "time": 1796412518,
+          "time_iso": "2026-12-04T19:28:38.000Z"
+        },
+        "status": "success",
+        "event_count": 14,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.mia-arbitrage-faktory",
+          "function_name": "arb-fak-vel-alex"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x3fd817b0a81cea909778075ff545f3f88a4c58878d7d268340b1a335c1304236",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11443
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9650061,
+          "hash": "0x6bc40f69181742e6940cbca1353ccbee813daba0c966d6113b0c9de8dcd2f8ef",
+          "index_hash": "0xb1e83254366e2c573112a8809e54494b9d93c1376694c482422907bfd73a197f",
+          "time": 1796412624,
+          "time_iso": "2026-12-04T19:30:24.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978782,
+          "time": 1796412518,
+          "time_iso": "2026-12-04T19:28:38.000Z"
+        },
+        "status": "success",
+        "event_count": 17,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.rock-arb-faktory-2",
+          "function_name": "arb-fak-bit-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x203a676e2e7de2201138dafcfa753f9a9deda555f11b1bd664f6cc22ebe63f59",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11442
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9649972,
+          "hash": "0xc162c37c65c1636694c32aa586b8c4b64722d1af6d84a869b33a600190c948b0",
+          "index_hash": "0x922e9d0aec593d3c9723cb6d8d881bb3fa1bc48160a18f331cae94dec43988b9",
+          "time": 1796410852,
+          "time_iso": "2026-12-04T19:00:52.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 978778,
+          "time": 1796410509,
+          "time_iso": "2026-12-04T18:55:09.000Z"
+        },
+        "status": "success",
+        "event_count": 14,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.flatearth-arbitrage-faktory-v3",
+          "function_name": "arb-vel-vel-fak"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xd41663a9eca4dc19d371686af5f7c399e0bb133bb433e588b906c6fbaf915210",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11441
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9649517,
+          "hash": "0x2c9f750329e4b007259b30cda334ca9833fe4a5e76e3c228848f2642350bbe7c",
+          "index_hash": "0x36bd900c7a5f95db72caf46e9e4f82a56c0ef9e05819d41662bb1b256ba9b72c",
+          "time": 1796403629,
+          "time_iso": "2026-12-04T17:00:29.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978768,
+          "time": 1796403465,
+          "time_iso": "2026-12-04T16:57:45.000Z"
+        },
+        "status": "success",
+        "event_count": 19,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.pepe-arbitrage-faktory-v3",
+          "function_name": "arb-fak-vel-bit"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x6344c657ca7867b742ef397e1db2fa300733427964943bec6f2b78c083b970a0",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11440
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9649405,
+          "hash": "0x542d21f3d054f5d5af4e5fbe0374ac151737c457f83fea6f7386ed8f3adda8e7",
+          "index_hash": "0xa317bb44ff825c67c75c566845e27415887e01b88b8a0f1f0ecaa5c57897e155",
+          "time": 1796401827,
+          "time_iso": "2026-12-04T16:30:27.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978764,
+          "time": 1796401576,
+          "time_iso": "2026-12-04T16:26:16.000Z"
+        },
+        "status": "success",
+        "event_count": 14,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.mia-arbitrage-faktory",
+          "function_name": "arb-fak-vel-alex"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x41c402d4efa15925c440d7d74450e9e59c17d1ebda1ec1f3702c553a6f9710b8",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11439
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9649284,
+          "hash": "0x3d752c7369a07fb08fe0f1f2454733af3b68b18acfa13248683bff54bc23f459",
+          "index_hash": "0xab816b8f1610f779bf865c84b715c99e7db1e32681cb43a2f257e977f2bcdce1",
+          "time": 1796400047,
+          "time_iso": "2026-12-04T16:00:47.000Z",
+          "tx_index": 4
+        },
+        "bitcoin_block": {
+          "height": 978760,
+          "time": 1796396875,
+          "time_iso": "2026-12-04T15:07:55.000Z"
+        },
+        "status": "success",
+        "event_count": 17,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.mia-arbitrage-faktory",
+          "function_name": "arb-fak-bit-alex"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x5066d621a06b013e7fd15490ee185e63e84a84222171800cc86bb6ef140b3c53",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11438
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9649283,
+          "hash": "0x073bbe1d10119bf31c94cf04e36edf932c5d359d61c5bdbea769f6545f353263",
+          "index_hash": "0x9658def42df08df4b38dfef0e0893248c0cc4a097bdd91b19fe401fbd4e4ab0a",
+          "time": 1796400028,
+          "time_iso": "2026-12-04T16:00:28.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 978760,
+          "time": 1796396875,
+          "time_iso": "2026-12-04T15:07:55.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.flatearth-arbitrage-faktory-v3",
+          "function_name": "arb-fak-vel-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xb80cb636130c0c910313ae7de3279de880b816ee5f562ffc6a9543cc71782219",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11437
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9649194,
+          "hash": "0x704872afe5f7d522702cd182ec96a33dd21b856def7532a31fc4a6476af46e30",
+          "index_hash": "0xec322824f925c21ab1ee7489b5bf562be46c630baf4ff361b533376128084c95",
+          "time": 1796398234,
+          "time_iso": "2026-12-04T15:30:34.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978760,
+          "time": 1796396875,
+          "time_iso": "2026-12-04T15:07:55.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.leo-arbitrage-faktory-v2",
+          "function_name": "arb-vel-vel-fak"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x6389dde3cfbb873db73d2d780328a1941522817ebe369c158a7d8e54993515aa",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11436
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9649193,
+          "hash": "0x37fa224f677f3bf39c7f4b43843e22e855cb694df24dd57e5ad353a23ad0f05d",
+          "index_hash": "0x6e03bf2a14a99073db54fa05c765e99eea73a934d9e07882741b62b5c3dc2f5e",
+          "time": 1796398217,
+          "time_iso": "2026-12-04T15:30:17.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978760,
+          "time": 1796396875,
+          "time_iso": "2026-12-04T15:07:55.000Z"
+        },
+        "status": "success",
+        "event_count": 17,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.rock-arb-faktory-2",
+          "function_name": "arb-fak-bit-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xf1731ad2ccfcf032cf34ca0b38d45f5d765bc65cf7ca4394057cdd53169dbc6f",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11435
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9649098,
+          "hash": "0xbb1d0de78c7dddec3c9337eea5e372a862f58e24f719c837f46896ed2130b619",
+          "index_hash": "0x4ea09e9ff5cbc4d9c435d66e6b733b4776a18d03fc338eada995f6f516f5d9d2",
+          "time": 1796396443,
+          "time_iso": "2026-12-04T15:00:43.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978759,
+          "time": 1796395141,
+          "time_iso": "2026-12-04T14:39:01.000Z"
+        },
+        "status": "success",
+        "event_count": 17,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.mia-arbitrage-faktory",
+          "function_name": "arb-fak-bit-alex"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x5f0c21125e79ad51593b8391fc23d556f177c66d189a0685d94b5e47d8ba5879",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11434
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9648874,
+          "hash": "0x264986515eecd7b3f93224d0524befb2facf2228c488b2c1c6de56ffcf589697",
+          "index_hash": "0xa27af4788c436ab8cd71b16120e7befb757095d2454d7b574db35e793dbf6086",
+          "time": 1796392831,
+          "time_iso": "2026-12-04T14:00:31.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 978756,
+          "time": 1796392476,
+          "time_iso": "2026-12-04T13:54:36.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.pepe-arbitrage-faktory-v3",
+          "function_name": "arb-fak-vel-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x8661c4e81a54a91dbdf8299eefea3c8c1c404b326dc12ab9ac0cdbfd0dab5cc9",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11433
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9646698,
+          "hash": "0x0c92803343e8005b658b189850b5cd8c4a61c864c7c3f2b09242d15673dc930c",
+          "index_hash": "0x6f1cc000a2655d1414b68530870eccf3a866284ebb8cda1ce449713028e8fd4e",
+          "time": 1796360429,
+          "time_iso": "2026-12-04T05:00:29.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978707,
+          "time": 1796358247,
+          "time_iso": "2026-12-04T04:24:07.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.pepe-arbitrage-faktory-v3",
+          "function_name": "arb-fak-vel-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x2bdab1ceadd55651cd7de86fb938b1259ff4a9d1029d6e7b0a2084d77615d77c",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11432
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9646527,
+          "hash": "0xe2b914cbe6e9a225ebba8f981d684e7a5d60e7bcc9017b5bd8d10858449e0b57",
+          "index_hash": "0xa553c474d215c38b84b5624293736de1c8b9e648221f738754ad0d1fc8f42c99",
+          "time": 1796358621,
+          "time_iso": "2026-12-04T04:30:21.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978707,
+          "time": 1796358247,
+          "time_iso": "2026-12-04T04:24:07.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.pepe-arbitrage-faktory-v3",
+          "function_name": "arb-fak-vel-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x79490204f1197ebd1f650c302b843fc584211ba163eb0a9ee777db2a706f9a6e",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11431
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9646379,
+          "hash": "0x940f70172d7131583de19c796870a8bc9c668f8a003373885c2a383ab040948f",
+          "index_hash": "0x258a920de4d23f9636f5a7b2548b89899c29537ea2526776252719ed6a1e288c",
+          "time": 1796356931,
+          "time_iso": "2026-12-04T04:02:11.000Z",
+          "tx_index": 5
+        },
+        "bitcoin_block": {
+          "height": 978703,
+          "time": 1796356927,
+          "time_iso": "2026-12-04T04:02:07.000Z"
+        },
+        "status": "abort_by_response",
+        "event_count": 0,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2",
+          "function_name": "register-new-ft-contract"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x062d83857f38477a87f085a0cd973c62b591f9df1a8719b3db3506bc27a41c14",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11430
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9646379,
+          "hash": "0x940f70172d7131583de19c796870a8bc9c668f8a003373885c2a383ab040948f",
+          "index_hash": "0x258a920de4d23f9636f5a7b2548b89899c29537ea2526776252719ed6a1e288c",
+          "time": 1796356931,
+          "time_iso": "2026-12-04T04:02:11.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978703,
+          "time": 1796356927,
+          "time_iso": "2026-12-04T04:02:07.000Z"
+        },
+        "status": "abort_by_response",
+        "event_count": 0,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2",
+          "function_name": "register-new-ft-contract"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xaaa19eff29a74a0fcd8460c061bea5e1f0484277ba1c6232c1781840a1866eba",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11429
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9646370,
+          "hash": "0xf61dca4e44f5400c5a3a13e39ce07f2368d0a4c8dbb8901dfa5eb1ce077dac83",
+          "index_hash": "0xde004c388f3b2953fdcf3642d06d162aaa6becd6408301c5492a167a7efd783f",
+          "time": 1796356823,
+          "time_iso": "2026-12-04T04:00:23.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978701,
+          "time": 1796355126,
+          "time_iso": "2026-12-04T03:32:06.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.pepe-arbitrage-faktory-v3",
+          "function_name": "arb-fak-vel-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xf6db091fb1da2677d2fff7a68522b6e7b9380f9cf62b418cac37e08c3f9bb269",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11428
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9646208,
+          "hash": "0x18332b44fc58c9e9e3419a903c81a64279c3808bf31f11ad8edac498e8d51cd0",
+          "index_hash": "0x17b30ae0a47a2689e4a75ed3484c73720c24069856957ec2611ce3b09b09f37e",
+          "time": 1796355027,
+          "time_iso": "2026-12-04T03:30:27.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978699,
+          "time": 1796352187,
+          "time_iso": "2026-12-04T02:43:07.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.pepe-arbitrage-faktory-v3",
+          "function_name": "arb-fak-vel-vel"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xf06d81492b198bd4c1cc5128c38768735f7a739f7a6e7885e35b0d70b40c996a",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11427
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9646204,
+          "hash": "0x512f97fa1138bc546a753061a2fff80c69d29264e99f1488218fdefe7132156b",
+          "index_hash": "0x412fe925595757ea15a69504a3c7ccfe3153200f5e66e3938b48f535371a4dfe",
+          "time": 1796354982,
+          "time_iso": "2026-12-04T03:29:42.000Z",
+          "tx_index": 6
+        },
+        "bitcoin_block": {
+          "height": 978699,
+          "time": 1796352187,
+          "time_iso": "2026-12-04T02:43:07.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2",
+          "function_name": "set-daily-cap"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x17700a0bf601832b6e08d11a3ea90e7cd10dc98769ed62aeb24e93d38f0013b1",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11426
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9646204,
+          "hash": "0x512f97fa1138bc546a753061a2fff80c69d29264e99f1488218fdefe7132156b",
+          "index_hash": "0x412fe925595757ea15a69504a3c7ccfe3153200f5e66e3938b48f535371a4dfe",
+          "time": 1796354982,
+          "time_iso": "2026-12-04T03:29:42.000Z",
+          "tx_index": 5
+        },
+        "bitcoin_block": {
+          "height": 978699,
+          "time": 1796352187,
+          "time_iso": "2026-12-04T02:43:07.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2",
+          "function_name": "register-new-ft-contract"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x13bd0deade585f66aec869a3a8e5e11d9e1bc63f30143123bbeb6fe3290db1ce",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11425
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9646204,
+          "hash": "0x512f97fa1138bc546a753061a2fff80c69d29264e99f1488218fdefe7132156b",
+          "index_hash": "0x412fe925595757ea15a69504a3c7ccfe3153200f5e66e3938b48f535371a4dfe",
+          "time": 1796354982,
+          "time_iso": "2026-12-04T03:29:42.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978699,
+          "time": 1796352187,
+          "time_iso": "2026-12-04T02:43:07.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2",
+          "function_name": "set-daily-cap"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x5e715e23cff133bff2ed0aecafd812c5df7465d6afcf4693e7c7683a6a914f05",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11424
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9646203,
+          "hash": "0xb3798a8d5ba474e51c3bf44e6ea8e84736c79a577c5683a50963859c6d396d72",
+          "index_hash": "0xa742fa2388241b82ef759f83f566dd1941749c2fe38309b640002cbf1f9e4192",
+          "time": 1796354966,
+          "time_iso": "2026-12-04T03:29:26.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978699,
+          "time": 1796352187,
+          "time_iso": "2026-12-04T02:43:07.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2",
+          "function_name": "register-new-ft-contract"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xced8230731e04cfe4bdef15c903f517534f5b93f1dc3bc6a5c11432441f1f5c9",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11423
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9645704,
+          "hash": "0xca42e0a95291acdf6878e34af9c57eb5b83f78a6dba4715105bbc67c24ab67ac",
+          "index_hash": "0x0d85675d176de1796717d9949be24577b46c83271e5ad87feb21669fa4d0eff2",
+          "time": 1796347490,
+          "time_iso": "2026-12-04T01:24:50.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978685,
+          "time": 1796347150,
+          "time_iso": "2026-12-04T01:19:10.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2",
+          "function_name": "set-daily-cap"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xd646baadf9810fd66c7593cccda2a8da2918724aa8f4b0966a639d3c279f5474",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11422
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9645703,
+          "hash": "0x9efd5f73a92b4d500554d20513e79a17939a9fcfb7e03fa74d52ca513e4bef2d",
+          "index_hash": "0x041741739eaa7844052a77ea70f5a1c757a2e82f380b976340b00c1c80dfcc6a",
+          "time": 1796347474,
+          "time_iso": "2026-12-04T01:24:34.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978685,
+          "time": 1796347150,
+          "time_iso": "2026-12-04T01:19:10.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2",
+          "function_name": "set-guardian"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xed9e7c99c17e9fb689bc632618d0667b4c71206f8e68f265d1d3905d3ab1cc3c",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11421
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9645702,
+          "hash": "0x21b17bbe12947cce59015a206e4bcb21935be2dd2a9d0de278779a0015e3ae6e",
+          "index_hash": "0xb5d03c8ea8ff1d08f93db2707e8dd04297e1ee6b59a4336951518dc2ab06d5ac",
+          "time": 1796347461,
+          "time_iso": "2026-12-04T01:24:21.000Z",
+          "tx_index": 0
+        },
+        "bitcoin_block": {
+          "height": 978685,
+          "time": 1796347150,
+          "time_iso": "2026-12-04T01:19:10.000Z"
+        },
+        "status": "success",
+        "event_count": 0,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2",
+          "function_name": "update-miner"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xf4b148477ae6160d6fa44c5b5a0a7563020b2a45242aabf6d79885c0b4726df9",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11420
+        },
+        "sponsor": null,
+        "fee_rate": "100000",
+        "block": {
+          "height": 9645699,
+          "hash": "0x904cee32792bbf9e0b4528f7b09189756aac4e8cc0f01e87c1663cb790add1ce",
+          "index_hash": "0x5752b3a0a9d34eff68f904c81445a13a862f1fb26237f0982bf711d0eb02b606",
+          "time": 1796347413,
+          "time_iso": "2026-12-04T01:23:33.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 978685,
+          "time": 1796347150,
+          "time_iso": "2026-12-04T01:19:10.000Z"
+        },
+        "status": "success",
+        "event_count": 0,
+        "type": "smart_contract",
+        "smart_contract": {
+          "clarity_version": 6,
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-bridge-v2"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "100000",
+          "received": "0",
+          "net": "-100000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x13e59fa19d084eceb77e8ad73d9080407b928986871dc2405d91f2d123198d4c",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11419
+        },
+        "sponsor": null,
+        "fee_rate": "30000",
+        "block": {
+          "height": 9645617,
+          "hash": "0xa5a323477277c5ef6453be6c3a1150e8c3d71deaa15f43b8b2dfdf2f6597d3b5",
+          "index_hash": "0x2e1900da3627c3b83a9e46d53fd2908224dcce4cfb77d2308b053668863486e8",
+          "time": 1796346028,
+          "time_iso": "2026-12-04T01:00:28.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 978681,
+          "time": 1796345548,
+          "time_iso": "2026-12-04T00:52:28.000Z"
+        },
+        "status": "success",
+        "event_count": 14,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.mia-arbitrage-faktory",
+          "function_name": "arb-alex-vel-fak"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "30000",
+          "received": "0",
+          "net": "-30000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x13ae0bcf46559584a5dd2ae032ec5c47dc248b18e5b75ea983d94278e4eaf714",
+        "sender": {
+          "address": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22",
+          "nonce": 11418
+        },
+        "sponsor": null,
+        "fee_rate": "10000",
+        "block": {
+          "height": 9645122,
+          "hash": "0x270a25d82643a2f2e8153180382c2305f6e8465c9fb9e42d87f805a1c3774c19",
+          "index_hash": "0xe6b758127ff6338dd57bdf8f0fe934581a2a6e65574a37755984a43fd2d6e3e7",
+          "time": 1796337688,
+          "time_iso": "2026-12-03T22:41:28.000Z",
+          "tx_index": 5
+        },
+        "bitcoin_block": {
+          "height": 978668,
+          "time": 1796335622,
+          "time_iso": "2026-12-03T22:07:02.000Z"
+        },
+        "status": "success",
+        "event_count": 1,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.juice-net-subnet",
+          "function_name": "set-daily-cap"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "10000",
+          "received": "0",
+          "net": "-10000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": false,
+        "nft": false
+      }
+    }
+  ]
+}
