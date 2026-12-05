@@ -25,7 +25,7 @@ import {
 } from "@stacks/transactions";
 import { NETWORK } from "../services/x402.service.js";
 import { getWalletAddress } from "../services/x402.service.js";
-import { getHiroApi } from "../services/hiro-api.js";
+import { getHiroApi, HiroApiError } from "../services/hiro-api.js";
 import { getStackingService } from "../services/stacking.service.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 
@@ -265,25 +265,32 @@ async function readStackingPosition(walletAddress: string): Promise<ProtocolPosi
 async function getWalletBalances(
   walletAddress: string
 ): Promise<{ stxMicroStx: number; sbtcSats: number }> {
-  const res = await fetch(
-    `${MAINNET_HIRO_API}/extended/v1/address/${walletAddress}/balances`
-  );
-  if (!res.ok) {
+  const hiro = getHiroApi("mainnet");
+  let stxMicroStx = 0;
+  let sbtcSats = 0;
+
+  try {
+    const [stx, fungibleTokens] = await Promise.all([
+      hiro.getStxBalance(walletAddress),
+      hiro.getFungibleTokenBalances(walletAddress),
+    ]);
+
+    stxMicroStx = parseInt(stx.balance ?? "0", 10);
+    const sbtcKey = Object.keys(fungibleTokens ?? {}).find((k) =>
+      k.toLowerCase().includes("sbtc")
+    );
+    sbtcSats = sbtcKey
+      ? parseInt(fungibleTokens[sbtcKey]?.balance ?? "0", 10)
+      : 0;
+  } catch (error) {
+    const status = error instanceof HiroApiError ? `HTTP ${error.status} - ` : "";
     throw new Error(
-      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${res.status}`
+      `Failed to fetch wallet balances for ${walletAddress}: ${status}${
+        error instanceof Error ? error.message : String(error)
+      }`
     );
   }
-  const data = (await res.json()) as {
-    stx?: { balance?: string };
-    fungible_tokens?: Record<string, { balance?: string }>;
-  };
-  const stxMicroStx = parseInt(data.stx?.balance ?? "0", 10);
-  const sbtcKey = Object.keys(data.fungible_tokens ?? {}).find((k) =>
-    k.toLowerCase().includes("sbtc")
-  );
-  const sbtcSats = sbtcKey
-    ? parseInt(data.fungible_tokens?.[sbtcKey]?.balance ?? "0", 10)
-    : 0;
+
   return { stxMicroStx, sbtcSats };
 }
 

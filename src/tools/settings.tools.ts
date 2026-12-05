@@ -148,7 +148,7 @@ Get a free API key at https://platform.hiro.so/`,
     {
       description: `Point all Stacks API requests at a custom node instead of the default Hiro API.
 Use this if you run your own stacks-blockchain-api node (default port 3999) or use a third-party provider.
-The URL should serve the same /v2/ and /extended/v1/ endpoints as api.hiro.so.
+The URL should serve the same /v2/, /extended/v1/ and /extended/v3/ endpoints as api.hiro.so.
 Example: http://localhost:3999`,
       inputSchema: z.object({
         url: z

@@ -20,7 +20,7 @@ export interface SenderHold {
 export interface SenderHoldChain {
   getNonceInfo(address: string): Promise<{
     last_mempool_tx_nonce: number | null;
-    last_executed_tx_nonce: number;
+    last_executed_tx_nonce: number | null;
     detected_mempool_nonces: number[];
   }>;
   getTransactionStatus(txid: string): Promise<{ status: string }>;
@@ -53,7 +53,9 @@ export async function assertNoSenderHold(address: string, chain: SenderHoldChain
   const pending =
     nonces.detected_mempool_nonces.length > 0 ||
     (nonces.last_mempool_tx_nonce !== null &&
-      nonces.last_mempool_tx_nonce > nonces.last_executed_tx_nonce);
+      // A null last_executed_tx_nonce means nothing has confirmed yet, which
+      // the numeric comparison below reads as 0.
+      nonces.last_mempool_tx_nonce > (nonces.last_executed_tx_nonce ?? 0));
   if (pending) {
     throw new Error(
       `Not signing a new payment: payment ${hold.paymentId} failed with sender_nonce_duplicate ` +

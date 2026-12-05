@@ -14,16 +14,19 @@ import type { Network } from "../config/networks.js";
  */
 export async function getSbtcBalance(address: string, network: Network): Promise<bigint> {
   const hiro = getHiroApi(network);
-  const balances = await hiro.getAccountBalances(address);
+  // Only the fungible balances are needed here. v3 splits the balance
+  // endpoints per asset type, so asking for the whole account would also pull
+  // the STX and NFT balances this helper never reads.
+  const balances = await hiro.getFungibleTokenBalances(address);
 
   // Use network-specific sBTC token contract
   const sbtcToken = getContracts(network).SBTC_TOKEN;
-  const sbtcKey = Object.keys(balances.fungible_tokens || {}).find((key) =>
+  const sbtcKey = Object.keys(balances || {}).find((key) =>
     key.startsWith(sbtcToken)
   );
 
-  if (sbtcKey && balances.fungible_tokens[sbtcKey]) {
-    return BigInt(balances.fungible_tokens[sbtcKey].balance);
+  if (sbtcKey && balances[sbtcKey]) {
+    return BigInt(balances[sbtcKey].balance);
   }
 
   return 0n;

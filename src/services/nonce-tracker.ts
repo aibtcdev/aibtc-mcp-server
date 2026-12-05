@@ -58,7 +58,7 @@ export interface NonceHealthSnapshot {
   };
   chain: {
     possibleNextNonce: number;
-    lastExecutedNonce: number;
+    lastExecutedNonce: number | null;
     lastMempoolNonce: number | null;
     missingNonces: number[];
     mempoolNonces: number[];
