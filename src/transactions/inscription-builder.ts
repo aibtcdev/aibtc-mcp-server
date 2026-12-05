@@ -8,6 +8,7 @@
  */
 
 import * as btc from "@scure/btc-signer";
+import { hex } from "@scure/base";
 import { p2tr_ord_reveal } from "micro-ordinals";
 import type { Network } from "../config/networks.js";
 import {
@@ -16,7 +17,7 @@ import {
   P2TR_OUTPUT_VBYTES,
   TX_OVERHEAD_VBYTES,
   DUST_THRESHOLD,
-  P2TR_INPUT_BASE_VBYTES,
+  P2TR_INPUT_NONWITNESS_VBYTES,
   WITNESS_OVERHEAD_VBYTES,
   RBF_SEQUENCE,
 } from "../config/bitcoin-constants.js";
@@ -265,14 +266,9 @@ export function buildCommitTransaction(
   const p2trReveal = deriveRevealScript({ inscription, senderPubKey, network });
   const btcNetwork = getBtcNetwork(network);
 
-  // Estimate reveal transaction size to determine commit amount
-  // Reveal tx: 1 input (Taproot with inscription witness) + 1 output (recipient)
-  // The witness includes the inscription data plus script & control-block overhead
-  const revealInputSize = P2TR_INPUT_BASE_VBYTES;
-  const revealWitnessSize =
-    Math.ceil((inscription.body.length / 4) * 1.25) + WITNESS_OVERHEAD_VBYTES;
-  const revealTxSize = TX_OVERHEAD_VBYTES + revealInputSize + revealWitnessSize + P2TR_OUTPUT_VBYTES;
-  const revealFee = Math.ceil(revealTxSize * feeRate);
+  // Size the reveal with the same estimate buildRevealTransaction charges, so
+  // the commit locks exactly that fee plus the output below.
+  const revealFee = Math.ceil(estimateRevealVsize(p2trReveal) * feeRate);
 
   // Amount to send to reveal address (must cover reveal fee + dust for output)
   const revealAmount = revealFee + DUST_THRESHOLD + 1000; // Extra padding for reveal output
@@ -369,14 +365,43 @@ export function buildCommitTransaction(
 }
 
 /**
- * Witness vbytes of a reveal script's tapLeafScript (inscription data plus
- * control block). Shared by the plain and child reveal size estimates.
+ * Compressed secp256k1 generator point. A reveal script's size does not depend
+ * on the key it commits to, so fee estimates made without the wallet's key
+ * derive the script with this one.
+ */
+export const SIZING_PUBKEY = hex.decode(
+  "0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
+);
+
+/** Size of the CompactSize length prefix in front of a witness item. */
+function compactSizeBytes(length: number): number {
+  if (length < 0xfd) return 1;
+  if (length <= 0xffff) return 3;
+  return 5;
+}
+
+/**
+ * Witness vbytes of the reveal input's script-path spend: one signature, the
+ * leaf script and the control block, each with its length prefix, plus the
+ * item count. Shared by the plain and child reveal size estimates.
+ *
+ * A script-path spend reveals exactly one leaf, so the script must have
+ * exactly one; anything else would be priced wrong and is refused.
  */
 export function revealWitnessVsize(revealScript: ReturnType<typeof btc.p2tr>): number {
-  const tapLeafScriptSize = revealScript.tapLeafScript
-    ? revealScript.tapLeafScript.reduce((sum, [_, s]) => sum + s.length + 33, 0)
-    : 0;
-  return Math.ceil(tapLeafScriptSize / 4) + WITNESS_OVERHEAD_VBYTES;
+  const leaves = revealScript.tapLeafScript;
+  if (!leaves || leaves.length !== 1) {
+    throw new Error(
+      `Reveal script must have exactly one tapscript leaf to size its witness, ` +
+        `got ${leaves ? leaves.length : "none"}.`
+    );
+  }
+  const [controlBlock, scriptWithVersion] = leaves[0];
+  // tapLeafScript holds the leaf script followed by its 1-byte leaf version
+  const scriptLength = scriptWithVersion.length - 1;
+  const controlBlockLength = 33 + 32 * controlBlock.merklePath.length;
+  const leafBytes = compactSizeBytes(scriptLength) + scriptLength + controlBlockLength;
+  return WITNESS_OVERHEAD_VBYTES + leafBytes / 4;
 }
 
 /**
@@ -386,11 +411,11 @@ export function revealWitnessVsize(revealScript: ReturnType<typeof btc.p2tr>): n
  * can agree on the fee ceiling.
  */
 export function estimateRevealVsize(revealScript: ReturnType<typeof btc.p2tr>): number {
-  return (
+  return Math.ceil(
     TX_OVERHEAD_VBYTES +
-    P2TR_INPUT_BASE_VBYTES +
-    revealWitnessVsize(revealScript) +
-    P2TR_OUTPUT_VBYTES
+      P2TR_INPUT_NONWITNESS_VBYTES +
+      revealWitnessVsize(revealScript) +
+      P2TR_OUTPUT_VBYTES
   );
 }
 

@@ -21,8 +21,6 @@ import {
   P2TR_OUTPUT_VBYTES,
   TX_OVERHEAD_VBYTES,
   DUST_THRESHOLD,
-  P2TR_INPUT_BASE_VBYTES,
-  WITNESS_OVERHEAD_VBYTES,
 } from "../config/bitcoin-constants.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import {
@@ -35,8 +33,14 @@ import {
   buildCommitTransaction,
   buildRevealTransaction,
   deriveRevealScript,
+  estimateRevealVsize,
+  SIZING_PUBKEY,
   type InscriptionData,
 } from "../transactions/inscription-builder.js";
+import {
+  capRevealFeeRate,
+  computeMaxRevealFeeRate,
+} from "../transactions/child-inscription-builder.js";
 import { signBtcTransaction } from "../transactions/bitcoin-builder.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
 
@@ -146,15 +150,13 @@ export function registerOrdinalsTools(server: McpServer): void {
           P2WPKH_OUTPUT_VBYTES;
         const commitFee = Math.ceil(commitSize * actualFeeRate);
 
-        // Reveal tx size (1 input with inscription witness + 1 output)
-        const revealWitnessSize =
-          Math.ceil((body.length / 4) * 1.25) + WITNESS_OVERHEAD_VBYTES;
-        const revealSize =
-          TX_OVERHEAD_VBYTES +
-          P2TR_INPUT_BASE_VBYTES +
-          revealWitnessSize +
-          P2TR_OUTPUT_VBYTES;
-        const revealFee = Math.ceil(revealSize * actualFeeRate);
+        // Reveal fee from the same estimate inscribe's commit locks
+        const revealScript = deriveRevealScript({
+          inscription: { contentType, body },
+          senderPubKey: SIZING_PUBKEY,
+          network: NETWORK,
+        });
+        const revealFee = Math.ceil(estimateRevealVsize(revealScript) * actualFeeRate);
 
         // Amount locked in reveal output
         const revealAmount = revealFee + DUST_THRESHOLD + 1000;
@@ -344,7 +346,10 @@ export function registerOrdinalsTools(server: McpServer): void {
         feeRate: z
           .union([z.enum(["fast", "medium", "slow"]), z.number().positive()])
           .optional()
-          .describe("Fee rate for reveal tx (default: medium)"),
+          .describe(
+            "Fee rate for reveal tx (default: medium). A named tier is capped at the most " +
+              "the commit output can pay; a number above that is refused."
+          ),
       }),
     },
     async ({ commitTxid, revealAmount, contentType, contentBase64, contentSha256, feeRate }) => {
@@ -405,21 +410,21 @@ export function registerOrdinalsTools(server: McpServer): void {
         };
 
         // Get fee rate
-        let actualFeeRate: number;
+        let resolvedFeeRate: number;
         if (typeof feeRate === "string") {
           const fees = await mempoolApi.getFeeEstimates();
           switch (feeRate) {
             case "fast":
-              actualFeeRate = fees.fastestFee;
+              resolvedFeeRate = fees.fastestFee;
               break;
             case "slow":
-              actualFeeRate = fees.hourFee;
+              resolvedFeeRate = fees.hourFee;
               break;
             default:
-              actualFeeRate = fees.halfHourFee;
+              resolvedFeeRate = fees.halfHourFee;
           }
         } else {
-          actualFeeRate = feeRate || (await mempoolApi.getFeeEstimates()).halfHourFee;
+          resolvedFeeRate = feeRate || (await mempoolApi.getFeeEstimates()).halfHourFee;
         }
 
         // Derive the reveal script deterministically from inscription + sender key
@@ -428,6 +433,17 @@ export function registerOrdinalsTools(server: McpServer): void {
           inscription,
           senderPubKey: account.btcPublicKey,
           network: NETWORK,
+        });
+
+        // The commit locked the reveal fee at its own rate plus 1,000 sats of
+        // padding. Cap a named tier at what that output can pay; refuse an
+        // explicit rate above it.
+        const maxRevealFeeRate = computeMaxRevealFeeRate(revealAmount, p2trReveal);
+        const { feeRate: actualFeeRate, clamped: feeRateClamped } = capRevealFeeRate({
+          requested: feeRate,
+          resolvedFeeRate,
+          maxRevealFeeRate,
+          revealAmount,
         });
 
         // Build reveal transaction
@@ -462,8 +478,16 @@ export function registerOrdinalsTools(server: McpServer): void {
           reveal: {
             txid: revealTxid,
             fee: revealResult.fee,
+            feeRate: actualFeeRate,
+            maxRevealFeeRate,
             explorerUrl: revealExplorerUrl,
           },
+          feeRateNote: feeRateClamped
+            ? `The live "${feeRate ?? "medium"}" rate was ${resolvedFeeRate} sat/vB, above the ` +
+              `${maxRevealFeeRate} sat/vB the commit output can pay, so the reveal was sent at ` +
+              `${actualFeeRate} sat/vB. It may confirm slowly; wait, or CPFP it from a ` +
+              `wallet that won't spend the inscription output.`
+            : undefined,
           recipientAddress: sessionInfo.taprootAddress,
           note: "Inscription will appear at the recipient address once the reveal transaction confirms.",
         });
