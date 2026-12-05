@@ -56,6 +56,10 @@ export interface StxBalance {
   lock_tx_id: string;
   burnchain_lock_height: number;
   burnchain_unlock_height: number;
+  estimated_balance?: string;
+  pending_balance_inbound?: string;
+  pending_balance_outbound?: string;
+  total_fees_sent?: string;
 }
 
 export interface TokenBalance {
@@ -425,33 +429,161 @@ export class HiroApiService {
   }
 
   async getStxBalance(address: string): Promise<StxBalance> {
-    return this.fetch<StxBalance>(`/extended/v1/address/${address}/stx`);
+    // Migrated to Hiro v3: /extended/v3/principals/{address}/balances/stx
+    const v3 = await this.fetch<{ balance: string; available: string; locked: string | null; mempool: string | null }>(
+      `/extended/v3/principals/${address}/balances/stx`
+    );
+    return {
+      balance: v3.balance,
+      total_sent: "0",
+      total_received: "0",
+      locked: v3.locked || "0",
+      lock_height: 0,
+      lock_tx_id: "",
+      burnchain_lock_height: 0,
+      burnchain_unlock_height: 0,
+      estimated_balance: v3.balance,
+      pending_balance_inbound: "0",
+      pending_balance_outbound: "0",
+      total_fees_sent: "0",
+    };
   }
 
   async getAccountBalances(address: string): Promise<AccountBalances> {
-    return this.fetch<AccountBalances>(`/extended/v1/address/${address}/balances`);
+    // Migrated to Hiro v3: requires combining stx and ft (paginated) endpoints
+    const [stxRes, ftRes] = await Promise.all([
+      this.fetch<{ balance: string; available: string; locked: string | null; mempool: string | null }>(
+        `/extended/v3/principals/${address}/balances/stx`
+      ),
+      this.fetchAllFtPages(address),
+    ]);
+
+    const fungible_tokens: Record<string, TokenBalance> = {};
+    for (const ft of ftRes) {
+      fungible_tokens[ft.asset_identifier] = {
+        balance: ft.balance,
+        total_sent: "0",
+        total_received: "0",
+      };
+    }
+
+    return {
+      stx: {
+        balance: stxRes.balance,
+        total_sent: "0",
+        total_received: "0",
+        locked: stxRes.locked || "0",
+        lock_height: 0,
+        lock_tx_id: "",
+        burnchain_lock_height: 0,
+        burnchain_unlock_height: 0,
+        estimated_balance: stxRes.balance,
+        pending_balance_inbound: "0",
+        pending_balance_outbound: "0",
+        total_fees_sent: "0",
+      },
+      fungible_tokens,
+      non_fungible_tokens: {},
+    };
+  }
+
+  private async fetchAllFtPages(address: string): Promise<Array<{ asset_identifier: string; balance: string }>> {
+    const results: Array<{ asset_identifier: string; balance: string }> = [];
+    let cursor: string | null = null;
+    const limit = 100;
+
+    while (true) {
+      const params = new URLSearchParams();
+      params.set("limit", limit.toString());
+      if (cursor) params.set("cursor", cursor);
+
+      const res = await this.fetch<{
+        total: number;
+        limit: number;
+        cursor: { next: string | null; previous: string | null; current: string | null };
+        results: Array<{ asset_identifier: string; balance: string }>;
+      }>(`/extended/v3/principals/${address}/balances/ft?${params.toString()}`);
+
+      results.push(...res.results);
+
+      if (!res.cursor.next) break;
+      cursor = res.cursor.next;
+    }
+
+    return results;
   }
 
   async getAccountTransactions(
     address: string,
     options?: { limit?: number; offset?: number; type?: string[] }
   ): Promise<{ limit: number; offset: number; total: number; results: Transaction[] }> {
+    // Migrated to Hiro v3: /extended/v3/principals/{address}/transactions
     const params = new URLSearchParams();
     if (options?.limit) params.set("limit", options.limit.toString());
     if (options?.offset) params.set("offset", options.offset.toString());
     if (options?.type) options.type.forEach((t) => params.append("type", t));
 
     const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/address/${address}/transactions${query}`);
+    const v3Res = await this.fetch<{
+      total: number;
+      limit: number;
+      cursor: { next: string | null; previous: string | null; current: string | null };
+      results: Array<{ transaction: any }>;
+    }>(`/extended/v3/principals/${address}/transactions${query}`);
+
+    // Transform v3 format to v1-compatible Transaction[]
+    const results: Transaction[] = v3Res.results.map((item) => {
+      const tx = item.transaction;
+      return {
+        tx_id: tx.tx_id,
+        nonce: tx.sender?.nonce || 0,
+        fee_rate: tx.fee_rate,
+        sender_address: tx.sender?.address || "",
+        sponsored: !!tx.sponsor,
+        post_condition_mode: "deny", // v3 doesn't include this
+        post_conditions: tx.post_conditions || [],
+        anchor_mode: tx.anchor_mode || "on_chain_only",
+        tx_status: tx.status,
+        receipt_time: tx.block?.time ? Math.floor(new Date(tx.block.time).getTime() / 1000) : 0,
+        receipt_time_iso: tx.block?.time_iso || "",
+        tx_type: tx.type,
+        block_hash: tx.block?.hash,
+        block_height: tx.block?.height,
+        burn_block_time: tx.bitcoin_block?.time,
+        canonical: tx.block?.canonical,
+        tx_result: tx.tx_result,
+      };
+    });
+
+    return {
+      limit: v3Res.limit,
+      offset: options?.offset || 0,
+      total: v3Res.total,
+      results,
+    };
   }
 
   async getAccountNonce(address: string): Promise<number> {
-    const info = await this.getAccountInfo(address);
-    return info.nonce;
+    // Migrated to v3 nonces endpoint
+    const nonceInfo = await this.getNonceInfo(address);
+    return nonceInfo.possible_next_nonce;
   }
 
   async getNonceInfo(address: string): Promise<NonceInfo> {
-    return this.fetch<NonceInfo>(`/extended/v1/address/${address}/nonces`);
+    // Migrated to Hiro v3: /extended/v3/principals/{address}/nonces
+    const v3 = await this.fetch<{
+      next_nonce: number;
+      last_confirmed_nonce: number | null;
+      mempool: { last_nonce: number | null; pending_nonces: number[]; missing_nonces: number[] };
+    }>(`/extended/v3/principals/${address}/nonces`);
+
+    return {
+      last_mempool_tx_nonce: v3.mempool.last_nonce,
+      last_executed_tx_nonce: v3.last_confirmed_nonce || 0,
+      possible_next_nonce: v3.next_nonce,
+      detected_missing_nonces: v3.mempool.missing_nonces || [],
+      detected_mempool_nonces: v3.mempool.pending_nonces || [],
+    };
   }
 
   // ==========================================================================
@@ -707,6 +839,7 @@ export class HiroApiService {
   }
 
   async getStackerInfo(address: string): Promise<unknown> {
+    // stx_inbound not yet in v3; v2 endpoint still works
     return this.fetch(`/extended/v1/address/${address}/stx_inbound`);
   }
 

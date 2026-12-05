@@ -681,31 +681,40 @@ export function registerPillarTools(server: McpServer): void {
 
         const walletAddress = session.walletAddress;
 
-        // Fetch balances directly from Hiro API
-        const balanceRes = await fetch(
-          `https://api.hiro.so/extended/v1/address/${walletAddress}/balances`
-        );
-
+        // Fetch balances from Hiro v3 API (paginated FT)
         let sbtcBalance = 0;
         let zsbtcBalance = 0;
 
-        if (balanceRes.ok) {
-          const balanceData = await balanceRes.json();
-
-          // sBTC balance (wallet balance)
-          const sbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("sbtc-token")
+        try {
+          const ftRes = await fetch(
+            `https://api.hiro.so/extended/v3/principals/${walletAddress}/balances/ft?limit=100`
           );
-          if (sbtcKey) {
-            sbtcBalance = parseInt(balanceData.fungible_tokens[sbtcKey].balance) || 0;
+          if (ftRes.ok) {
+            const ftData = await ftRes.json();
+            for (const ft of ftData.results || []) {
+              if (ft.asset_identifier.includes("sbtc-token")) {
+                sbtcBalance = parseInt(ft.balance) || 0;
+              }
+              if (ft.asset_identifier.includes("zsbtc")) {
+                zsbtcBalance = parseInt(ft.balance) || 0;
+              }
+            }
           }
-
-          // zsBTC balance (collateral in Zest)
-          const zsbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("zsbtc")
+        } catch (e) {
+          // fallback: try single page
+          const ftRes = await fetch(
+            `https://api.hiro.so/extended/v3/principals/${walletAddress}/balances/ft`
           );
-          if (zsbtcKey) {
-            zsbtcBalance = parseInt(balanceData.fungible_tokens[zsbtcKey].balance) || 0;
+          if (ftRes.ok) {
+            const ftData = await ftRes.json();
+            for (const ft of ftData.results || []) {
+              if (ft.asset_identifier.includes("sbtc-token")) {
+                sbtcBalance = parseInt(ft.balance) || 0;
+              }
+              if (ft.asset_identifier.includes("zsbtc")) {
+                zsbtcBalance = parseInt(ft.balance) || 0;
+              }
+            }
           }
         }
 
