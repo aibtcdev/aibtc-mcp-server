@@ -265,24 +265,49 @@ async function readStackingPosition(walletAddress: string): Promise<ProtocolPosi
 async function getWalletBalances(
   walletAddress: string
 ): Promise<{ stxMicroStx: number; sbtcSats: number }> {
-  const res = await fetch(
-    `${MAINNET_HIRO_API}/extended/v1/address/${walletAddress}/balances`
+  // Hiro v3 splits balances per asset class: STX on its own endpoint,
+  // fungible tokens as a cursor-paginated list. Rebuild the two values
+  // this helper returns from those.
+  const stxRes = await fetch(
+    `${MAINNET_HIRO_API}/extended/v3/principals/${walletAddress}/balances/stx`
   );
-  if (!res.ok) {
+  if (!stxRes.ok) {
     throw new Error(
-      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${res.status}`
+      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${stxRes.status}`
     );
   }
-  const data = (await res.json()) as {
-    stx?: { balance?: string };
-    fungible_tokens?: Record<string, { balance?: string }>;
-  };
-  const stxMicroStx = parseInt(data.stx?.balance ?? "0", 10);
-  const sbtcKey = Object.keys(data.fungible_tokens ?? {}).find((k) =>
+  const stxData = (await stxRes.json()) as { balance?: string };
+  const stxMicroStx = parseInt(stxData.balance ?? "0", 10);
+
+  const fungible_tokens: Record<string, { balance?: string }> = {};
+  let ftCursor: string | null = null;
+  do {
+    const ftUrl = new URL(
+      `${MAINNET_HIRO_API}/extended/v3/principals/${walletAddress}/balances/ft`
+    );
+    ftUrl.searchParams.set("limit", "50");
+    if (ftCursor) ftUrl.searchParams.set("cursor", ftCursor);
+    const ftRes = await fetch(ftUrl);
+    if (!ftRes.ok) {
+      throw new Error(
+        `Failed to fetch wallet balances for ${walletAddress}: HTTP ${ftRes.status}`
+      );
+    }
+    const ftPage = (await ftRes.json()) as {
+      cursor?: { next: string | null };
+      results?: Array<{ asset_identifier: string; balance: string }>;
+    };
+    for (const holding of ftPage.results ?? []) {
+      fungible_tokens[holding.asset_identifier] = { balance: holding.balance };
+    }
+    ftCursor = ftPage.cursor?.next ?? null;
+  } while (ftCursor);
+
+  const sbtcKey = Object.keys(fungible_tokens).find((k) =>
     k.toLowerCase().includes("sbtc")
   );
   const sbtcSats = sbtcKey
-    ? parseInt(data.fungible_tokens?.[sbtcKey]?.balance ?? "0", 10)
+    ? parseInt(fungible_tokens[sbtcKey]?.balance ?? "0", 10)
     : 0;
   return { stxMicroStx, sbtcSats };
 }
