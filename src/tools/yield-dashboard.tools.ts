@@ -265,25 +265,46 @@ async function readStackingPosition(walletAddress: string): Promise<ProtocolPosi
 async function getWalletBalances(
   walletAddress: string
 ): Promise<{ stxMicroStx: number; sbtcSats: number }> {
-  const res = await fetch(
-    `${MAINNET_HIRO_API}/extended/v1/address/${walletAddress}/balances`
+  // v3 splits balances per asset and paginates the FT list with a cursor, so
+  // read STX on its own and walk the FT cursor to find the sBTC row.
+  const stxRes = await fetch(
+    `${MAINNET_HIRO_API}/extended/v3/principals/${walletAddress}/balances/stx`
   );
-  if (!res.ok) {
+  if (!stxRes.ok) {
     throw new Error(
-      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${res.status}`
+      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${stxRes.status}`
     );
   }
-  const data = (await res.json()) as {
-    stx?: { balance?: string };
-    fungible_tokens?: Record<string, { balance?: string }>;
-  };
-  const stxMicroStx = parseInt(data.stx?.balance ?? "0", 10);
-  const sbtcKey = Object.keys(data.fungible_tokens ?? {}).find((k) =>
-    k.toLowerCase().includes("sbtc")
-  );
-  const sbtcSats = sbtcKey
-    ? parseInt(data.fungible_tokens?.[sbtcKey]?.balance ?? "0", 10)
-    : 0;
+  const stxData = (await stxRes.json()) as { balance?: string };
+  const stxMicroStx = parseInt(stxData.balance ?? "0", 10);
+
+  let sbtcSats = 0;
+  let cursor: string | null = null;
+  do {
+    const params = new URLSearchParams({ limit: "200" });
+    if (cursor) params.set("cursor", cursor);
+    const ftRes = await fetch(
+      `${MAINNET_HIRO_API}/extended/v3/principals/${walletAddress}/balances/ft?${params.toString()}`
+    );
+    if (!ftRes.ok) {
+      throw new Error(
+        `Failed to fetch token balances for ${walletAddress}: HTTP ${ftRes.status}`
+      );
+    }
+    const page = (await ftRes.json()) as {
+      results?: Array<{ asset_identifier?: string; balance?: string }>;
+      cursor?: { next?: string | null };
+    };
+    const sbtcRow = (page.results ?? []).find((row) =>
+      (row.asset_identifier ?? "").toLowerCase().includes("sbtc")
+    );
+    if (sbtcRow) {
+      sbtcSats = parseInt(sbtcRow.balance ?? "0", 10);
+      break;
+    }
+    cursor = page.cursor?.next ?? null;
+  } while (cursor);
+
   return { stxMicroStx, sbtcSats };
 }
 

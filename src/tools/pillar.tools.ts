@@ -681,32 +681,50 @@ export function registerPillarTools(server: McpServer): void {
 
         const walletAddress = session.walletAddress;
 
-        // Fetch balances directly from Hiro API
-        const balanceRes = await fetch(
-          `https://api.hiro.so/extended/v1/address/${walletAddress}/balances`
-        );
+        // Fetch token balances directly from the Hiro API. v3 paginates FT
+        // balances with a cursor, so walk it and index by asset identifier.
+        const fungibleTokens: Record<string, { balance: string }> = {};
+        let cursor: string | null = null;
+        try {
+          do {
+            const params = new URLSearchParams({ limit: "200" });
+            if (cursor) params.set("cursor", cursor);
+            const balanceRes = await fetch(
+              `https://api.hiro.so/extended/v3/principals/${walletAddress}/balances/ft?${params.toString()}`
+            );
+            if (!balanceRes.ok) break;
+            const page = (await balanceRes.json()) as {
+              results?: Array<{ asset_identifier?: string; balance?: string }>;
+              cursor?: { next?: string | null };
+            };
+            for (const row of page.results ?? []) {
+              if (row.asset_identifier) {
+                fungibleTokens[row.asset_identifier] = { balance: row.balance ?? "0" };
+              }
+            }
+            cursor = page.cursor?.next ?? null;
+          } while (cursor);
+        } catch {
+          // Balance lookup failed, continue with zeros
+        }
 
         let sbtcBalance = 0;
         let zsbtcBalance = 0;
 
-        if (balanceRes.ok) {
-          const balanceData = await balanceRes.json();
+        // sBTC balance (wallet balance)
+        const sbtcKey = Object.keys(fungibleTokens).find((k) =>
+          k.includes("sbtc-token")
+        );
+        if (sbtcKey) {
+          sbtcBalance = parseInt(fungibleTokens[sbtcKey].balance) || 0;
+        }
 
-          // sBTC balance (wallet balance)
-          const sbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("sbtc-token")
-          );
-          if (sbtcKey) {
-            sbtcBalance = parseInt(balanceData.fungible_tokens[sbtcKey].balance) || 0;
-          }
-
-          // zsBTC balance (collateral in Zest)
-          const zsbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("zsbtc")
-          );
-          if (zsbtcKey) {
-            zsbtcBalance = parseInt(balanceData.fungible_tokens[zsbtcKey].balance) || 0;
-          }
+        // zsBTC balance (collateral in Zest)
+        const zsbtcKey = Object.keys(fungibleTokens).find((k) =>
+          k.includes("zsbtc")
+        );
+        if (zsbtcKey) {
+          zsbtcBalance = parseInt(fungibleTokens[zsbtcKey].balance) || 0;
         }
 
         // Fetch BTC price for USD values
