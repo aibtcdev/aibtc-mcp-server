@@ -83,6 +83,72 @@ export interface AccountBalances {
   non_fungible_tokens: Record<string, { count: number; total_sent: number; total_received: number }>;
 }
 
+// ============================================================================
+// v3 API response types (https://docs.hiro.so/en/apis/stacks-blockchain-api/v1-to-v3-migration)
+// ============================================================================
+
+interface V3Cursor {
+  next: string | null;
+  previous: string | null;
+  current: string | null;
+}
+
+interface V3Page<T> {
+  limit: number;
+  total: number;
+  cursor: V3Cursor;
+  results: T[];
+}
+
+interface V3StxBalance {
+  balance: string;
+  available: string;
+  locked: {
+    amount: string;
+    lock_tx_id: string | null;
+    stacks_lock_height: number | null;
+    burn_lock_height: number | null;
+    burn_unlock_height: number | null;
+    pox_version: number | null;
+  } | null;
+  mempool: {
+    estimated_balance: string;
+    inbound: string;
+    outbound: string;
+  } | null;
+}
+
+interface V3FtBalance {
+  asset_identifier: string;
+  balance: string;
+}
+
+interface V3NonceInfo {
+  next_nonce: number;
+  last_confirmed_nonce: number;
+  mempool: {
+    last_nonce: number | null;
+    pending_nonces: number[];
+    missing_nonces: number[];
+  } | null;
+}
+
+interface V3TransactionSummary {
+  tx_id: string;
+  sender: { address: string; nonce: number };
+  sponsor: { address: string; nonce: number } | null;
+  fee_rate: string;
+  block?: { height: number; hash: string; time: number };
+  bitcoin_block?: { height: number; time: number };
+  status: string;
+  type: string;
+}
+
+interface V3PrincipalTransaction {
+  transaction: V3TransactionSummary;
+  involvement: string;
+}
+
 export interface Transaction {
   tx_id: string;
   nonce: number;
@@ -425,24 +491,123 @@ export class HiroApiService {
   }
 
   async getStxBalance(address: string): Promise<StxBalance> {
-    return this.fetch<StxBalance>(`/extended/v1/address/${address}/stx`);
+    const v3 = await this.fetch<V3StxBalance>(
+      `/extended/v3/principals/${address}/balances/stx`
+    );
+    // Map the v3 shape back onto the v1 StxBalance shape so existing callers
+    // keep reading the same fields. v3 dropped the lifetime totals and the
+    // mempool estimate still exposes balance/available for callers that want it.
+    return {
+      balance: v3.balance,
+      total_sent: "0",
+      total_received: "0",
+      locked: v3.locked?.amount ?? "0",
+      lock_height: v3.locked?.stacks_lock_height ?? 0,
+      lock_tx_id: v3.locked?.lock_tx_id ?? "",
+      burnchain_lock_height: v3.locked?.burn_lock_height ?? 0,
+      burnchain_unlock_height: v3.locked?.burn_unlock_height ?? 0,
+    };
+  }
+
+  /**
+   * Walk a cursor-paginated v3 list endpoint until the cursor is exhausted.
+   */
+  private async fetchAllPages<T>(path: string, pageSize = 200): Promise<T[]> {
+    const results: T[] = [];
+    let cursor: string | null = null;
+    // Defensive cap: a well-behaved API ends with cursor.next = null.
+    for (let page = 0; page < 1000; page++) {
+      const params = new URLSearchParams({ limit: pageSize.toString() });
+      if (cursor) params.set("cursor", cursor);
+      const response = await this.fetch<V3Page<T>>(`${path}?${params.toString()}`);
+      results.push(...response.results);
+      cursor = response.cursor?.next ?? null;
+      if (!cursor) break;
+    }
+    return results;
+  }
+
+  /**
+   * All fungible token holdings of a principal, keyed by asset identifier,
+   * in the v1 `fungible_tokens` shape. v3 paginates the list, so every page
+   * is followed until the cursor ends.
+   */
+  async getFungibleTokenBalances(
+    address: string
+  ): Promise<Record<string, TokenBalance>> {
+    const holdings = await this.fetchAllPages<V3FtBalance>(
+      `/extended/v3/principals/${address}/balances/ft`
+    );
+    const balances: Record<string, TokenBalance> = {};
+    for (const holding of holdings) {
+      balances[holding.asset_identifier] = {
+        balance: holding.balance,
+        total_sent: "0",
+        total_received: "0",
+      };
+    }
+    return balances;
   }
 
   async getAccountBalances(address: string): Promise<AccountBalances> {
-    return this.fetch<AccountBalances>(`/extended/v1/address/${address}/balances`);
+    const [stx, fungible_tokens] = await Promise.all([
+      this.getStxBalance(address),
+      this.getFungibleTokenBalances(address),
+    ]);
+    // v3 returns NFT balances as paginated instances with no per-collection
+    // counts, and no caller of this method reads non_fungible_tokens.
+    return { stx, fungible_tokens, non_fungible_tokens: {} };
   }
 
   async getAccountTransactions(
     address: string,
     options?: { limit?: number; offset?: number; type?: string[] }
   ): Promise<{ limit: number; offset: number; total: number; results: Transaction[] }> {
-    const params = new URLSearchParams();
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
-    if (options?.type) options.type.forEach((t) => params.append("type", t));
+    const limit = options?.limit ?? 20;
+    const offset = options?.offset ?? 0;
+    const wanted = offset + limit;
+    const collected: V3PrincipalTransaction[] = [];
+    let cursor: string | null = null;
+    let total = 0;
 
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/address/${address}/transactions${query}`);
+    // v3 has no offset parameter: walk pages until offset + limit entries are
+    // collected, then slice, preserving the v1 offset contract for callers.
+    for (let page = 0; page < 1000 && collected.length < wanted; page++) {
+      const params = new URLSearchParams({
+        limit: Math.min(200, wanted - collected.length).toString(),
+      });
+      if (cursor) params.set("cursor", cursor);
+      if (options?.type) options.type.forEach((t) => params.append("type", t));
+
+      const response = await this.fetch<V3Page<V3PrincipalTransaction>>(
+        `/extended/v3/principals/${address}/transactions?${params.toString()}`
+      );
+      if (page === 0) total = response.total;
+      collected.push(...response.results);
+      cursor = response.cursor?.next ?? null;
+      if (!cursor) break;
+    }
+
+    const results: Transaction[] = collected.slice(offset).map(({ transaction: tx }) => ({
+      tx_id: tx.tx_id,
+      nonce: tx.sender.nonce,
+      fee_rate: tx.fee_rate,
+      sender_address: tx.sender.address,
+      sponsored: tx.sponsor !== null,
+      post_condition_mode: "",
+      post_conditions: [],
+      anchor_mode: "",
+      tx_status: tx.status,
+      receipt_time: 0,
+      receipt_time_iso: "",
+      tx_type: tx.type,
+      block_hash: tx.block?.hash,
+      block_height: tx.block?.height,
+      burn_block_time: tx.bitcoin_block?.time,
+      canonical: true,
+    }));
+
+    return { limit, offset, total, results };
   }
 
   async getAccountNonce(address: string): Promise<number> {
@@ -451,7 +616,16 @@ export class HiroApiService {
   }
 
   async getNonceInfo(address: string): Promise<NonceInfo> {
-    return this.fetch<NonceInfo>(`/extended/v1/address/${address}/nonces`);
+    const v3 = await this.fetch<V3NonceInfo>(
+      `/extended/v3/principals/${address}/nonces`
+    );
+    return {
+      last_mempool_tx_nonce: v3.mempool?.last_nonce ?? null,
+      last_executed_tx_nonce: v3.last_confirmed_nonce,
+      possible_next_nonce: v3.next_nonce,
+      detected_missing_nonces: v3.mempool?.missing_nonces ?? [],
+      detected_mempool_nonces: v3.mempool?.pending_nonces ?? [],
+    };
   }
 
   // ==========================================================================
@@ -707,7 +881,7 @@ export class HiroApiService {
   }
 
   async getStackerInfo(address: string): Promise<unknown> {
-    return this.fetch(`/extended/v1/address/${address}/stx_inbound`);
+    return this.fetch(`/extended/v3/principals/${address}/transfers/stx/inbound`);
   }
 
   // ==========================================================================

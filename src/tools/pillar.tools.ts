@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
+import { getHiroApi } from "../services/hiro-api.js";
 import { exec } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -681,32 +682,32 @@ export function registerPillarTools(server: McpServer): void {
 
         const walletAddress = session.walletAddress;
 
-        // Fetch balances directly from Hiro API
-        const balanceRes = await fetch(
-          `https://api.hiro.so/extended/v1/address/${walletAddress}/balances`
-        );
-
+        // Fetch fungible token balances from Hiro API (v3 principals endpoints)
         let sbtcBalance = 0;
         let zsbtcBalance = 0;
 
-        if (balanceRes.ok) {
-          const balanceData = await balanceRes.json();
+        try {
+          const fungibleTokens = await getHiroApi(NETWORK).getFungibleTokenBalances(
+            walletAddress
+          );
 
           // sBTC balance (wallet balance)
-          const sbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("sbtc-token")
+          const sbtcKey = Object.keys(fungibleTokens).find((k) =>
+            k.includes("sbtc-token")
           );
           if (sbtcKey) {
-            sbtcBalance = parseInt(balanceData.fungible_tokens[sbtcKey].balance) || 0;
+            sbtcBalance = parseInt(fungibleTokens[sbtcKey].balance) || 0;
           }
 
           // zsBTC balance (collateral in Zest)
-          const zsbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
-            (k: string) => k.includes("zsbtc")
+          const zsbtcKey = Object.keys(fungibleTokens).find((k) =>
+            k.includes("zsbtc")
           );
           if (zsbtcKey) {
-            zsbtcBalance = parseInt(balanceData.fungible_tokens[zsbtcKey].balance) || 0;
+            zsbtcBalance = parseInt(fungibleTokens[zsbtcKey].balance) || 0;
           }
+        } catch {
+          // Balance fetch failed, continue without balances
         }
 
         // Fetch BTC price for USD values
