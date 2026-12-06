@@ -1,0 +1,55 @@
+{
+  "total": 17,
+  "limit": 20,
+  "cursor": {
+    "next": null,
+    "previous": "1000000000000:SP1H82REZA4A4X007YTSF47PD8DPYCEHR6F8NCBTN.vladmir-puton::PUTON",
+    "current": "1779254295:SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token"
+  },
+  "results": [
+    {
+      "asset_identifier": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token",
+      "balance": "1779254295"
+    },
+    {
+      "asset_identifier": "SP2S3EAXSRJBVQ1GQSKTM1D14C1ED8KG9H43KF0FC.Fight::Fight",
+      "balance": "1350000000"
+    },
+    {
+      "asset_identifier": "SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG.ststx-token::ststx",
+      "balance": "194370267"
+    },
+    {
+      "asset_identifier": "SPK5HH9QVYDNXNDCFH6W5AMRSR5K83ZMT4GPPK7M.scooby-doo::SCOOBY",
+      "balance": "155000000"
+    },
+    {
+      "asset_identifier": "SP1TWRN18FMT7PFJ1511BTRAFQ8E3A1EQ7BNXZKY.yachtclub::Yacht",
+      "balance": "10000000"
+    },
+    {
+      "asset_identifier": "SP32RXJSH9DX4JGMBSZG0RQS09RG2MHBCGK4H8A7D.clokten::CLOK10",
+      "balance": "10000000"
+    },
+    {
+      "asset_identifier": "SP26BVHEKMZSAKZ4PZ5SFPZVMRHDKH99D2Z38TK1Y.kiki-token::kiki",
+      "balance": "8000000"
+    },
+    {
+      "asset_identifier": "SP3M31QFF6S96215K4Y2Z9K5SGHJN384NV6YM6VM8.satoshai::satoshai",
+      "balance": "1000000"
+    },
+    {
+      "asset_identifier": "SP37WN2BYHKZ90T1ATHTCNG8EFYHS3B49KNGS02ZK.rstSTX::rstSTX",
+      "balance": "14000"
+    },
+    {
+      "asset_identifier": "SP32AEEF6WW5Y0NMJ1S8SBSZDAY8R5J32NBZFPKKZ.nope::NOT",
+      "balance": "10000"
+    },
+    {
+      "asset_identifier": "SM26NBC8SFHNW4P1Y4DFH27974P56WN86C92HPEHH.token-lqstx::lqstx",
+      "balance": "1"
+    }
+  ]
+}

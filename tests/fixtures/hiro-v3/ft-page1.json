@@ -1,0 +1,35 @@
+{
+  "total": 17,
+  "limit": 6,
+  "cursor": {
+    "next": "1779254295:SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token::sbtc-token",
+    "previous": null,
+    "current": "1000000000000:SP1H82REZA4A4X007YTSF47PD8DPYCEHR6F8NCBTN.vladmir-puton::PUTON"
+  },
+  "results": [
+    {
+      "asset_identifier": "SP1H82REZA4A4X007YTSF47PD8DPYCEHR6F8NCBTN.vladmir-puton::PUTON",
+      "balance": "1000000000000"
+    },
+    {
+      "asset_identifier": "SPAE1DZE3HPH909EARZ0FYY8KBR9JN7J3PE2G8QG.mojo::MOJO",
+      "balance": "50000000000"
+    },
+    {
+      "asset_identifier": "SP26S1RM13VP3FAFK0BEM4MXJ611JT1AQZZ89A1CK.baby-welsh::bbw",
+      "balance": "20000000000"
+    },
+    {
+      "asset_identifier": "SP32Z0ZT2KS49B3ERXNG002NWTDC9BA2SYT1EPSS0.zststx::zststx",
+      "balance": "12400000000"
+    },
+    {
+      "asset_identifier": "SP1EJYSM3PDXCFKPY09CM2M13FPS26YVTCAH0R95E.TardlexLabsTokenContract::TardlexLabs",
+      "balance": "5000000000"
+    },
+    {
+      "asset_identifier": "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.zvstBTC::zvstbtc",
+      "balance": "2490402206"
+    }
+  ]
+}

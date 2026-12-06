@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 // MCP creates intent → Opens frontend → Frontend handles signing → MCP polls for result
 import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
+import { getHiroApi } from "../services/hiro-api.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
 import { exec } from "child_process";
@@ -681,23 +682,19 @@ export function registerPillarTools(server: McpServer): void {
 
         const walletAddress = session.walletAddress;
 
-        // Fetch balances directly from Hiro API
-        const balanceRes = await fetch(
-          `https://api.hiro.so/extended/v1/address/${walletAddress}/balances`
-        );
-
+        // Fetch balances through Hiro API service (v3 principals endpoints)
         let sbtcBalance = 0;
         let zsbtcBalance = 0;
 
-        if (balanceRes.ok) {
-          const balanceData = await balanceRes.json();
+        try {
+          const balanceData = await getHiroApi("mainnet").getAccountBalances(walletAddress);
 
           // sBTC balance (wallet balance)
           const sbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(
             (k: string) => k.includes("sbtc-token")
           );
           if (sbtcKey) {
-            sbtcBalance = parseInt(balanceData.fungible_tokens[sbtcKey].balance) || 0;
+            sbtcBalance = parseInt(balanceData.fungible_tokens[sbtcKey].balance, 10) || 0;
           }
 
           // zsBTC balance (collateral in Zest)
@@ -705,8 +702,10 @@ export function registerPillarTools(server: McpServer): void {
             (k: string) => k.includes("zsbtc")
           );
           if (zsbtcKey) {
-            zsbtcBalance = parseInt(balanceData.fungible_tokens[zsbtcKey].balance) || 0;
+            zsbtcBalance = parseInt(balanceData.fungible_tokens[zsbtcKey].balance, 10) || 0;
           }
+        } catch {
+          // Balance fetch failed, continue with zero balances
         }
 
         // Fetch BTC price for USD values

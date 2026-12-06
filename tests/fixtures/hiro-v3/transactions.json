@@ -1,0 +1,143 @@
+{
+  "total": 75,
+  "limit": 3,
+  "cursor": {
+    "next": "8853654:2147483647:0",
+    "previous": null,
+    "current": "9125741:2147483647:1"
+  },
+  "results": [
+    {
+      "transaction": {
+        "tx_id": "0xbef761896ae4e8ee8e34ab702148b51695f5a2fd7ab4c5ae2607f9cde594e0c3",
+        "sender": {
+          "address": "SM3WXM7T41Q3WD7A1JW9RW31VHG2PA9PJTQCMPBX7",
+          "nonce": 17
+        },
+        "sponsor": null,
+        "fee_rate": "100000",
+        "block": {
+          "height": 9125741,
+          "hash": "0xef21dd9110127c824e8cdcbcbe7bc1dd38cbe9bdfada74785244534927503538",
+          "index_hash": "0xfcc01c556f7cf0f2bc885176676568700c4be0758f232eea3a532aff19bb3d42",
+          "time": 1791187268,
+          "time_iso": "2026-10-05T08:01:08.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 969980,
+          "time": 1791186770,
+          "time_iso": "2026-10-05T07:52:50.000Z"
+        },
+        "status": "success",
+        "event_count": 15,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.zv-engine-stbtc-0",
+          "function_name": "deposit-sbtc"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "100000",
+          "received": "0",
+          "net": "-100000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0x7a8c04efcd54ab3e67b7113697ac8ee2f75425d912cd54899b364679d529a03e",
+        "sender": {
+          "address": "SM3WXM7T41Q3WD7A1JW9RW31VHG2PA9PJTQCMPBX7",
+          "nonce": 16
+        },
+        "sponsor": null,
+        "fee_rate": "100000",
+        "block": {
+          "height": 9125729,
+          "hash": "0x9b9225a6b8a44a2edf01ad982c17710d838b101e9695c5f7f31be1d81c0688db",
+          "index_hash": "0x4e2710e73c4b71c7ca629cc9a1f2fe6373df974e17f4c9fcd7481cea6efeac84",
+          "time": 1791187064,
+          "time_iso": "2026-10-05T07:57:44.000Z",
+          "tx_index": 1
+        },
+        "bitcoin_block": {
+          "height": 969980,
+          "time": 1791186770,
+          "time_iso": "2026-10-05T07:52:50.000Z"
+        },
+        "status": "success",
+        "event_count": 13,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG.claim-all-rewards-v2",
+          "function_name": "claim-all"
+        }
+      },
+      "involvement": "sender",
+      "balance_changes": {
+        "stx": {
+          "sent": "100000",
+          "received": "0",
+          "net": "-100000"
+        }
+      },
+      "affected_balances": {
+        "stx": true,
+        "ft": true,
+        "nft": false
+      }
+    },
+    {
+      "transaction": {
+        "tx_id": "0xabd46f76a89f81479a1125bbc770017cc6270d78d884f3d0ec82dc78fcb40acd",
+        "sender": {
+          "address": "SP1HFCRKEJ8BYW4D0E3FAWHFDX8A25PPAA83HWWZ9",
+          "nonce": 209
+        },
+        "sponsor": null,
+        "fee_rate": "50000",
+        "block": {
+          "height": 8946285,
+          "hash": "0xbb62381dd7521bfc76c12f35f34c1a4cf4c9e6b0bf5c35859380eaf9127442d8",
+          "index_hash": "0x717b7c10207f0bc3e9da578905ebd44a7746b91a8eaa16ce943b57777bb5c6cc",
+          "time": 1788901239,
+          "time_iso": "2026-09-08T21:00:39.000Z",
+          "tx_index": 3
+        },
+        "bitcoin_block": {
+          "height": 966110,
+          "time": 1788901224,
+          "time_iso": "2026-09-08T21:00:24.000Z"
+        },
+        "status": "success",
+        "event_count": 224,
+        "type": "contract_call",
+        "contract_call": {
+          "contract_id": "SP1HFCRKEJ8BYW4D0E3FAWHFDX8A25PPAA83HWWZ9.dual-stacking-v3_0_0",
+          "function_name": "distribute-rewards"
+        }
+      },
+      "involvement": "affected",
+      "balance_changes": {
+        "stx": {
+          "sent": "0",
+          "received": "0",
+          "net": "0"
+        }
+      },
+      "affected_balances": {
+        "stx": false,
+        "ft": true,
+        "nft": false
+      }
+    }
+  ]
+}
