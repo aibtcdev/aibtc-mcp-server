@@ -362,7 +362,7 @@ export class HiroApiService {
     const url = `${baseUrl}${path}`;
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      ...(apiKey ? { "x-hiro-api-key": apiKey } : {}),
+      ...(apiKey ? { "x-api-key": apiKey } : {}),
       ...(options?.headers as Record<string, string>),
     };
     const response = await fetch(url, {

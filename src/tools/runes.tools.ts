@@ -87,7 +87,7 @@ async function runesApiFetch<T>(path: string): Promise<T> {
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    ...(apiKey ? { "x-hiro-api-key": apiKey } : {}),
+    ...(apiKey ? { "x-api-key": apiKey } : {}),
   };
 
   const response = await fetch(url, { headers });
