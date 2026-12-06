@@ -681,16 +681,37 @@ export function registerPillarTools(server: McpServer): void {
 
         const walletAddress = session.walletAddress;
 
-        // Fetch balances directly from Hiro API
-        const balanceRes = await fetch(
-          `https://api.hiro.so/extended/v1/address/${walletAddress}/balances`
-        );
+        // Fetch FT balances from the Hiro v3 principals endpoint (the v1
+        // v1 address balances endpoint is retired).
+        // v3 returns a cursor-paginated array, so walk it to the end and
+        // rebuild the v1 keyed-by-asset-identifier record.
+        const fungibleTokens: Record<string, { balance: string }> = {};
+        let ftCursor: string | null = null;
+        let ftOk = true;
+        do {
+          const ftUrl =
+            `https://api.hiro.so/extended/v3/principals/${walletAddress}/balances/ft?limit=100` +
+            (ftCursor ? `&cursor=${encodeURIComponent(ftCursor)}` : "");
+          const ftRes: Response = await fetch(ftUrl);
+          if (!ftRes.ok) {
+            ftOk = false;
+            break;
+          }
+          const ftPage = (await ftRes.json()) as {
+            cursor: { next: string | null };
+            results: Array<{ asset_identifier: string; balance: string }>;
+          };
+          for (const ft of ftPage.results) {
+            fungibleTokens[ft.asset_identifier] = { balance: ft.balance };
+          }
+          ftCursor = ftPage.cursor?.next ?? null;
+        } while (ftCursor);
 
         let sbtcBalance = 0;
         let zsbtcBalance = 0;
 
-        if (balanceRes.ok) {
-          const balanceData = await balanceRes.json();
+        if (ftOk) {
+          const balanceData = { fungible_tokens: fungibleTokens };
 
           // sBTC balance (wallet balance)
           const sbtcKey = Object.keys(balanceData.fungible_tokens || {}).find(

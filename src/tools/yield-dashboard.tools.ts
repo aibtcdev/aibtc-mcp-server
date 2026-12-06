@@ -265,17 +265,43 @@ async function readStackingPosition(walletAddress: string): Promise<ProtocolPosi
 async function getWalletBalances(
   walletAddress: string
 ): Promise<{ stxMicroStx: number; sbtcSats: number }> {
-  const res = await fetch(
-    `${MAINNET_HIRO_API}/extended/v1/address/${walletAddress}/balances`
+  // Hiro v3: the retired v1 /balances response is split into
+  // /balances/stx plus a cursor-paginated /balances/ft list.
+  const stxRes = await fetch(
+    `${MAINNET_HIRO_API}/extended/v3/principals/${walletAddress}/balances/stx`
   );
-  if (!res.ok) {
+  if (!stxRes.ok) {
     throw new Error(
-      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${res.status}`
+      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${stxRes.status}`
     );
   }
-  const data = (await res.json()) as {
-    stx?: { balance?: string };
-    fungible_tokens?: Record<string, { balance?: string }>;
+  const stxData = (await stxRes.json()) as { balance?: string };
+
+  const fungibleTokens: Record<string, { balance?: string }> = {};
+  let ftCursor: string | null = null;
+  do {
+    const ftRes = await fetch(
+      `${MAINNET_HIRO_API}/extended/v3/principals/${walletAddress}/balances/ft?limit=100` +
+        (ftCursor ? `&cursor=${encodeURIComponent(ftCursor)}` : "")
+    );
+    if (!ftRes.ok) {
+      throw new Error(
+        `Failed to fetch wallet balances for ${walletAddress}: HTTP ${ftRes.status}`
+      );
+    }
+    const ftPage = (await ftRes.json()) as {
+      cursor: { next: string | null };
+      results: Array<{ asset_identifier: string; balance: string }>;
+    };
+    for (const ft of ftPage.results) {
+      fungibleTokens[ft.asset_identifier] = { balance: ft.balance };
+    }
+    ftCursor = ftPage.cursor?.next ?? null;
+  } while (ftCursor);
+
+  const data = {
+    stx: { balance: stxData.balance },
+    fungible_tokens: fungibleTokens,
   };
   const stxMicroStx = parseInt(data.stx?.balance ?? "0", 10);
   const sbtcKey = Object.keys(data.fungible_tokens ?? {}).find((k) =>
