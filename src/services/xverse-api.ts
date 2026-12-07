@@ -1,0 +1,188 @@
+/**
+ * Xverse API client (https://docs.xverse.app/api) for Bitcoin Runes reads.
+ *
+ * Hiro shut down its Runes API on 2026-03-09 and pointed users here. Every
+ * Xverse endpoint needs one of:
+ * - an API key (`XVERSE_API_KEY`, sent as `x-api-key`), or
+ * - a Machine Payments Protocol (MPP) Lightning payment: the server answers
+ *   402 with `WWW-Authenticate: Payment ... method="lightning"` and a BOLT-11
+ *   invoice; the client pays it and retries with
+ *   `Authorization: Payment <base64url credential>` carrying the preimage.
+ *   https://mpp.dev/payment-methods/lightning
+ *
+ * With no key, the unlocked Lightning wallet pays (mainnet only). Each
+ * payment is booked on the sats spend ledger before it is sent, like L402.
+ */
+
+import { decodeL402Invoice } from "./x402.service.js";
+import { getLightningManager } from "./lightning-manager.js";
+import { LightningProviderClosedError } from "./lightning/provider.js";
+import { getSpendLimiter } from "./spend-limiter.js";
+import { getWalletManager } from "./wallet-manager.js";
+import type { Network } from "../config/networks.js";
+
+export const XVERSE_API_URL = "https://api.secretkeylabs.io";
+
+/** Xverse prices every call at 1 sat; refuse an invoice above this. */
+export const XVERSE_MAX_SATS_PER_CALL = 10;
+/** Routing-fee cap for one MPP payment. */
+export const XVERSE_MAX_FEE_SATS = 10;
+
+/** Parsed `WWW-Authenticate: Payment ...` challenge (all params kept for the echo). */
+export interface MppChallenge {
+  params: Record<string, string>;
+  invoice: string;
+}
+
+/**
+ * Parse an MPP `Payment` challenge for the Lightning charge intent.
+ * Returns null when the header is not one.
+ */
+export function parseMppLightningChallenge(header: string | null | undefined): MppChallenge | null {
+  if (!header) return null;
+  const m = /^\s*Payment\s+(.+)$/is.exec(header);
+  if (!m) return null;
+  const params: Record<string, string> = {};
+  const re = /([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s,]+))/g;
+  let p: RegExpExecArray | null;
+  while ((p = re.exec(m[1])) !== null) {
+    params[p[1]] = p[2] !== undefined ? p[2].replace(/\\(.)/g, "$1") : p[3];
+  }
+  if (params.method !== "lightning" || params.intent !== "charge" || !params.id || !params.request) {
+    return null;
+  }
+  let request: { methodDetails?: { invoice?: unknown } };
+  try {
+    request = JSON.parse(Buffer.from(params.request, "base64url").toString("utf8"));
+  } catch {
+    return null;
+  }
+  const invoice = request.methodDetails?.invoice;
+  if (typeof invoice !== "string" || !invoice) return null;
+  return { params, invoice };
+}
+
+/** Build the `Authorization: Payment` credential: the challenge echoed, plus the preimage. */
+export function buildMppCredential(challenge: MppChallenge, preimage: string): string {
+  const credential = { challenge: challenge.params, payload: { preimage } };
+  return `Payment ${Buffer.from(JSON.stringify(credential), "utf8").toString("base64url")}`;
+}
+
+/** What a paid call cost, reported to the caller. */
+export interface XversePayment {
+  amountSats: number;
+  feesPaidSats: number;
+}
+
+export interface XverseResult<T> {
+  data: T;
+  /** Set when the call was paid over Lightning (no API key). */
+  payment?: XversePayment;
+}
+
+function apiKey(): string | undefined {
+  const key = process.env.XVERSE_API_KEY?.trim();
+  return key ? key : undefined;
+}
+
+async function readError(response: Response): Promise<string> {
+  const text = await response.text();
+  return text.length > 500 ? `${text.slice(0, 500)}…` : text;
+}
+
+/**
+ * GET an Xverse API path. Mainnet only: Xverse serves mainnet and signet,
+ * not the testnet this server's `NETWORK=testnet` means.
+ */
+export async function xverseGet<T>(path: string, network: Network): Promise<XverseResult<T>> {
+  if (network !== "mainnet") {
+    throw new Error(
+      "The Xverse Runes API used by the runes_* read tools serves Bitcoin mainnet only (NETWORK=mainnet)."
+    );
+  }
+  const url = `${XVERSE_API_URL}${path}`;
+  const key = apiKey();
+
+  if (key) {
+    const response = await fetch(url, { headers: { "x-api-key": key } });
+    if (response.ok) return { data: (await response.json()) as T };
+    const body = await readError(response);
+    if (response.status === 401 || response.status === 403 || response.status === 402) {
+      throw new Error(
+        `Xverse API rejected XVERSE_API_KEY (${response.status}): ${body}. ` +
+          "Check the key at https://api-dashboard.xverse.app, or unset it to pay 1 sat per call over Lightning."
+      );
+    }
+    throw new Error(`Xverse API error (${response.status}): ${body}`);
+  }
+
+  const first = await fetch(url);
+  if (first.ok) return { data: (await first.json()) as T };
+  if (first.status !== 402) {
+    throw new Error(`Xverse API error (${first.status}): ${await readError(first)}`);
+  }
+
+  const challenge = parseMppLightningChallenge(first.headers.get("www-authenticate"));
+  if (!challenge) {
+    throw new Error(
+      `Xverse API returned 402 without a Lightning payment challenge: ${await readError(first)}`
+    );
+  }
+
+  const provider = getLightningManager().getProvider();
+  if (!provider) {
+    throw new Error(
+      "Xverse API needs an API key or a 1-sat Lightning payment per call. " +
+        "Set XVERSE_API_KEY (https://api-dashboard.xverse.app), or unlock the Lightning wallet " +
+        (getWalletManager().isUnlocked()
+          ? "with lightning_unlock (lightning_status shows why it is locked)."
+          : "with wallet_unlock (it unlocks a Lightning wallet derived from it) or lightning_unlock.")
+    );
+  }
+
+  const { amountSats } = decodeL402Invoice(challenge.invoice);
+  if (amountSats === 0) {
+    throw new Error("Xverse API sent an amountless invoice; refusing to pay it.");
+  }
+  if (amountSats > XVERSE_MAX_SATS_PER_CALL) {
+    throw new Error(
+      `Xverse API asked ${amountSats} sats for one call (cap ${XVERSE_MAX_SATS_PER_CALL}); refusing to pay.`
+    );
+  }
+
+  // Book amount + the fee cap before paying; kept if the payment throws
+  // (it may have routed), released only when it provably was not sent.
+  const addr = getWalletManager().getActiveAccount()?.address ?? "__lightning__";
+  const limiter = getSpendLimiter();
+  const reservation = await limiter.reserve(
+    [{ unit: "sats", amount: BigInt(amountSats + XVERSE_MAX_FEE_SATS) }],
+    addr
+  );
+  const payProvider = getLightningManager().getProvider();
+  if (!payProvider) {
+    await limiter.release(reservation);
+    throw new Error("The Lightning wallet was locked before the Xverse invoice was paid; nothing was sent.");
+  }
+
+  let payment: { preimage: string; feesPaid: number };
+  try {
+    payment = await payProvider.payInvoice(challenge.invoice, XVERSE_MAX_FEE_SATS);
+  } catch (err) {
+    if (err instanceof LightningProviderClosedError) await limiter.release(reservation);
+    throw new Error(
+      `Xverse API Lightning payment failed: ${err instanceof Error ? err.message : String(err)}`
+    );
+  }
+  const paid: XversePayment = { amountSats, feesPaidSats: payment.feesPaid };
+
+  const retry = await fetch(url, {
+    headers: { Authorization: buildMppCredential(challenge, payment.preimage) },
+  });
+  if (!retry.ok) {
+    throw new Error(
+      `Xverse API refused the paid request (${retry.status}) after ${amountSats} sat ` +
+        `(+${payment.feesPaid} fee) was paid: ${await readError(retry)}`
+    );
+  }
+  return { data: (await retry.json()) as T, payment: paid };
+}
