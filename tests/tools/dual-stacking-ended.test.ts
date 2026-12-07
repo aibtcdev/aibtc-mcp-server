@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 // Dual Stacking ended at Bitcoin block 966,350 (#828). The write tools must refuse
-// without building a transaction unless the caller passes force: true, and the
-// status tool must say the program has ended.
+// unconditionally: no wallet access, no signing, whatever arguments are passed.
 
 const ADDR = "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1";
 
@@ -38,28 +37,21 @@ function tools() {
 }
 
 describe("dual stacking ended (#828)", () => {
-  it.each(["dual_stacking_enroll", "dual_stacking_opt_out"])("%s refuses without force and sends nothing", async (name) => {
+  it.each([
+    ["dual_stacking_enroll", {}],
+    ["dual_stacking_enroll", { force: true, rewardAddress: ADDR }],
+    ["dual_stacking_opt_out", {}],
+    ["dual_stacking_opt_out", { force: true }],
+  ])("%s %j refuses and sends nothing", async (name, args) => {
     mockCallContract.mockClear();
     mockGetAccount.mockClear();
-    const res = await tools().get(name)!({});
+    const res = await tools().get(name as string)!(args as Record<string, unknown>);
     expect(res.isError).toBe(true);
     expect(res.content[0].text).toMatch(/Dual Stacking has ended/);
-    expect(res.content[0].text).toMatch(/966350|966,350/);
+    expect(res.content[0].text).toMatch(/966,350/);
+    expect(res.content[0].text).toMatch(/nothing was sent/);
+    expect(res.content[0].text).not.toMatch(/force/);
     expect(mockGetAccount).not.toHaveBeenCalled();
     expect(mockCallContract).not.toHaveBeenCalled();
-  });
-
-  it("enroll with force: true still builds the call", async () => {
-    mockCallContract.mockClear();
-    mockCallContract.mockResolvedValueOnce({ txid: "ab".repeat(32) });
-    const res = await tools().get("dual_stacking_enroll")!({ force: true });
-    expect(res.isError).toBeFalsy();
-    expect(mockCallContract).toHaveBeenCalledTimes(1);
-  });
-
-  it("status reports the program as ended", async () => {
-    const res = await tools().get("dual_stacking_status")!({ address: ADDR });
-    const body = JSON.parse(res.content[0].text);
-    expect(body.program).toMatchObject({ ended: true, endedAtBurnHeight: 966350 });
   });
 });

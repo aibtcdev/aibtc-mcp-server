@@ -59,7 +59,7 @@ export const TOOL_GROUPS = {
   sbtc: "sBTC deposit/withdraw, Styx BTC→sBTC",
   bitcoin: "Bitcoin L1 UTXOs, mempool watch",
   lightning: "Lightning (Spark) wallet and L402 payments",
-  stacking: "PoX stacking, dual stacking, StackSpot",
+  stacking: "PoX stacking, StackSpot, Dual Stacking history (ended)",
   defi: "ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics",
   pillar: "Pillar smart wallet",
   ordinals: "Inscriptions, runes, PSBT, ordinals marketplace/P2P, taproot multisig",
