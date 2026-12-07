@@ -96,9 +96,10 @@ export class NftService {
       }
       return null;
     } catch (error) {
-      // 4xx means the contract doesn't implement get-owner (or rejects the
-      // call) — that is "no owner". Network/server failures must surface.
-      if (error instanceof HiroApiError && error.status < 500) {
+      // 400/404 means the contract doesn't implement get-owner (or rejects the
+      // call) — that is "no owner". Auth (401/403, e.g. a rejected Hiro key),
+      // rate-limit and server failures must surface.
+      if (error instanceof HiroApiError && (error.status === 400 || error.status === 404)) {
         return null;
       }
       throw error;
@@ -132,9 +133,9 @@ export class NftService {
         }
       }
     } catch (error) {
-      // 4xx means the contract doesn't implement get-last-token-id —
-      // supply is simply unknown. Network/server failures must surface.
-      if (!(error instanceof HiroApiError && error.status < 500)) {
+      // 400/404 means the contract doesn't implement get-last-token-id —
+      // supply is simply unknown. Auth, rate-limit and server failures surface.
+      if (!(error instanceof HiroApiError && (error.status === 400 || error.status === 404))) {
         throw error;
       }
     }

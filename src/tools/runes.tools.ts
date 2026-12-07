@@ -25,7 +25,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { NETWORK, getApiBaseUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
-import { getHiroApiKey } from "../utils/storage.js";
+import { hiroKeyHeaders, hiroKeyRejectedMessage } from "../services/hiro-api.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { MempoolApi, getMempoolAddressUrl, getMempoolTxUrl } from "../services/mempool-api.js";
 import { UnisatIndexer, type UnisatRuneUtxo } from "../services/unisat-indexer.js";
@@ -81,19 +81,22 @@ function formatRuneAmount(amount: string, divisibility: number, symbol: string):
 // ---------------------------------------------------------------------------
 
 async function runesApiFetch<T>(path: string): Promise<T> {
-  const apiKey = (await getHiroApiKey()) || process.env.HIRO_API_KEY || "";
   const baseUrl = getApiBaseUrl(NETWORK);
   const url = `${baseUrl}${path}`;
+  const key = await hiroKeyHeaders(url);
 
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    ...(apiKey ? { "x-api-key": apiKey } : {}),
+    ...key.headers,
   };
 
   const response = await fetch(url, { headers });
 
   if (!response.ok) {
     const errorText = await response.text();
+    if (key.keySource && (response.status === 401 || response.status === 403)) {
+      throw new Error(`Runes: ${hiroKeyRejectedMessage(response.status, errorText, key.keySource)}`);
+    }
     throw new Error(`Hiro Runes API error (${response.status}): ${errorText}`);
   }
 
