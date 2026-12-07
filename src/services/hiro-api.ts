@@ -34,6 +34,42 @@ export class HiroApiError extends Error {
   }
 }
 
+/**
+ * Resolve the Hiro API key (stored key first, then HIRO_API_KEY) and the header
+ * to send it in. Hiro reads the key from `x-api-key`
+ * (https://docs.hiro.so/en/resources/guides/api-keys). The key is attached only
+ * when the request goes to a hiro.so host, so a custom Stacks API URL
+ * (set_stacks_api_url) never receives it.
+ */
+export async function hiroKeyHeaders(
+  url: string
+): Promise<{ headers: Record<string, string>; keySource: "stored" | "env" | null }> {
+  const host = new URL(url).hostname;
+  if (host !== "hiro.so" && !host.endsWith(".hiro.so")) {
+    return { headers: {}, keySource: null };
+  }
+  const stored = await getHiroApiKey();
+  const apiKey = stored || process.env.HIRO_API_KEY || "";
+  if (!apiKey) return { headers: {}, keySource: null };
+  return { headers: { "x-api-key": apiKey }, keySource: stored ? "stored" : "env" };
+}
+
+/**
+ * Message for a 401/403 on a request that carried a Hiro key: Hiro refuses an
+ * invalid or revoked key outright, so the key is the likely cause.
+ */
+export function hiroKeyRejectedMessage(
+  status: number,
+  body: string,
+  keySource: "stored" | "env"
+): string {
+  const where =
+    keySource === "stored"
+      ? "the key saved in ~/.aibtc/config.json (replace it with set_hiro_api_key or remove it with delete_hiro_api_key)"
+      : "the HIRO_API_KEY environment variable (fix or unset it in the MCP client config)";
+  return `Hiro API error (${status}): ${body}. Hiro rejected the API key: check ${where}. Requests without a key work at the public rate limit.`;
+}
+
 /** True when the error is an expected "resource does not exist" response. */
 export function isNotFoundError(error: unknown): boolean {
   return error instanceof HiroApiError && error.status === 404;
@@ -357,12 +393,12 @@ export class HiroApiService {
    * Extracted to enable retry logic in the main fetch() method.
    */
   private async attemptFetch<T>(path: string, options?: RequestInit): Promise<T> {
-    const apiKey = (await getHiroApiKey()) || process.env.HIRO_API_KEY || "";
     const baseUrl = (await getStacksApiUrl()) || this.defaultBaseUrl;
     const url = `${baseUrl}${path}`;
+    const key = await hiroKeyHeaders(url);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      ...(apiKey ? { "x-hiro-api-key": apiKey } : {}),
+      ...key.headers,
       ...(options?.headers as Record<string, string>),
     };
     const response = await fetch(url, {
@@ -382,7 +418,9 @@ export class HiroApiService {
 
       const errorText = await response.text();
       throw new HiroApiError(
-        `Hiro API error (${response.status}): ${errorText}`,
+        key.keySource && (response.status === 401 || response.status === 403)
+          ? hiroKeyRejectedMessage(response.status, errorText, key.keySource)
+          : `Hiro API error (${response.status}): ${errorText}`,
         response.status
       );
     }
