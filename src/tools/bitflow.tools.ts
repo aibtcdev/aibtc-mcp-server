@@ -4,7 +4,7 @@ import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.
 import { getBitflowService, type BitflowService } from "../services/bitflow.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse, resolveFee } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 
 const HIGH_IMPACT_THRESHOLD = 0.05; // 5%
 
@@ -553,7 +553,7 @@ Note: Bitflow is only available on mainnet.`,
         }
 
         const account = await getAccount();
-        const resolvedFee = await resolveFee(fee, NETWORK, "contract_call");
+        const resolvedFee = await resolveFeeSetting(fee, NETWORK, "contract_call");
         const result = await bitflowService.swap(
           account,
           tokenX,

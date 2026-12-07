@@ -6,7 +6,14 @@
  * fee estimates from the Stacks mempool.
  */
 
-import { fetchFeeEstimate, type StacksTransactionWire } from "@stacks/transactions";
+import {
+  fetchFeeEstimateTransaction,
+  fetchFeeEstimateTransfer,
+  serializePayloadBytes,
+  estimateTransactionByteLength,
+  type StacksTransactionWire,
+} from "@stacks/transactions";
+import { bytesToHex } from "@stacks/common";
 import { getHiroApi, type MempoolFeePriorities, type MempoolFeeResponse } from "../services/hiro-api.js";
 import { getStacksNetwork, type Network } from "../config/networks.js";
 
@@ -182,20 +189,54 @@ const ESTIMATE_MARGIN_NUM = 5n;
 const ESTIMATE_MARGIN_DEN = 4n;
 
 /**
+ * A fee as callers pass it down to the transaction builders: an exact amount in
+ * micro-STX, or a preset the builder prices from the node's estimate for the
+ * transaction once it exists.
+ */
+export type FeeSetting = bigint | FeePreset;
+
+/** The node's low/medium/high estimates (5th/50th/95th percentile of recent block fee rates) for one transaction. */
+async function fetchNodeEstimates(
+  transaction: StacksTransactionWire,
+  network: Network
+): Promise<Record<FeePreset, bigint>> {
+  const stacksNetwork = getStacksNetwork(network);
+  try {
+    const estimations = await fetchFeeEstimateTransaction({
+      payload: bytesToHex(serializePayloadBytes(transaction.payload)),
+      estimatedLength: estimateTransactionByteLength(transaction),
+      network: stacksNetwork,
+    });
+    return {
+      low: BigInt(estimations[0].fee),
+      medium: BigInt(estimations[1].fee),
+      high: BigInt(estimations[2].fee),
+    };
+  } catch (error) {
+    // Early in a node's life it has no cost estimate; stacks.js falls back to the flat transfer rate.
+    // stacks.js does not export the error class, only its name.
+    if (!(error instanceof Error && error.name === "NoEstimateAvailableError")) throw error;
+    const flat = await fetchFeeEstimateTransfer({ transaction, network: stacksNetwork });
+    return { low: flat, medium: flat, high: flat };
+  }
+}
+
+/**
  * Size a fee to one specific transaction.
  *
  * Asks the node (`POST /v2/fees/transaction`) to price the actual payload
- * (its execution cost and byte length) and takes the medium estimate, which on
- * mainnet is ~180 uSTX for an STX transfer and a few hundred for a token
- * transfer call. The mempool tiers behind `resolveFee("medium")` describe what
- * other senders are paying per type, and a few heavy payers push the
- * contract_call tier past 50,000 uSTX, so they overpay ~100x for light calls.
+ * (its execution cost and byte length) and takes the estimate for the preset
+ * (default `medium`). On mainnet that is ~180 uSTX for an STX transfer and a few
+ * hundred for a token transfer call. The mempool tiers behind `resolveFee`
+ * describe what other senders are paying per type, and a few heavy payers push
+ * the contract_call tier past 50,000 uSTX, so they overpay ~100x for light calls.
  *
  * The estimate already tracks network load: the node prices the payload's cost
  * at a rate taken from the last few blocks (weighted 5th/50th/95th percentile
  * of the fee rates paid, with unused block space counted at the minimum rate),
  * so it rises when blocks fill and falls to the relay minimum when they don't.
- * It looks back a handful of blocks, so a sudden spike is priced one block late.
+ * It looks back a handful of blocks, so a sudden spike is priced one block late;
+ * `high` is the 95th percentile of those blocks, for when speed matters.
  *
  * The result is the estimate plus 25%, never below the type floor or the
  * transaction's own byte length (the 1 uSTX/byte relay minimum), never above
@@ -203,22 +244,21 @@ const ESTIMATE_MARGIN_DEN = 4n;
  * by {@link resolveFee}.
  *
  * @param transaction - The built transaction, any fee and nonce (only the payload and length are priced)
+ * @param preset - Which node estimate to use
  */
 export async function estimateFeeForTransaction(
   transaction: StacksTransactionWire,
   network: Network,
-  txType: Exclude<FeeTxType, "all"> = "contract_call"
+  txType: Exclude<FeeTxType, "all"> = "contract_call",
+  preset: FeePreset = "medium"
 ): Promise<bigint> {
   const clamps = FEE_CLAMPS[txType];
   const byteLength = BigInt(transaction.serializeBytes().byteLength);
   const floor = byteLength > clamps.floor ? byteLength : clamps.floor;
 
   try {
-    const estimate = await fetchFeeEstimate({
-      transaction,
-      network: getStacksNetwork(network),
-    });
-    return clampFee((BigInt(estimate) * ESTIMATE_MARGIN_NUM) / ESTIMATE_MARGIN_DEN, floor, clamps.ceiling);
+    const estimate = (await fetchNodeEstimates(transaction, network))[preset];
+    return clampFee((estimate * ESTIMATE_MARGIN_NUM) / ESTIMATE_MARGIN_DEN, floor, clamps.ceiling);
   } catch (error) {
     const fallbackFee = floor * 2n;
     console.error(
@@ -226,4 +266,23 @@ export async function estimateFeeForTransaction(
     );
     return fallbackFee;
   }
+}
+
+/**
+ * Tool-level fee resolution for the builders that price from the node.
+ *
+ * A numeric string is an exact amount, clamped to the type's floor/ceiling like
+ * {@link resolveFee}. A preset is passed through untouched: it can only be
+ * priced against the transaction itself, which the builder constructs later
+ * (see {@link estimateFeeForTransaction}). Undefined stays undefined (the
+ * builder then uses `medium`).
+ */
+export async function resolveFeeSetting(
+  fee: string | undefined,
+  network: Network,
+  txType: FeeTxType = "all"
+): Promise<FeeSetting | undefined> {
+  if (!fee) return undefined;
+  if (isFeePreset(fee)) return fee.toLowerCase() as FeePreset;
+  return resolveFee(fee, network, txType);
 }

@@ -14,8 +14,8 @@ import { getContracts, parseContractId, type Network } from "../config/index.js"
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
 import { sponsoredContractCall } from "../transactions/sponsor-builder.js";
 import { createFungiblePostCondition } from "../transactions/post-conditions.js";
-import { resolveDefaultFee } from "../utils/fee.js";
 import { satsToSbtcString } from "../utils/formatting.js";
+import type { FeeSetting } from "../utils/fee.js";
 
 // ============================================================================
 // Types
@@ -89,15 +89,15 @@ export class SbtcService {
 
   /**
    * Transfer sBTC to a recipient
-   * @param fee Optional fee in micro-STX. If omitted, the sbtc_transfer clamp
-   *            is used rather than callContract's contract_call default.
+   * @param fee Optional fee: micro-STX or a low/medium/high preset. If omitted,
+   *            the node's medium estimate, clamped as an sbtc_transfer.
    */
   async transfer(
     account: Account,
     recipient: string,
     amount: bigint,
     memo?: string,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const sbtcContract = this.contracts.SBTC_TOKEN;
@@ -125,6 +125,7 @@ export class SbtcService {
       functionName: "transfer",
       functionArgs,
       postConditions: [postCondition],
+      feeType: "sbtc_transfer" as const,
       ...(fee !== undefined && { fee }),
     };
 
@@ -132,10 +133,7 @@ export class SbtcService {
       return sponsoredContractCall(account, contractCallOptions, this.network);
     }
 
-    return callContract(account, {
-      ...contractCallOptions,
-      fee: fee ?? (await resolveDefaultFee(this.network, "sbtc_transfer")),
-    });
+    return callContract(account, contractCallOptions);
   }
 
   /**
@@ -185,7 +183,7 @@ export class SbtcService {
     amount: bigint,
     maxFee: bigint,
     recipient: SbtcWithdrawalRecipient,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const withdrawalContract = this.contracts.SBTC_WITHDRAWAL;
@@ -218,6 +216,7 @@ export class SbtcService {
       functionName: "initiate-withdrawal-request",
       functionArgs,
       postConditions: [postCondition],
+      feeType: "sbtc_transfer" as const,
       ...(fee !== undefined && { fee }),
     };
 

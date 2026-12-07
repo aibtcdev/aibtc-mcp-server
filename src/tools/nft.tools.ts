@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getNftService } from "../services/nft.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse, resolveFee } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 
 export function registerNftTools(server: McpServer): void {
   // Get NFT holdings
@@ -93,7 +93,7 @@ export function registerNftTools(server: McpServer): void {
       try {
         const nftService = getNftService(NETWORK);
         const account = await getAccount();
-        const resolvedFee = await resolveFee(fee, NETWORK, "contract_call");
+        const resolvedFee = await resolveFeeSetting(fee, NETWORK, "contract_call");
         const result = await nftService.transfer(account, contractId, tokenId, recipient, resolvedFee);
 
         return createJsonResponse({

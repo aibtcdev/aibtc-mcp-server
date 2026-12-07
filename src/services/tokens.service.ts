@@ -3,7 +3,7 @@ import { HiroApiService, getHiroApi, FungibleTokenHolding } from "./hiro-api.js"
 import { parseContractId, getWellKnownTokens, getContracts, type Network } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
 import { createFungiblePostCondition } from "../transactions/post-conditions.js";
-import { resolveDefaultFee } from "../utils/fee.js";
+import type { FeeSetting } from "../utils/fee.js";
 
 // ============================================================================
 // Types
@@ -121,7 +121,7 @@ export class TokensService {
     recipient: string,
     amount: bigint,
     memo?: string,
-    fee?: bigint
+    fee?: FeeSetting
   ): Promise<TransferResult> {
     const contractId = this.resolveToken(tokenContractOrSymbol);
     const { address: contractAddress, name: contractName } = parseContractId(contractId);
@@ -160,11 +160,10 @@ export class TokensService {
       postConditions: [postCondition],
       // A plain sBTC transfer gets the sbtc_transfer clamp, not the
       // contract_call default that callContract would apply.
-      ...(fee !== undefined
-        ? { fee }
-        : contractId === getContracts(this.network).SBTC_TOKEN && {
-            fee: await resolveDefaultFee(this.network, "sbtc_transfer"),
-          }),
+      ...(fee !== undefined && { fee }),
+      ...(contractId === getContracts(this.network).SBTC_TOKEN && {
+        feeType: "sbtc_transfer" as const,
+      }),
     });
   }
 

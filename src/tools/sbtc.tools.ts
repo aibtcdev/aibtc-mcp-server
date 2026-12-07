@@ -5,7 +5,7 @@ import { getSbtcService } from "../services/sbtc.service.js";
 import { getSbtcDepositService } from "../services/sbtc-deposit.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { getContracts, parseContractId } from "../config/contracts.js";
-import { createJsonResponse, createErrorResponse, resolveFee } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 import { satsToSbtcString } from "../utils/formatting.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { MempoolApi, getMempoolTxUrl } from "../services/mempool-api.js";
@@ -73,7 +73,7 @@ Example: To send 0.001 sBTC, use amount "100000" (satoshis).`,
       try {
         const sbtcService = getSbtcService(NETWORK);
         const account = await getAccount();
-        const resolvedFee = await resolveFee(fee, NETWORK, "sbtc_transfer");
+        const resolvedFee = await resolveFeeSetting(fee, NETWORK, "sbtc_transfer");
         const result = await sbtcService.transfer(account, recipient, BigInt(amount), memo, resolvedFee, sponsored);
 
         const btcAmount = satsToSbtcString(amount);
@@ -112,7 +112,7 @@ Example: To send 0.001 sBTC, use amount "100000" (satoshis).`,
 
     const sbtcService = getSbtcService(NETWORK);
     const account = await getAccount();
-    const resolvedFee = await resolveFee(fee, NETWORK, "contract_call");
+    const resolvedFee = await resolveFeeSetting(fee, NETWORK, "contract_call");
     const recipientTuple = btcAddressToPoxAddr(btcRecipientAddress, NETWORK);
 
     const result = await sbtcService.initiateWithdrawal(
