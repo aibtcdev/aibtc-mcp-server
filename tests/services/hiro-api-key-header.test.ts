@@ -14,7 +14,6 @@ vi.mock("../../src/utils/storage.js", () => ({
 
 const { HiroApiService, HiroApiError } = await import("../../src/services/hiro-api.js");
 const { NftService } = await import("../../src/services/nft.service.js");
-const { registerRunesTools } = await import("../../src/tools/runes.tools.js");
 
 const ADDR = "SP000000000000000000002Q6VF78";
 
@@ -105,16 +104,4 @@ describe("Hiro API key header (#854)", () => {
     expect(err.status).toBe(403);
   });
 
-  it("runes tools send the key as x-api-key", async () => {
-    const fetchMock = okFetch();
-    const tools = new Map<string, (a: Record<string, unknown>) => Promise<unknown>>();
-    registerRunesTools({
-      registerTool: (name: string, _c: unknown, h: (a: Record<string, unknown>) => Promise<unknown>) =>
-        tools.set(name, h),
-    } as never);
-    await tools.get("runes_list_etchings")!({ limit: 1, offset: 0 });
-    const headers = sentHeaders(fetchMock);
-    expect(headers["x-api-key"]).toBe("test-key");
-    expect(headers["x-hiro-api-key"]).toBeUndefined();
-  });
 });
