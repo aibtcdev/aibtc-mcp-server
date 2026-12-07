@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.83.2](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.1...mcp-server-v1.83.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **hiro:** send API key as x-api-key, only to Hiro, and explain a rejected key ([#855](https://github.com/aibtcdev/aibtc-mcp-server/issues/855)) ([1da5560](https://github.com/aibtcdev/aibtc-mcp-server/commit/1da5560a9408eaa93c988244a76655a50442bd76))
+
 ## [1.83.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.0...mcp-server-v1.83.1) (2026-12-07)
 
 
