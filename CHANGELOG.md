@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.83.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.0...mcp-server-v1.83.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dual-stacking:** refuse enroll/opt-out and mark status as ended ([#839](https://github.com/aibtcdev/aibtc-mcp-server/issues/839)) ([a92fe7f](https://github.com/aibtcdev/aibtc-mcp-server/commit/a92fe7f96dba37c5f7c569a71b5d7123b84c2821))
+
 ## [1.83.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.82.1...mcp-server-v1.83.0) (2026-12-04)
 
 
