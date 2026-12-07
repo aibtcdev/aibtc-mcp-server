@@ -36,7 +36,6 @@ export const SPEND_TOOLS: ReadonlySet<string> = new Set([
   // Stacking / PoX
   "stack_stx",
   "extend_stacking",
-  "dual_stacking_enroll",
   // Zest lending
   "zest_supply",
   "zest_borrow",
