@@ -26,7 +26,7 @@ vi.mock("@stacks/transactions", async (importOriginal) => {
 
 vi.mock("../../src/utils/fee.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/utils/fee.js")>();
-  return { ...actual, resolveDefaultFee: async () => FEE };
+  return { ...actual, resolveDefaultFee: async () => FEE, estimateFeeForTransaction: async () => FEE };
 });
 
 vi.mock("../../src/services/hiro-api.js", async (importOriginal) => {
@@ -50,7 +50,7 @@ vi.mock("../../src/utils/relay-health.js", () => ({
 const ADDRESS = "SP000000000000000000002Q6VF78";
 const account = {
   address: ADDRESS,
-  privateKey: "not-used",
+  privateKey: "00".repeat(31) + "0101",
   network: "testnet" as const,
 };
 const SBTC = TESTNET_CONTRACTS.SBTC_TOKEN as `${string}.${string}`;

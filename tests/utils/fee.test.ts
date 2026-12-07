@@ -187,8 +187,8 @@ describe("fee utility", () => {
       } as any);
       const { resolveDefaultFee } = await import("../../src/utils/fee.js");
       const result = await resolveDefaultFee("mainnet", "contract_call");
-      // Fallback: floor (3000) × medium multiplier (2) = 6000
-      expect(result).toBe(6000n);
+      // Fallback: floor (500) × medium multiplier (2) = 1000
+      expect(result).toBe(1000n);
     });
   });
 
@@ -209,7 +209,7 @@ describe("fee utility", () => {
       },
       contract_call: {
         no_priority: 1000,
-        low_priority: 1000, // Below floor (3000)
+        low_priority: 300, // Below floor (500)
         medium_priority: 50000,
         high_priority: 200000, // Above ceiling (50000)
       },
@@ -235,14 +235,14 @@ describe("fee utility", () => {
         expect(result).toBe(180n); // Clamped from 50
       });
 
-      it("should clamp contract_call low fee to floor (3000)", async () => {
+      it("should clamp contract_call low fee to floor (500)", async () => {
         const result = await resolveFee("low", "mainnet", "contract_call");
-        expect(result).toBe(3000n); // Clamped from 1000
+        expect(result).toBe(500n); // Clamped from 300
       });
 
       it("should not raise sbtc_transfer low fee to the contract_call floor", async () => {
         const result = await resolveFee("low", "mainnet", "sbtc_transfer");
-        expect(result).toBe(1000n); // contract_call low 1000, above the 500 floor
+        expect(result).toBe(500n); // contract_call low 300, raised to the sbtc_transfer 500 floor
       });
 
       it("should clamp smart_contract low fee to floor (10000)", async () => {

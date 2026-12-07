@@ -145,7 +145,7 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
         fee: z
           .string()
           .optional()
-          .describe("Optional fee: 'low' | 'medium' | 'high' preset or micro-STX amount. Clamped to 50,000 uSTX max for contract calls. If omitted, medium-priority fee is auto-resolved. Ignored when sponsored=true."),
+          .describe("Optional fee: 'low' | 'medium' | 'high' preset or micro-STX amount. Clamped to 50,000 uSTX max for contract calls. If omitted, the fee is sized to this call from the node's estimate for its payload (a light call costs a few hundred uSTX); the presets use the mempool tiers instead, which describe what other senders pay and run far higher. Ignored when sponsored=true."),
         sponsored: sponsoredSchema,
       }),
     },
@@ -212,7 +212,7 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
         fee: z
           .string()
           .optional()
-          .describe("Optional fee: 'low' | 'medium' | 'high' preset or micro-STX amount. Clamped to 50,000 uSTX max for deployments. If omitted, medium-priority fee is auto-resolved. Ignored when sponsored=true."),
+          .describe("Optional fee: 'low' | 'medium' | 'high' preset or micro-STX amount. Clamped to 50,000 uSTX max for deployments. If omitted, the fee is sized from the node's estimate for the deploy payload (deploys are priced high by the node and usually hit the cap). Ignored when sponsored=true."),
         sponsored: sponsoredSchema,
       }),
     },
