@@ -134,6 +134,14 @@ Wallets are stored encrypted at `~/.aibtc/`.
 
 **Fee Rates**: `"fast"`, `"medium"`, `"slow"`, or custom sat/vB number
 
+## STX Fees
+
+STX transactions are cheap: an STX transfer confirms at ~180 µSTX (0.00018 STX) and a light contract call such as an sBTC transfer at a few hundred µSTX. Leave `fee` unset and the tools size the fee to your transaction from the node's own estimate (plus 25% headroom). `get_stx_fees` shows that default as `defaultFee`.
+
+The node's estimate already follows network load: it prices your transaction at a fee rate taken from the last few blocks, so it rises on its own when blocks fill. If a transaction still stalls in a spike, `nonce_heal` re-sends it with a higher fee.
+
+Don't copy the `low`/`medium`/`high` mempool tiers into `fee`. They describe what other senders happen to pay, are skewed by a few heavy payers (the contract-call tier is often 50-100x what a light call needs), and are capped at 3,000 µSTX for transfers and 50,000 µSTX for calls. Contract deploys are the exception: the node prices them high, so expect the 50,000 µSTX cap.
+
 ## Example Workflows
 
 ### Daily Balance Check

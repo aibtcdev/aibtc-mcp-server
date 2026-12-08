@@ -389,7 +389,7 @@ Both addresses are derived from the same recovery phrase, making it easy to mana
 |------|-------------|
 | `get_wallet_info` | Get Claude's wallet addresses (Stacks + Bitcoin) and status |
 | `get_stx_balance` | Get STX balance for any address |
-| `get_stx_fees` | Get STX fee estimates (low, medium, high) |
+| `get_stx_fees` | Get STX mempool fee tiers plus `defaultFee`, the node-estimated fee the tools pay when `fee` is omitted |
 
 ### STX Transfers
 | Tool | Description |

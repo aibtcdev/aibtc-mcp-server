@@ -6,8 +6,9 @@
  * fee estimates from the Stacks mempool.
  */
 
+import { fetchFeeEstimate, type StacksTransactionWire } from "@stacks/transactions";
 import { getHiroApi, type MempoolFeePriorities, type MempoolFeeResponse } from "../services/hiro-api.js";
-import type { Network } from "../config/networks.js";
+import { getStacksNetwork, type Network } from "../config/networks.js";
 
 /**
  * Fee floor and ceiling clamps by transaction type (in micro-STX).
@@ -26,7 +27,7 @@ import type { Network } from "../config/networks.js";
  */
 const FEE_CLAMPS = {
   token_transfer: { floor: 180n, ceiling: 3000n },
-  contract_call: { floor: 3000n, ceiling: 50000n },
+  contract_call: { floor: 500n, ceiling: 50000n },
   sbtc_transfer: { floor: 500n, ceiling: 3000n },
   smart_contract: { floor: 10000n, ceiling: 50000n },
   all: { floor: 180n, ceiling: 50000n }, // Widest range for aggregate fees
@@ -174,4 +175,55 @@ export async function resolveDefaultFee(
   // Fallback path (when Hiro is unreachable): returns floor × 2 for the txType.
   // This risks slow inclusion during congestion but prevents hard failures.
   return resolved as bigint;
+}
+
+/** Headroom over the node's estimate: 125%, so a fee-rate tick between estimate and broadcast doesn't strand the tx. */
+const ESTIMATE_MARGIN_NUM = 5n;
+const ESTIMATE_MARGIN_DEN = 4n;
+
+/**
+ * Size a fee to one specific transaction.
+ *
+ * Asks the node (`POST /v2/fees/transaction`) to price the actual payload
+ * (its execution cost and byte length) and takes the medium estimate, which on
+ * mainnet is ~180 uSTX for an STX transfer and a few hundred for a token
+ * transfer call. The mempool tiers behind `resolveFee("medium")` describe what
+ * other senders are paying per type, and a few heavy payers push the
+ * contract_call tier past 50,000 uSTX, so they overpay ~100x for light calls.
+ *
+ * The estimate already tracks network load: the node prices the payload's cost
+ * at a rate taken from the last few blocks (weighted 5th/50th/95th percentile
+ * of the fee rates paid, with unused block space counted at the minimum rate),
+ * so it rises when blocks fill and falls to the relay minimum when they don't.
+ * It looks back a handful of blocks, so a sudden spike is priced one block late.
+ *
+ * The result is the estimate plus 25%, never below the type floor or the
+ * transaction's own byte length (the 1 uSTX/byte relay minimum), never above
+ * the type ceiling. If the node can't price it, falls back to the floor x2 used
+ * by {@link resolveFee}.
+ *
+ * @param transaction - The built transaction, any fee and nonce (only the payload and length are priced)
+ */
+export async function estimateFeeForTransaction(
+  transaction: StacksTransactionWire,
+  network: Network,
+  txType: Exclude<FeeTxType, "all"> = "contract_call"
+): Promise<bigint> {
+  const clamps = FEE_CLAMPS[txType];
+  const byteLength = BigInt(transaction.serializeBytes().byteLength);
+  const floor = byteLength > clamps.floor ? byteLength : clamps.floor;
+
+  try {
+    const estimate = await fetchFeeEstimate({
+      transaction,
+      network: getStacksNetwork(network),
+    });
+    return clampFee((BigInt(estimate) * ESTIMATE_MARGIN_NUM) / ESTIMATE_MARGIN_DEN, floor, clamps.ceiling);
+  } catch (error) {
+    const fallbackFee = floor * 2n;
+    console.error(
+      `Failed to estimate fee from node (using fallback ${fallbackFee} uSTX, ${txType}): ${error instanceof Error ? error.message : String(error)}`
+    );
+    return fallbackFee;
+  }
 }
