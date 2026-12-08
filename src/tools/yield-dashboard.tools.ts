@@ -271,7 +271,11 @@ async function getWalletBalances(
     hiro.getFungibleTokenBalances(walletAddress),
   ]);
   const stxMicroStx = parseInt(stx.balance ?? "0", 10);
-  const sbtc = holdings.find((h) => h.asset_identifier.toLowerCase().includes("sbtc"));
+  // Match the sBTC token exactly: a substring match also hits zsBTC and other
+  // sBTC wrappers, and v3 returns holdings sorted by balance.
+  const sbtc = holdings.find((h) =>
+    h.asset_identifier.startsWith(`${SBTC_TOKEN_ADDRESS}.${SBTC_TOKEN_NAME}::`)
+  );
   const sbtcSats = sbtc ? parseInt(sbtc.balance ?? "0", 10) : 0;
   return { stxMicroStx, sbtcSats };
 }

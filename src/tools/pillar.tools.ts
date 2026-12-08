@@ -6,7 +6,8 @@ import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
-import { getHiroApi, HiroApiError, HiroApiRateLimitError } from "../services/hiro-api.js";
+import { getHiroApi } from "../services/hiro-api.js";
+import { MAINNET_CONTRACTS } from "../config/contracts.js";
 import { exec } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
@@ -682,30 +683,17 @@ export function registerPillarTools(server: McpServer): void {
 
         const walletAddress = session.walletAddress;
 
-        // Read balances through the Hiro client (v3 principals endpoints)
-        let sbtcBalance = 0;
-        let zsbtcBalance = 0;
-
-        try {
-          const holdings = await getHiroApi("mainnet").getFungibleTokenBalances(walletAddress);
-
-          // sBTC balance (wallet balance)
-          const sbtc = holdings.find((h) => h.asset_identifier.includes("sbtc-token"));
-          if (sbtc) {
-            sbtcBalance = parseInt(sbtc.balance) || 0;
-          }
-
-          // zsBTC balance (collateral in Zest)
-          const zsbtc = holdings.find((h) => h.asset_identifier.includes("zsbtc"));
-          if (zsbtc) {
-            zsbtcBalance = parseInt(zsbtc.balance) || 0;
-          }
-        } catch (error) {
-          // As before, an error response from the balance API leaves both balances at 0.
-          if (!(error instanceof HiroApiError) && !(error instanceof HiroApiRateLimitError)) {
-            throw error;
-          }
-        }
+        // Read balances through the Hiro client (v3 principals endpoints). A
+        // failed read throws: reporting 0 sBTC would misstate the position.
+        const holdings = await getHiroApi("mainnet").getFungibleTokenBalances(walletAddress);
+        const balanceOf = (match: (assetId: string) => boolean): number => {
+          const holding = holdings.find((h) => match(h.asset_identifier));
+          return holding ? parseInt(holding.balance, 10) || 0 : 0;
+        };
+        // sBTC balance (wallet balance): the sBTC token exactly, so zsBTC never matches.
+        const sbtcBalance = balanceOf((id) => id.startsWith(`${MAINNET_CONTRACTS.SBTC_TOKEN}::`));
+        // zsBTC balance (collateral in Zest)
+        const zsbtcBalance = balanceOf((id) => id.includes("zsbtc"));
 
         // Fetch BTC price for USD values
         let btcPrice = 0;
