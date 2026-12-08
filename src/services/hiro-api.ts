@@ -218,7 +218,7 @@ export interface AccountTransaction {
   burn_block_time?: number;
 }
 
-/** v3 caps: /balances/ft takes limit <= 200, /transactions takes limit <= 50. */
+/** v3 caps: list routes (balances, holders, NFT history) take limit <= 200, /transactions takes limit <= 50. */
 const V3_FT_PAGE_LIMIT = 200;
 const V3_TX_PAGE_LIMIT = 50;
 
@@ -365,20 +365,16 @@ export interface NftHolding {
     hex: string;
     repr: string;
   };
-  block_height: number;
-  tx_id: string;
 }
 
-export interface NftEvent {
-  sender: string;
-  recipient: string;
-  asset_identifier: string;
-  value: {
-    hex: string;
-    repr: string;
-  };
-  tx_id: string;
-  block_height: number;
+/** One row of v3 `/extended/v3/tokens/nft/{asset_identifier}/{value}/history`. */
+export interface NftHistoryEvent {
+  /** null on a mint. */
+  sender: string | null;
+  /** null on a burn. */
+  recipient: string | null;
+  transaction: { tx_id: string; event_index: number };
+  block: { height: number; hash: string; time: number; time_iso: string };
 }
 
 // BNS V2 API Types
@@ -689,16 +685,24 @@ export class HiroApiService {
     }
   }
 
+  /**
+   * Holders of a fungible token, largest balance first (v3
+   * `/extended/v3/tokens/ft/{asset_identifier}/holders`). Takes a contract id
+   * or a full `contract::asset` identifier. Zero balances are not listed.
+   */
   async getTokenHolders(
-    contractId: string,
+    contractOrAssetId: string,
     options?: { limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: Array<{ address: string; balance: string }> }> {
-    const params = new URLSearchParams();
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
-
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/tokens/ft/${contractId}/holders${query}`);
+    const assetId = await this.resolveAssetIdentifier(contractOrAssetId, "ft");
+    const page = await this.fetchV3Window<{ principal: string; balance: string }>(
+      `/extended/v3/tokens/ft/${assetId}/holders`,
+      options
+    );
+    return {
+      ...page,
+      results: page.results.map(({ principal, balance }) => ({ address: principal, balance })),
+    };
   }
 
   async getUserTokens(address: string): Promise<FungibleTokenHolding[]> {
@@ -709,31 +713,105 @@ export class HiroApiService {
   // NFT Operations
   // ==========================================================================
 
+  /**
+   * NFTs held by a principal, one entry per token (v3
+   * `/extended/v3/principals/{principal}/balances/nft`). `collection` filters
+   * to one collection: a contract id or a full `contract::asset` identifier.
+   */
   async getNftHoldings(
     address: string,
-    options?: { limit?: number; offset?: number; asset_identifiers?: string[] }
+    options?: { limit?: number; offset?: number; collection?: string }
   ): Promise<{ limit: number; offset: number; total: number; results: NftHolding[] }> {
-    const params = new URLSearchParams();
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
-    if (options?.asset_identifiers) {
-      options.asset_identifiers.forEach((id) => params.append("asset_identifiers", id));
+    const query: Record<string, string> = {};
+    if (options?.collection) {
+      query.asset_identifier = await this.resolveAssetIdentifier(options.collection, "nft");
     }
-
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/tokens/nft/holdings${query}&principal=${address}`);
+    const page = await this.fetchV3Window<NftHolding>(
+      `/extended/v3/principals/${address}/balances/nft`,
+      options,
+      query
+    );
+    return {
+      ...page,
+      results: page.results.map(({ asset_identifier, value }) => ({ asset_identifier, value })),
+    };
   }
 
-  async getNftEvents(
-    contractId: string,
+  /**
+   * Ownership history of one NFT, newest first (v3
+   * `/extended/v3/tokens/nft/{asset_identifier}/{value}/history`). `tokenId` is
+   * the SIP-009 uint id.
+   */
+  async getNftHistory(
+    contractOrAssetId: string,
+    tokenId: number,
     options?: { limit?: number; offset?: number }
-  ): Promise<{ limit: number; offset: number; total: number; results: NftEvent[] }> {
-    const params = new URLSearchParams();
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
+  ): Promise<{ assetIdentifier: string; limit: number; offset: number; total: number; results: NftHistoryEvent[] }> {
+    const assetIdentifier = await this.resolveAssetIdentifier(contractOrAssetId, "nft");
+    const page = await this.fetchV3Window<NftHistoryEvent>(
+      `/extended/v3/tokens/nft/${assetIdentifier}/${tokenId}/history`,
+      options
+    );
+    return { assetIdentifier, ...page };
+  }
 
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/tokens/nft/history${query}&asset_identifier=${contractId}`);
+  /**
+   * Full `contract::asset` identifier for a token. A contract id is resolved
+   * from the contract interface: its only token of the kind, or, when it
+   * defines several, the one named like the contract (sBTC defines
+   * `sbtc-token` and `sbtc-token-locked`; the token is `sbtc-token::sbtc-token`).
+   * Otherwise the caller has to name the asset.
+   */
+  async resolveAssetIdentifier(contractOrAssetId: string, kind: "ft" | "nft"): Promise<string> {
+    if (contractOrAssetId.includes("::")) return contractOrAssetId;
+    const { name: contractName } = parseContractId(contractOrAssetId);
+    const iface = await this.getContractInterface(contractOrAssetId);
+    const names = (kind === "ft" ? iface.fungible_tokens : iface.non_fungible_tokens).map((t) => t.name);
+    const label = kind === "ft" ? "fungible" : "non-fungible";
+    if (names.length === 1) return `${contractOrAssetId}::${names[0]}`;
+    if (names.includes(contractName)) return `${contractOrAssetId}::${contractName}`;
+    if (names.length === 0) {
+      throw new Error(`${contractOrAssetId} defines no ${label} token.`);
+    }
+    throw new Error(
+      `${contractOrAssetId} defines ${names.length} ${label} tokens (${names.join(", ")}); ` +
+        `pass one as ${contractOrAssetId}::<name>.`
+    );
+  }
+
+  /**
+   * One limit/offset window of a cursor-paged v3 list. v3 has no offset, so
+   * this walks pages of up to 200 rows, skips `offset` rows and keeps `limit`.
+   */
+  private async fetchV3Window<T>(
+    path: string,
+    options?: { limit?: number; offset?: number },
+    query: Record<string, string> = {}
+  ): Promise<{ limit: number; offset: number; total: number; results: T[] }> {
+    const limit = options?.limit ?? 20;
+    const offset = options?.offset ?? 0;
+    const results: T[] = [];
+    let skip = offset;
+    let total = 0;
+    let cursor: string | null = null;
+    do {
+      const pageSize = Math.min(V3_FT_PAGE_LIMIT, skip + limit - results.length);
+      const params = new URLSearchParams({ ...query, limit: pageSize.toString() });
+      if (cursor) params.set("cursor", cursor);
+      const page: V3Page<T> = await this.fetch<V3Page<T>>(`${path}?${params.toString()}`);
+      total = page.total;
+      for (const row of page.results) {
+        if (skip > 0) {
+          skip--;
+          continue;
+        }
+        results.push(row);
+        if (results.length >= limit) break;
+      }
+      const next: string | null = page.cursor?.next ?? null;
+      cursor = results.length < limit && next && next !== cursor ? next : null;
+    } while (cursor);
+    return { limit, offset, total, results };
   }
 
   async getNftMetadata(contractId: string, tokenId: number): Promise<unknown> {

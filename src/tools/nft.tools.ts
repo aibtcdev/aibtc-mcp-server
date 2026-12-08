@@ -16,7 +16,12 @@ export function registerNftTools(server: McpServer): void {
           .string()
           .optional()
           .describe("Wallet address to check. Uses configured wallet if not provided."),
-        contractId: z.string().optional().describe("Filter by specific NFT collection contract"),
+        contractId: z
+          .string()
+          .optional()
+          .describe(
+            "Filter to one NFT collection: a contract ID, or 'contract::asset' when the contract defines more than one NFT"
+          ),
         limit: z.number().optional().default(20).describe("Maximum number of results"),
         offset: z.number().optional().default(0).describe("Offset for pagination"),
       }),
@@ -163,20 +168,28 @@ export function registerNftTools(server: McpServer): void {
   server.registerTool(
     "get_nft_history",
     {
-      description: "Get the transfer history of NFTs in a collection.",
+      description:
+        "Get the ownership history of one NFT: its mint, transfers and burn, newest first.",
       inputSchema: z.object({
-        contractId: z.string().describe("NFT collection contract ID"),
-        limit: z.number().optional().default(20).describe("Maximum number of results"),
-        offset: z.number().optional().default(0).describe("Offset for pagination"),
+        contractId: z
+          .string()
+          .describe(
+            "NFT collection: a contract ID, or 'contract::asset' when the contract defines more than one NFT"
+          ),
+        tokenId: z.number().int().min(0).describe("Token ID of the NFT"),
+        limit: z.number().int().min(1).optional().default(20).describe("Maximum number of results"),
+        offset: z.number().int().min(0).optional().default(0).describe("Offset for pagination"),
       }),
     },
-    async ({ contractId, limit, offset }) => {
+    async ({ contractId, tokenId, limit, offset }) => {
       try {
         const nftService = getNftService(NETWORK);
-        const result = await nftService.getHistory(contractId, { limit, offset });
+        const result = await nftService.getHistory(contractId, tokenId, { limit, offset });
 
         return createJsonResponse({
           contractId,
+          assetIdentifier: result.assetIdentifier,
+          tokenId,
           network: NETWORK,
           total: result.total,
           events: result.events,

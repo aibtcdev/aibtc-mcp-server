@@ -417,7 +417,7 @@ Both addresses are derived from the same recovery phrase, making it easy to mana
 | `transfer_token` | Send any SIP-010 token |
 | `get_token_info` | Get token metadata |
 | `list_user_tokens` | List tokens owned by an address |
-| `get_token_holders` | Get top holders of a token |
+| `get_token_holders` | Get the holders of a token, largest first |
 
 ### NFT Operations (SIP-009)
 | Tool | Description |
@@ -427,7 +427,7 @@ Both addresses are derived from the same recovery phrase, making it easy to mana
 | `transfer_nft` | Send an NFT |
 | `get_nft_owner` | Get NFT owner |
 | `get_collection_info` | Get NFT collection details |
-| `get_nft_history` | Get NFT transfer history |
+| `get_nft_history` | Get the ownership history of one NFT (by token ID) |
 
 ### Stacking / PoX
 | Tool | Description |
