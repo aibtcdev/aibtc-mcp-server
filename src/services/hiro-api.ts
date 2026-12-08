@@ -902,18 +902,6 @@ export class HiroApiService {
     }
   }
 
-  async searchTransactions(
-    query: string,
-    options?: { limit?: number; offset?: number }
-  ): Promise<{ results: Transaction[] }> {
-    const params = new URLSearchParams();
-    params.set("query", query);
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
-
-    return this.fetch(`/extended/v1/search?${params.toString()}`);
-  }
-
   async getMempoolTransactions(
     options?: { sender_address?: string; recipient_address?: string; limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: MempoolTransaction[] }> {
