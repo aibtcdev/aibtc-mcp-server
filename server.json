@@ -6,12 +6,12 @@
     "url": "https://github.com/aibtcdev/aibtc-mcp-server",
     "source": "github"
   },
-  "version": "1.83.3",
+  "version": "1.83.4",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@aibtc/mcp-server",
-      "version": "1.83.3",
+      "version": "1.83.4",
       "transport": {
         "type": "stdio"
       }
