@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.83.4](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.3...mcp-server-v1.83.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **bns:** check name availability against BNS V2 only; drop retired Hiro /v1/names calls ([#861](https://github.com/aibtcdev/aibtc-mcp-server/issues/861)) ([db9c4df](https://github.com/aibtcdev/aibtc-mcp-server/commit/db9c4df41b3919047273aa1fe4eeb4c3ce630274))
+* **fee:** size the default STX fee to the transaction from the node's estimate ([#863](https://github.com/aibtcdev/aibtc-mcp-server/issues/863)) ([46b0a18](https://github.com/aibtcdev/aibtc-mcp-server/commit/46b0a188efba4e3a0924c8cf3ccb5accad8bb49c))
+* **hiro:** move token holders and NFT history/holdings to the v3 token routes ([#874](https://github.com/aibtcdev/aibtc-mcp-server/issues/874)) ([511717e](https://github.com/aibtcdev/aibtc-mcp-server/commit/511717ebf14aa316ba85b8ee7b02561a56a51351))
+* **hiro:** read address data from the v3 principals endpoints ([#870](https://github.com/aibtcdev/aibtc-mcp-server/issues/870)) ([271fae9](https://github.com/aibtcdev/aibtc-mcp-server/commit/271fae948595fdb652a220cbaa5d885e6b3d51e0))
+
 ## [1.83.3](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.2...mcp-server-v1.83.3) (2026-12-08)
 
 
