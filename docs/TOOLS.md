@@ -95,6 +95,7 @@ Funding: `lightning_fund_from_btc`, then `lightning_claim_deposit` after 3 confi
 **Storage:** encrypted keystore at `~/.aibtc/lightning/keystore.json` (AES-256-GCM with scrypt KDF — same scheme as the Stacks wallet).
 
 **Configuration:**
+- `XVERSE_API_KEY` (optional): key for the Xverse API behind the `runes_*` read tools (`runes_list_etchings`, `runes_get_etching`, `runes_get_holders`, `runes_get_activity`, `runes_get_address_balances`, `runes_get_address_activity`; mainnet only). Without it, each call pays Xverse's 1-sat MPP Lightning invoice from this wallet (invoice capped at 10 sats, routing fee at 10 sats, metered on the sats spend limit).
 - `L402_MAX_SATS_PER_INVOICE` (optional, default `10000`): hard cap on the satoshi amount the L402 auto-pay interceptor will pay without prompting. Invalid (NaN, non-finite, ≤ 0) values fall back to the default with a warning logged to stderr.
 
 **Tools:**

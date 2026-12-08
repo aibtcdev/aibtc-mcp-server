@@ -41,7 +41,7 @@ export class HiroApiError extends Error {
  * when the request goes to a hiro.so host, so a custom Stacks API URL
  * (set_stacks_api_url) never receives it.
  */
-export async function hiroKeyHeaders(
+async function hiroKeyHeaders(
   url: string
 ): Promise<{ headers: Record<string, string>; keySource: "stored" | "env" | null }> {
   const host = new URL(url).hostname;
@@ -58,7 +58,7 @@ export async function hiroKeyHeaders(
  * Message for a 401/403 on a request that carried a Hiro key: Hiro refuses an
  * invalid or revoked key outright, so the key is the likely cause.
  */
-export function hiroKeyRejectedMessage(
+function hiroKeyRejectedMessage(
   status: number,
   body: string,
   keySource: "stored" | "env"
