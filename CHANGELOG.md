@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.83.3](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.2...mcp-server-v1.83.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **lightning:** tell the agent to run lightning_claim_deposit after funding ([#871](https://github.com/aibtcdev/aibtc-mcp-server/issues/871)) ([65b7764](https://github.com/aibtcdev/aibtc-mcp-server/commit/65b7764f624faf65a5c68bd9bd6cf7780010d4c5))
+* **runes:** serve runes read tools from the Xverse API ([#869](https://github.com/aibtcdev/aibtc-mcp-server/issues/869)) ([0267418](https://github.com/aibtcdev/aibtc-mcp-server/commit/0267418c94cca1b4764cbc83c7f71d6914da2bd9))
+
 ## [1.83.2](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.1...mcp-server-v1.83.2) (2026-12-07)
 
 
