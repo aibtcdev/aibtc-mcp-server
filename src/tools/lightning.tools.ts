@@ -292,8 +292,8 @@ export function registerLightningTools(server: McpServer): void {
               ? "~1 hour"
               : "~30 minutes",
           nextStep:
-            "Once this transaction confirms on-chain, the deposit must be claimed " +
-            "to credit the Lightning balance. Automatic claim is out of scope for this PR.",
+            `The Lightning balance is not credited yet. After this transaction has 3 confirmations, ` +
+            `run lightning_claim_deposit with transactionId "${txid}" to credit it.`,
         };
         return createJsonResponse(response);
       } catch (error) {
