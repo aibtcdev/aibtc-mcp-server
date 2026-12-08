@@ -62,10 +62,55 @@ export function parseMppLightningChallenge(header: string | null | undefined): M
   return { params, invoice };
 }
 
-/** Build the `Authorization: Payment` credential: the challenge echoed, plus the preimage. */
-export function buildMppCredential(challenge: MppChallenge, preimage: string): string {
-  const credential = { challenge: challenge.params, payload: { preimage } };
+/**
+ * How the echoed `opaque` param is written in the credential.
+ * - "object": base64url-decoded to its JSON object. Xverse's server accepts
+ *   only this form today (checked live 2026-12-08: the raw string gets
+ *   "Malformed Credential: Invalid base64url or JSON"); mppx calls it the
+ *   legacy shape older mppx versions emitted.
+ * - "string": the raw base64url string, as the spec and current mppx send it.
+ */
+export type OpaqueForm = "object" | "string";
+
+/** `opaque` as its JSON object, or null when it is not base64url JSON (then it is echoed as is). */
+function decodeOpaque(opaque: string): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(Buffer.from(opaque, "base64url").toString("utf8"));
+    return value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build the `Authorization: Payment` credential: every challenge param echoed
+ * (the server binds the challenge id to them), plus the preimage.
+ */
+export function buildMppCredential(
+  challenge: MppChallenge,
+  preimage: string,
+  opaqueForm: OpaqueForm = "object"
+): string {
+  const echoed: Record<string, unknown> = { ...challenge.params };
+  if (opaqueForm === "object" && challenge.params.opaque !== undefined) {
+    const decoded = decodeOpaque(challenge.params.opaque);
+    if (decoded) echoed.opaque = decoded;
+  }
+  const credential = { challenge: echoed, payload: { preimage } };
   return `Payment ${Buffer.from(JSON.stringify(credential), "utf8").toString("base64url")}`;
+}
+
+/** True for the RFC 9457 problem the server returns when it cannot parse a credential. */
+async function isMalformedCredential(response: Response): Promise<boolean> {
+  if (response.status !== 402) return false;
+  try {
+    const body = (await response.clone().json()) as { type?: unknown };
+    return typeof body.type === "string" && body.type.endsWith("/malformed-credential");
+  } catch {
+    return false;
+  }
 }
 
 /** What a paid call cost, reported to the caller. */
@@ -175,9 +220,16 @@ export async function xverseGet<T>(path: string, network: Network): Promise<Xver
   }
   const paid: XversePayment = { amountSats, feesPaidSats: payment.feesPaid };
 
-  const retry = await fetch(url, {
-    headers: { Authorization: buildMppCredential(challenge, payment.preimage) },
+  // Send the opaque form Xverse accepts today; if the server says it cannot
+  // parse that, resend the spec form. Same preimage, so nothing is paid twice.
+  let retry = await fetch(url, {
+    headers: { Authorization: buildMppCredential(challenge, payment.preimage, "object") },
   });
+  if (challenge.params.opaque !== undefined && (await isMalformedCredential(retry))) {
+    retry = await fetch(url, {
+      headers: { Authorization: buildMppCredential(challenge, payment.preimage, "string") },
+    });
+  }
   if (!retry.ok) {
     throw new Error(
       `Xverse API refused the paid request (${retry.status}) after ${amountSats} sat ` +

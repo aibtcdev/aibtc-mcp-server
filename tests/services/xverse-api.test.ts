@@ -43,6 +43,9 @@ function res402(header = CHALLENGE) {
 function resOk(body: unknown = { runeId: "840000:3" }) {
   return new Response(JSON.stringify(body), { status: 200 });
 }
+function decodeCredential(header: string) {
+  return JSON.parse(Buffer.from(header.slice("Payment ".length), "base64url").toString("utf8"));
+}
 function headersOf(call: unknown[]): Record<string, string> {
   return ((call[1] as RequestInit | undefined)?.headers ?? {}) as Record<string, string>;
 }
@@ -66,12 +69,29 @@ describe("parseMppLightningChallenge", () => {
     expect(parseMppLightningChallenge(CHALLENGE.replace('intent="charge"', 'intent="session"'))).toBeNull();
   });
 
-  it("credential echoes the challenge unchanged with the preimage", () => {
+  it("credential echoes every param with opaque decoded (the form Xverse accepts)", () => {
     const c = parseMppLightningChallenge(CHALLENGE)!;
     const header = buildMppCredential(c, PREIMAGE);
     expect(header.startsWith("Payment ")).toBe(true);
-    const decoded = JSON.parse(Buffer.from(header.slice(8), "base64url").toString("utf8"));
-    expect(decoded).toEqual({ challenge: c.params, payload: { preimage: PREIMAGE } });
+    expect(header).not.toContain("=");
+    const decoded = decodeCredential(header);
+    expect(decoded).toEqual({
+      challenge: { ...c.params, opaque: { route: "/v1/runes/:identifier" } },
+      payload: { preimage: PREIMAGE },
+    });
+  });
+
+  it("credential keeps opaque as the raw string in the spec form", () => {
+    const c = parseMppLightningChallenge(CHALLENGE)!;
+    expect(decodeCredential(buildMppCredential(c, PREIMAGE, "string"))).toEqual({
+      challenge: c.params,
+      payload: { preimage: PREIMAGE },
+    });
+  });
+
+  it("credential echoes an opaque that is not base64url JSON unchanged", () => {
+    const c = parseMppLightningChallenge(CHALLENGE.replace(/opaque="[^"]*"/, 'opaque="not-json"'))!;
+    expect(decodeCredential(buildMppCredential(c, PREIMAGE)).challenge.opaque).toBe("not-json");
   });
 });
 
@@ -128,7 +148,33 @@ describe("xverseGet", () => {
     const cred = JSON.parse(Buffer.from(auth.slice(8), "base64url").toString("utf8"));
     expect(cred.payload).toEqual({ preimage: PREIMAGE });
     expect(cred.challenge.id).toBe(parseMppLightningChallenge(CHALLENGE)!.params.id);
+    expect(cred.challenge.opaque).toEqual({ route: "/v1/runes/:identifier" });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(mockRelease).not.toHaveBeenCalled();
+  });
+
+  it("resends with the spec opaque form when the server calls the credential malformed", async () => {
+    const malformed = new Response(
+      JSON.stringify({ type: "https://paymentauth.org/problems/malformed-credential", status: 402 }),
+      { status: 402, headers: { "content-type": "application/problem+json" } }
+    );
+    fetchMock.mockResolvedValueOnce(res402()).mockResolvedValueOnce(malformed).mockResolvedValueOnce(resOk());
+    const r = await xverseGet("/v1/runes/840000:3", "mainnet");
+    expect(r.data).toEqual({ runeId: "840000:3" });
+    expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+    const second = decodeCredential(headersOf(fetchMock.mock.calls[2]).Authorization);
+    expect(second.challenge.opaque).toBe("eyJyb3V0ZSI6Ii92MS9ydW5lcy86aWRlbnRpZmllciJ9");
+    expect(second.payload).toEqual({ preimage: PREIMAGE });
+  });
+
+  it("does not resend on a 402 that is not a malformed credential", async () => {
+    const invalid = new Response(
+      JSON.stringify({ type: "https://paymentauth.org/problems/invalid-challenge", status: 402 }),
+      { status: 402 }
+    );
+    fetchMock.mockResolvedValueOnce(res402()).mockResolvedValueOnce(invalid);
+    await expect(xverseGet("/v1/runes/x", "mainnet")).rejects.toThrow(/refused the paid request \(402\).*invalid-challenge/s);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("points to a key or Lightning unlock when neither is available", async () => {
