@@ -159,10 +159,12 @@ Or use the full contract ID.`,
   server.registerTool(
     "get_token_holders",
     {
-      description: "Get the top holders of a SIP-010 token.",
+      description: "Get the holders of a SIP-010 token, largest balance first (balances in base units).",
       inputSchema: z.object({
-        token: z.string().describe("Token symbol or contract ID"),
-        limit: z.number().optional().default(20).describe("Maximum number of holders to return"),
+        token: z
+          .string()
+          .describe("Token symbol, contract ID, or 'contract::asset' when the contract defines more than one token"),
+        limit: z.number().int().min(1).optional().default(20).describe("Maximum number of holders to return"),
         offset: z.number().optional().default(0).describe("Offset for pagination"),
       }),
     },
