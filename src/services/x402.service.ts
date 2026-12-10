@@ -785,6 +785,13 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
 
       const lnProvider = getLightningManager().getProvider();
       if (!lnProvider) {
+        // Unlocking the Stacks wallet would switch this endpoint to its x402
+        // rail (that interceptor runs after this one), so say so instead of
+        // sending the agent into a rail change it did not ask for.
+        const railSwitchNote =
+          hasStacksOption && !stacksWalletUnlocked
+            ? " This endpoint also accepts Stacks x402: wallet_unlock would pay it over x402 (STX) instead of Lightning."
+            : "";
         return Promise.reject(
           new Error(
             "L402 payment required but the Lightning wallet is not unlocked. " +
@@ -792,7 +799,8 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
                 ? "Lightning (L402) is mainnet-only."
                 : getWalletManager().isUnlocked()
                   ? "Run lightning_unlock (lightning_status shows why it is locked)."
-                  : "Run wallet_unlock (it unlocks a Lightning wallet derived from it), or lightning_unlock.")
+                  : "Run wallet_unlock (it unlocks a Lightning wallet derived from it), or lightning_unlock.") +
+              railSwitchNote
           )
         );
       }
