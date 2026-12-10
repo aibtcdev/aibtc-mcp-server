@@ -10,7 +10,6 @@
 import { LightningProviderClosedError } from "../services/lightning/provider.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { decode as decodeBolt11 } from "light-bolt11-decoder";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { getLightningManager } from "../services/lightning-manager.js";
 import { getWalletManager } from "../services/wallet-manager.js";
@@ -24,6 +23,7 @@ import { buildAndSignBtcTransaction } from "../transactions/bitcoin-builder.js";
 import { UnisatIndexer } from "../services/unisat-indexer.js";
 import { NETWORK } from "../config/networks.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
+import { decodeL402Invoice } from "../services/x402.service.js";
 
 export function registerLightningTools(server: McpServer): void {
   // --- Wallet lifecycle -----------------------------------------------------
@@ -380,24 +380,16 @@ export function registerLightningTools(server: McpServer): void {
         // Meter the invoice face value against the cumulative sats spend limit
         // (#572). maxFeeSats only bounds the routing fee, not the payable amount,
         // so without this a single invoice can pay out an unbounded amount.
-        // Decode the invoice to read the amount (millisats), mirroring the L402
-        // auto-pay path in x402.service.ts.
-        let decoded: ReturnType<typeof decodeBolt11>;
+        // decodeL402Invoice is the same decoder and the same round-up the L402
+        // auto-pay path uses, so a tool pay and an auto-pay agree on the amount.
+        let amountSats: number;
         try {
-          decoded = decodeBolt11(bolt11);
+          ({ amountSats } = decodeL402Invoice(bolt11));
         } catch (decodeErr) {
           throw new Error(
             `BOLT-11 invoice could not be decoded: ${decodeErr instanceof Error ? decodeErr.message : String(decodeErr)}`
           );
         }
-        const amountSection = decoded.sections.find(
-          (s): s is { name: "amount"; letters: string; value: string } =>
-            s.name === "amount"
-        );
-        const amountMsat = amountSection?.value ? BigInt(amountSection.value) : 0n;
-        // Round up so the spend meter never under-counts a fractional-sat
-        // amount, and a sub-sat invoice is not mistaken for an amountless one.
-        const amountSats = Number((amountMsat + 999n) / 1000n);
         if (amountSats === 0) {
           throw new Error(
             "Invoice has no amount; refusing to pay amountless invoices for safety (an unmeterable spend defeats the spending cap)."
