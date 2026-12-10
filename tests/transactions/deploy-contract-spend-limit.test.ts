@@ -23,7 +23,7 @@ vi.mock("@stacks/transactions", async (importOriginal) => {
 
 vi.mock("../../src/utils/fee.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/utils/fee.js")>();
-  return { ...actual, resolveDefaultFee: async () => FEE };
+  return { ...actual, resolveDefaultFee: async () => FEE, estimateFeeForTransaction: async () => FEE };
 });
 
 vi.mock("../../src/services/hiro-api.js", async (importOriginal) => {
@@ -48,7 +48,7 @@ vi.mock("../../src/services/nonce-tracker.js", async (importOriginal) => {
 });
 
 const ADDRESS = "SP000000000000000000002Q6VF78";
-const account = { address: ADDRESS, privateKey: "not-used", network: "testnet" as const };
+const account = { address: ADDRESS, privateKey: "00".repeat(31) + "0101", network: "testnet" as const };
 const OPTIONS = { contractName: "demo", codeBody: "(define-read-only (hi) (ok u1))" };
 
 async function deploy(extra: Record<string, unknown> = {}) {

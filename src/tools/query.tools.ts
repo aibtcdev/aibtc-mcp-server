@@ -4,6 +4,32 @@ import { getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { getExplorerTxUrl, getExplorerAddressUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { estimateFeeForTransaction } from "../utils/fee.js";
+import { sbtcContract } from "../transactions/builder.js";
+import { getStacksNetwork } from "../config/networks.js";
+import { makeSTXTokenTransfer, makeContractCall, uintCV, principalCV, noneCV } from "@stacks/transactions";
+
+// Throwaway key and address: the drafts below are only priced by the node, never broadcast.
+const DRAFT_KEY = "0000000000000000000000000000000000000000000000000000000000000001";
+const DRAFT_ADDRESS = "SP3BB8XZ049ECNX2VRAFPD67SQRXGVZX0TM9MS2S0";
+
+/** Fee the tools pay by default for a plain STX transfer and a plain sBTC transfer. */
+async function defaultFeeForTypicalTransactions(): Promise<{ stxTransfer: bigint; sbtcTransfer: bigint }> {
+  const network = getStacksNetwork(NETWORK);
+  const [sbtcAddress, sbtcName] = sbtcContract(NETWORK).split(".");
+  const stx = await makeSTXTokenTransfer({
+    recipient: DRAFT_ADDRESS, amount: 1000n, memo: "", senderKey: DRAFT_KEY, network, fee: 0n, nonce: 0n,
+  });
+  const sbtc = await makeContractCall({
+    contractAddress: sbtcAddress, contractName: sbtcName, functionName: "transfer",
+    functionArgs: [uintCV(1000), principalCV(DRAFT_ADDRESS), principalCV(DRAFT_ADDRESS), noneCV()],
+    senderKey: DRAFT_KEY, network, fee: 0n, nonce: 0n,
+  });
+  return {
+    stxTransfer: await estimateFeeForTransaction(stx, NETWORK, "token_transfer"),
+    sbtcTransfer: await estimateFeeForTransaction(sbtc, NETWORK, "contract_call"),
+  };
+}
 
 /**
  * Format micro-STX to STX with appropriate decimal places.
@@ -33,12 +59,16 @@ export function registerQueryTools(server: McpServer): void {
     {
       description:
         "Get current STX fee estimates for different priority levels. " +
-        "Returns low, medium, and high fee tiers in micro-STX, based on mempool analysis.",
+        "Returns low, medium, and high fee tiers in micro-STX, based on mempool analysis, plus " +
+        "`defaultFee`: what the tools pay when you omit `fee` (sized to the transaction from the node's estimate). " +
+        "The mempool tiers describe what other senders pay and are skewed by a few heavy payers " +
+        "(the contract_call tier is often 50-100x what a light call needs); don't use them as a price.",
     },
     async () => {
       try {
         const hiro = getHiroApi(NETWORK);
         const fees = await hiro.getMempoolFees();
+        const defaultFee = await defaultFeeForTypicalTransactions();
 
         // Use token_transfer fees as the default since they're most common
         // and provide a good baseline for STX operations
@@ -74,14 +104,22 @@ export function registerQueryTools(server: McpServer): void {
               medium: fees.contract_call.medium_priority,
               high: fees.contract_call.high_priority,
             },
-            smartContract: {
-              low: fees.smart_contract.low_priority,
-              medium: fees.smart_contract.medium_priority,
-              high: fees.smart_contract.high_priority,
-            },
+            // Hiro omits this tier when the mempool has no deploys.
+            ...(fees.smart_contract && {
+              smartContract: {
+                low: fees.smart_contract.low_priority,
+                medium: fees.smart_contract.medium_priority,
+                high: fees.smart_contract.high_priority,
+              },
+            }),
+          },
+          defaultFee: {
+            stxTransfer: defaultFee.stxTransfer.toString(),
+            sbtcTransfer: defaultFee.sbtcTransfer.toString(),
+            note: "What the tools pay when `fee` is omitted: the node's estimate for the exact payload plus 25%. Light calls cost hundreds of micro-STX, not tens of thousands.",
           },
           unit: "micro-STX",
-          note: "1 STX = 1,000,000 micro-STX. Fees are estimates based on current mempool conditions.",
+          note: "1 STX = 1,000,000 micro-STX. `fees` and `byTransactionType` are mempool tiers (what others pay), not a price for your transaction; use `defaultFee` or omit `fee`.",
         });
       } catch (error) {
         return createErrorResponse(error);

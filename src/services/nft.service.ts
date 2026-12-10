@@ -1,5 +1,5 @@
 import { ClarityValue, uintCV, principalCV } from "@stacks/transactions";
-import { HiroApiService, getHiroApi, HiroApiError, NftHolding, NftEvent } from "./hiro-api.js";
+import { HiroApiService, getHiroApi, HiroApiError, NftHolding } from "./hiro-api.js";
 import { parseContractId, type Network } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
 import { createNftSendPostCondition } from "../transactions/post-conditions.js";
@@ -23,11 +23,13 @@ export interface NftCollectionInfo {
 }
 
 export interface NftTransferEvent {
-  sender: string;
-  recipient: string;
-  tokenId: string;
+  /** null on a mint. */
+  sender: string | null;
+  /** null on a burn. */
+  recipient: string | null;
   txId: string;
   blockHeight: number;
+  time: string;
 }
 
 // ============================================================================
@@ -48,11 +50,10 @@ export class NftService {
     address: string,
     options?: { limit?: number; offset?: number; contractId?: string }
   ): Promise<{ total: number; nfts: NftHolding[] }> {
-    const assetIdentifiers = options?.contractId ? [options.contractId] : undefined;
     const result = await this.hiro.getNftHoldings(address, {
       limit: options?.limit,
       offset: options?.offset,
-      asset_identifiers: assetIdentifiers,
+      collection: options?.contractId,
     });
 
     return {
@@ -96,9 +97,10 @@ export class NftService {
       }
       return null;
     } catch (error) {
-      // 4xx means the contract doesn't implement get-owner (or rejects the
-      // call) — that is "no owner". Network/server failures must surface.
-      if (error instanceof HiroApiError && error.status < 500) {
+      // 400/404 means the contract doesn't implement get-owner (or rejects the
+      // call) — that is "no owner". Auth (401/403, e.g. a rejected Hiro key),
+      // rate-limit and server failures must surface.
+      if (error instanceof HiroApiError && (error.status === 400 || error.status === 404)) {
         return null;
       }
       throw error;
@@ -132,9 +134,9 @@ export class NftService {
         }
       }
     } catch (error) {
-      // 4xx means the contract doesn't implement get-last-token-id —
-      // supply is simply unknown. Network/server failures must surface.
-      if (!(error instanceof HiroApiError && error.status < 500)) {
+      // 400/404 means the contract doesn't implement get-last-token-id —
+      // supply is simply unknown. Auth, rate-limit and server failures surface.
+      if (!(error instanceof HiroApiError && (error.status === 400 || error.status === 404))) {
         throw error;
       }
     }
@@ -148,25 +150,24 @@ export class NftService {
   }
 
   /**
-   * Get NFT transfer history
+   * Ownership history of one NFT (mints, transfers, burns), newest first.
    */
   async getHistory(
     contractId: string,
+    tokenId: number,
     options?: { limit?: number; offset?: number }
-  ): Promise<{ total: number; events: NftTransferEvent[] }> {
-    const result = await this.hiro.getNftEvents(contractId, options);
-
-    const events: NftTransferEvent[] = result.results.map((event: NftEvent) => ({
-      sender: event.sender,
-      recipient: event.recipient,
-      tokenId: event.value.repr,
-      txId: event.tx_id,
-      blockHeight: event.block_height,
-    }));
-
+  ): Promise<{ assetIdentifier: string; total: number; events: NftTransferEvent[] }> {
+    const result = await this.hiro.getNftHistory(contractId, tokenId, options);
     return {
+      assetIdentifier: result.assetIdentifier,
       total: result.total,
-      events,
+      events: result.results.map((event) => ({
+        sender: event.sender,
+        recipient: event.recipient,
+        txId: event.transaction.tx_id,
+        blockHeight: event.block.height,
+        time: event.block.time_iso,
+      })),
     };
   }
 

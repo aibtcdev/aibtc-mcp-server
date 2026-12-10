@@ -4,28 +4,28 @@
  * MCP tools for the Bitcoin Runes protocol — a Bitcoin-native fungible token
  * standard introduced by Casey Rodarmor.
  *
- * Read-only tools (Hiro Runes API):
- * - runes_list_etchings: List all rune etchings with pagination
- * - runes_get_etching: Get details for a specific rune by name or numeric ID
+ * Read-only tools (Xverse API, mainnet; XVERSE_API_KEY or 1 sat per call over
+ * Lightning — see services/xverse-api.ts):
+ * - runes_list_etchings: Search rune etchings by name prefix
+ * - runes_get_etching: Get details for a specific rune by name or ID
  * - runes_get_holders: Get holder list for a rune
  * - runes_get_activity: Get recent mint/transfer/burn activity for a rune
  * - runes_get_address_balances: Get all rune balances for a Bitcoin address
- * - runes_get_address_activity: Get rune activity for a Bitcoin address
+ * - runes_get_address_activity: Get one rune's activity for a Bitcoin address
  *
  * Wallet tools (Unisat API — requires UNISAT_API_KEY):
  * - get_rune_balances: Fetch rune token balances at a Bitcoin address
  * - get_rune_utxos: List UTXOs containing a specific rune (block:tx format)
  * - transfer_rune: Transfer runes via Runestone OP_RETURN encoding
  *
- * Set HIRO_API_KEY to increase Hiro rate limits.
  * Set UNISAT_API_KEY for Unisat indexer access (5 req/s free tier).
  */
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { NETWORK, getApiBaseUrl } from "../config/networks.js";
+import { NETWORK } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
-import { getHiroApiKey } from "../utils/storage.js";
+import { xverseGet } from "../services/xverse-api.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { MempoolApi, getMempoolAddressUrl, getMempoolTxUrl } from "../services/mempool-api.js";
 import { UnisatIndexer, type UnisatRuneUtxo } from "../services/unisat-indexer.js";
@@ -77,27 +77,35 @@ function formatRuneAmount(amount: string, divisibility: number, symbol: string):
 }
 
 // ---------------------------------------------------------------------------
-// API helpers
+// Xverse API (Hiro's Runes API was shut down on 2026-03-09)
 // ---------------------------------------------------------------------------
 
-async function runesApiFetch<T>(path: string): Promise<T> {
-  const apiKey = (await getHiroApiKey()) || process.env.HIRO_API_KEY || "";
-  const baseUrl = getApiBaseUrl(NETWORK);
-  const url = `${baseUrl}${path}`;
+const RUNE_ID_DESC =
+  "Rune name (e.g., 'DOGGOTOTHEMOON' or 'DOG•GO•TO•THE•MOON') or rune ID in 'block:tx' format (e.g., '840000:3')";
 
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(apiKey ? { "x-hiro-api-key": apiKey } : {}),
-  };
+const PAYMENT_NOTE =
+  "\n\nData from the Xverse API (mainnet only). Uses XVERSE_API_KEY when set; otherwise each call " +
+  "pays 1 sat over the unlocked Lightning wallet (metered on the sats spend limit).";
 
-  const response = await fetch(url, { headers });
+function encodeRune(rune: string): string {
+  // Xverse matches names without spacers; ids pass through.
+  return encodeURIComponent(rune.trim().replace(/[•.]/g, ""));
+}
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Hiro Runes API error (${response.status}): ${errorText}`);
-  }
+async function runesRead(path: string): Promise<ReturnType<typeof createJsonResponse>> {
+  const { data, payment } = await xverseGet<Record<string, unknown>>(path, NETWORK);
+  return createJsonResponse({
+    ...data,
+    source: "xverse",
+    ...(payment && { lightningPayment: payment }),
+  });
+}
 
-  return response.json() as Promise<T>;
+function query(params: Record<string, string | number | undefined>): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) q.set(k, String(v));
+  const s = q.toString();
+  return s ? `?${s}` : "";
 }
 
 // ---------------------------------------------------------------------------
@@ -106,24 +114,32 @@ async function runesApiFetch<T>(path: string): Promise<T> {
 
 export function registerRunesTools(server: McpServer): void {
   // --------------------------------------------------------------------------
-  // runes_list_etchings — List all rune etchings
+  // runes_list_etchings — search rune etchings by name prefix
   // --------------------------------------------------------------------------
   server.registerTool(
     "runes_list_etchings",
     {
       description:
-        "List all Bitcoin Rune etchings (token deployments) with pagination.\n\n" +
-        "Returns rune names, IDs, supply, divisibility, symbol, etching transaction, " +
-        "and other metadata for each rune.\n\n" +
-        "Use runes_get_etching to get full details on a specific rune.",
+        "Search Bitcoin Rune etchings (token deployments) by name prefix.\n\n" +
+        "Returns rune ID, name, symbol and divisibility for each match. " +
+        "Use runes_get_etching for full details on one rune." +
+        PAYMENT_NOTE,
       inputSchema: z.object({
+        startingWith: z
+          .string()
+          .min(1)
+          .describe("Name prefix to search for (e.g., 'DOG'); spacers are ignored"),
+        sortBy: z
+          .enum(["runeName", "etch"])
+          .optional()
+          .describe("'runeName' (default, A-Z) or 'etch' (etching order)"),
         limit: z
           .number()
           .int()
           .min(1)
-          .max(60)
+          .max(10)
           .optional()
-          .describe("Number of results to return (1-60, default: 20)"),
+          .describe("Number of results to return (1-10, default: 5)"),
         offset: z
           .number()
           .int()
@@ -132,12 +148,11 @@ export function registerRunesTools(server: McpServer): void {
           .describe("Number of results to skip for pagination (default: 0)"),
       }),
     },
-    async ({ limit = 20, offset = 0 }) => {
+    async ({ startingWith, sortBy, limit, offset }) => {
       try {
-        const data = await runesApiFetch(
-          `/runes/v1/etchings?limit=${limit}&offset=${offset}`
+        return await runesRead(
+          `/v1/runes${query({ startingWith: startingWith.replace(/[•.]/g, ""), sortBy, limit, offset })}`
         );
-        return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -151,23 +166,17 @@ export function registerRunesTools(server: McpServer): void {
     "runes_get_etching",
     {
       description:
-        "Get details for a specific Bitcoin Rune by its name or numeric ID.\n\n" +
-        "Returns name, ID, supply info, divisibility, symbol, etching transaction, " +
-        "cenotaph status, terms (mint conditions), and turbo flag.\n\n" +
-        "Rune names use spacers (e.g., 'UNCOMMONGOODS' or 'UNCOMMON•GOODS').",
+        "Get details for a specific Bitcoin Rune by name or ID.\n\n" +
+        "Returns name, ID, symbol, divisibility, premine, mint terms (amount, cap, block/height " +
+        "windows), mint progress, holder count, turbo flag and market price fields." +
+        PAYMENT_NOTE,
       inputSchema: z.object({
-        rune: z
-          .string()
-          .describe(
-            "Rune name (e.g., 'UNCOMMONGOODS' or 'UNCOMMON•GOODS') or numeric rune ID"
-          ),
+        rune: z.string().min(1).describe(RUNE_ID_DESC),
       }),
     },
     async ({ rune }) => {
       try {
-        const encoded = encodeURIComponent(rune);
-        const data = await runesApiFetch(`/runes/v1/etchings/${encoded}`);
-        return createJsonResponse(data);
+        return await runesRead(`/v1/runes/${encodeRune(rune)}`);
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -181,22 +190,19 @@ export function registerRunesTools(server: McpServer): void {
     "runes_get_holders",
     {
       description:
-        "Get the list of holders for a specific Bitcoin Rune.\n\n" +
-        "Returns Bitcoin addresses and their rune balances, sorted by balance descending.\n\n" +
-        "Supports pagination for runes with many holders.",
+        "Get the holders of a specific Bitcoin Rune.\n\n" +
+        "Returns Bitcoin addresses with their balances (raw units), sorted by balance descending, " +
+        "plus the total holder count." +
+        PAYMENT_NOTE,
       inputSchema: z.object({
-        rune: z
-          .string()
-          .describe(
-            "Rune name (e.g., 'UNCOMMONGOODS' or 'UNCOMMON•GOODS') or numeric rune ID"
-          ),
+        rune: z.string().min(1).describe(RUNE_ID_DESC),
         limit: z
           .number()
           .int()
           .min(1)
-          .max(60)
+          .max(25)
           .optional()
-          .describe("Number of results to return (1-60, default: 20)"),
+          .describe("Number of results to return (1-25)"),
         offset: z
           .number()
           .int()
@@ -205,13 +211,9 @@ export function registerRunesTools(server: McpServer): void {
           .describe("Number of results to skip for pagination (default: 0)"),
       }),
     },
-    async ({ rune, limit = 20, offset = 0 }) => {
+    async ({ rune, limit, offset }) => {
       try {
-        const encoded = encodeURIComponent(rune);
-        const data = await runesApiFetch(
-          `/runes/v1/etchings/${encoded}/holders?limit=${limit}&offset=${offset}`
-        );
-        return createJsonResponse(data);
+        return await runesRead(`/v1/runes/${encodeRune(rune)}/holders${query({ limit, offset })}`);
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -226,36 +228,22 @@ export function registerRunesTools(server: McpServer): void {
     {
       description:
         "Get recent on-chain activity (mints, transfers, burns) for a specific Bitcoin Rune.\n\n" +
-        "Returns transaction events with amounts, addresses, block heights, and timestamps.\n\n" +
-        "Useful for monitoring rune distribution and trading activity.",
+        "Returns 25 events per page with type, amount, address, txid, block height and time." +
+        PAYMENT_NOTE,
       inputSchema: z.object({
-        rune: z
-          .string()
-          .describe(
-            "Rune name (e.g., 'UNCOMMONGOODS' or 'UNCOMMON•GOODS') or numeric rune ID"
-          ),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(60)
-          .optional()
-          .describe("Number of results to return (1-60, default: 20)"),
+        rune: z.string().min(1).describe(RUNE_ID_DESC),
         offset: z
           .number()
           .int()
           .min(0)
+          .multipleOf(25)
           .optional()
-          .describe("Number of results to skip for pagination (default: 0)"),
+          .describe("Events to skip; a multiple of 25 (pages are fixed at 25, default: 0)"),
       }),
     },
-    async ({ rune, limit = 20, offset = 0 }) => {
+    async ({ rune, offset }) => {
       try {
-        const encoded = encodeURIComponent(rune);
-        const data = await runesApiFetch(
-          `/runes/v1/etchings/${encoded}/activity?limit=${limit}&offset=${offset}`
-        );
-        return createJsonResponse(data);
+        return await runesRead(`/v1/runes/${encodeRune(rune)}/activity${query({ offset })}`);
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -269,23 +257,23 @@ export function registerRunesTools(server: McpServer): void {
     "runes_get_address_balances",
     {
       description:
-        "Get all Bitcoin Rune balances for a Bitcoin address.\n\n" +
-        "Returns each rune the address holds along with its balance, divisibility, " +
-        "and symbol. Useful for checking which runes a wallet owns.\n\n" +
-        "Address can be any Bitcoin address format (P2WPKH bc1q..., P2TR bc1p..., legacy 1..., etc.)",
+        "Get all Bitcoin Rune balances for a Bitcoin address, mempool-aware.\n\n" +
+        "For each rune: confirmed balance (ignores mempool), available balance (confirmed minus " +
+        "amounts spent in mempool) and pending incoming balance, with symbol and divisibility." +
+        PAYMENT_NOTE,
       inputSchema: z.object({
-        address: z
+        address: z.string().describe("Bitcoin address to check rune balances for"),
+        runeId: z
           .string()
-          .describe("Bitcoin address to check rune balances for"),
+          .optional()
+          .describe("Only this rune, in 'block:tx' format (e.g., '840000:3')"),
       }),
     },
-    async ({ address }) => {
+    async ({ address, runeId }) => {
       try {
-        const encoded = encodeURIComponent(address);
-        const data = await runesApiFetch(
-          `/runes/v1/addresses/${encoded}/balances`
+        return await runesRead(
+          `/v2/runes/address/${encodeURIComponent(address)}/balance${query({ runeId })}`
         );
-        return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -293,42 +281,35 @@ export function registerRunesTools(server: McpServer): void {
   );
 
   // --------------------------------------------------------------------------
-  // runes_get_address_activity — Get rune activity for a Bitcoin address
+  // runes_get_address_activity — Get one rune's activity for a Bitcoin address
   // --------------------------------------------------------------------------
   server.registerTool(
     "runes_get_address_activity",
     {
       description:
-        "Get Bitcoin Rune transaction activity for a specific Bitcoin address.\n\n" +
-        "Returns mints received, transfers sent/received, and burns associated with " +
-        "this address across all runes.\n\n" +
-        "Address can be any Bitcoin address format (P2WPKH bc1q..., P2TR bc1p..., legacy 1..., etc.)",
+        "Get a Bitcoin address's activity (mints, transfers sent/received, burns) for one rune.\n\n" +
+        "Returns 25 events per page. Use runes_get_address_balances to see which runes the address holds." +
+        PAYMENT_NOTE,
       inputSchema: z.object({
-        address: z
-          .string()
-          .describe("Bitcoin address to query rune activity for"),
-        limit: z
-          .number()
-          .int()
-          .min(1)
-          .max(60)
-          .optional()
-          .describe("Number of results to return (1-60, default: 20)"),
+        address: z.string().describe("Bitcoin address to query rune activity for"),
+        rune: z.string().min(1).describe(RUNE_ID_DESC),
         offset: z
           .number()
           .int()
           .min(0)
+          .multipleOf(25)
           .optional()
-          .describe("Number of results to skip for pagination (default: 0)"),
+          .describe("Events to skip; a multiple of 25 (pages are fixed at 25, default: 0)"),
+        fromBlockHeight: z.number().int().min(0).optional().describe("Only events at or after this block"),
+        toBlockHeight: z.number().int().min(0).optional().describe("Only events at or before this block"),
       }),
     },
-    async ({ address, limit = 20, offset = 0 }) => {
+    async ({ address, rune, offset, fromBlockHeight, toBlockHeight }) => {
       try {
-        const encoded = encodeURIComponent(address);
-        const data = await runesApiFetch(
-          `/runes/v1/addresses/${encoded}/activity?limit=${limit}&offset=${offset}`
+        return await runesRead(
+          `/v1/ordinals/address/${encodeURIComponent(address)}/runes/${encodeRune(rune)}/activity` +
+            query({ offset, fromBlockHeight, toBlockHeight })
         );
-        return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
       }

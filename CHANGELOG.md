@@ -1,5 +1,37 @@
 # Changelog
 
+## [1.83.4](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.3...mcp-server-v1.83.4) (2026-12-08)
+
+
+### Bug Fixes
+
+* **bns:** check name availability against BNS V2 only; drop retired Hiro /v1/names calls ([#861](https://github.com/aibtcdev/aibtc-mcp-server/issues/861)) ([db9c4df](https://github.com/aibtcdev/aibtc-mcp-server/commit/db9c4df41b3919047273aa1fe4eeb4c3ce630274))
+* **fee:** size the default STX fee to the transaction from the node's estimate ([#863](https://github.com/aibtcdev/aibtc-mcp-server/issues/863)) ([46b0a18](https://github.com/aibtcdev/aibtc-mcp-server/commit/46b0a188efba4e3a0924c8cf3ccb5accad8bb49c))
+* **hiro:** move token holders and NFT history/holdings to the v3 token routes ([#874](https://github.com/aibtcdev/aibtc-mcp-server/issues/874)) ([511717e](https://github.com/aibtcdev/aibtc-mcp-server/commit/511717ebf14aa316ba85b8ee7b02561a56a51351))
+* **hiro:** read address data from the v3 principals endpoints ([#870](https://github.com/aibtcdev/aibtc-mcp-server/issues/870)) ([271fae9](https://github.com/aibtcdev/aibtc-mcp-server/commit/271fae948595fdb652a220cbaa5d885e6b3d51e0))
+
+## [1.83.3](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.2...mcp-server-v1.83.3) (2026-12-08)
+
+
+### Bug Fixes
+
+* **lightning:** tell the agent to run lightning_claim_deposit after funding ([#871](https://github.com/aibtcdev/aibtc-mcp-server/issues/871)) ([65b7764](https://github.com/aibtcdev/aibtc-mcp-server/commit/65b7764f624faf65a5c68bd9bd6cf7780010d4c5))
+* **runes:** serve runes read tools from the Xverse API ([#869](https://github.com/aibtcdev/aibtc-mcp-server/issues/869)) ([0267418](https://github.com/aibtcdev/aibtc-mcp-server/commit/0267418c94cca1b4764cbc83c7f71d6914da2bd9))
+
+## [1.83.2](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.1...mcp-server-v1.83.2) (2026-12-07)
+
+
+### Bug Fixes
+
+* **hiro:** send API key as x-api-key, only to Hiro, and explain a rejected key ([#855](https://github.com/aibtcdev/aibtc-mcp-server/issues/855)) ([1da5560](https://github.com/aibtcdev/aibtc-mcp-server/commit/1da5560a9408eaa93c988244a76655a50442bd76))
+
+## [1.83.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.0...mcp-server-v1.83.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **dual-stacking:** refuse enroll/opt-out and mark status as ended ([#839](https://github.com/aibtcdev/aibtc-mcp-server/issues/839)) ([a92fe7f](https://github.com/aibtcdev/aibtc-mcp-server/commit/a92fe7f96dba37c5f7c569a71b5d7123b84c2821))
+
 ## [1.83.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.82.1...mcp-server-v1.83.0) (2026-12-04)
 
 

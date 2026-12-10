@@ -133,7 +133,7 @@ npx @aibtc/mcp-server@latest --install --profile full   # writes AIBTC_TOOLS=all
 | `sbtc` | sBTC deposit/withdraw, Styx BTC→sBTC |
 | `bitcoin` | Bitcoin L1 UTXOs, mempool watch |
 | `lightning` | Lightning (Spark) wallet and L402 payments |
-| `stacking` | PoX stacking, dual stacking, StackSpot |
+| `stacking` | PoX stacking, StackSpot, Dual Stacking history (ended) |
 | `defi` | ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics |
 | `pillar` | Pillar smart wallet |
 | `ordinals` | Inscriptions, runes, PSBT, ordinals marketplace/P2P, taproot multisig |
@@ -389,7 +389,7 @@ Both addresses are derived from the same recovery phrase, making it easy to mana
 |------|-------------|
 | `get_wallet_info` | Get Claude's wallet addresses (Stacks + Bitcoin) and status |
 | `get_stx_balance` | Get STX balance for any address |
-| `get_stx_fees` | Get STX fee estimates (low, medium, high) |
+| `get_stx_fees` | Get STX mempool fee tiers plus `defaultFee`, the node-estimated fee the tools pay when `fee` is omitted |
 
 ### STX Transfers
 | Tool | Description |
@@ -417,7 +417,7 @@ Both addresses are derived from the same recovery phrase, making it easy to mana
 | `transfer_token` | Send any SIP-010 token |
 | `get_token_info` | Get token metadata |
 | `list_user_tokens` | List tokens owned by an address |
-| `get_token_holders` | Get top holders of a token |
+| `get_token_holders` | Get the holders of a token, largest first |
 
 ### NFT Operations (SIP-009)
 | Tool | Description |
@@ -427,7 +427,7 @@ Both addresses are derived from the same recovery phrase, making it easy to mana
 | `transfer_nft` | Send an NFT |
 | `get_nft_owner` | Get NFT owner |
 | `get_collection_info` | Get NFT collection details |
-| `get_nft_history` | Get NFT transfer history |
+| `get_nft_history` | Get the ownership history of one NFT (by token ID) |
 
 ### Stacking / PoX
 | Tool | Description |
@@ -613,6 +613,7 @@ Or use any SIP-010 token by contract ID: `SP2X...::token-name`
 | `AIBTC_TOOLS` | `core`, `core,<group,...>`, or `all` (see [Tool Profiles](#tool-profiles)). `--install` writes `core` | all tools when unset |
 | `CLIENT_MNEMONIC` | (Optional) Pre-configured mnemonic | - |
 | `HIRO_API_KEY` | (Optional) Hiro API key for higher rate limits | - |
+| `XVERSE_API_KEY` | (Optional) [Xverse API](https://api-dashboard.xverse.app) key for the `runes_*` read tools. Without it each call pays 1 sat over the unlocked Lightning wallet | - |
 | `SPEND_LIMIT_ENABLED` | Set `false` to disable the wallet spending limit | `true` |
 | `SPEND_LIMIT_DAILY_USTX` / `SPEND_LIMIT_SESSION_USTX` | STX spend cap per day / per unlock (micro-STX) | `50000000` (50 STX) |
 | `SPEND_LIMIT_DAILY_SATS` / `SPEND_LIMIT_SESSION_SATS` | BTC spend cap per day / per unlock (sats) | `50000` |
