@@ -310,7 +310,7 @@ class WalletManager {
       // wallet_unlock unlocks Lightning alongside, so every lock path
       // (wallet_lock, the idle timer, wallet_switch) locks that too:
       // otherwise L402 keeps paying.
-      getLightningManager().lockAlongsideMain();
+      getLightningManager().lockAlongsideMain(account?.address);
     } finally {
       // Zero out sensitive key buffers before dropping references.
       if (account) {
