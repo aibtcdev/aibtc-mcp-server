@@ -134,6 +134,9 @@ export class SparkLightningProvider implements LightningProvider {
       Promise.allSettled([...this.inFlight]),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, CLOSE_WAIT_MS);
+        // A hung Spark call must not keep the host process alive for two
+        // minutes after the client is done; the wait still bounds cleanup.
+        timer.unref?.();
       }),
     ]);
     clearTimeout(timer);
