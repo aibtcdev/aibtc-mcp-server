@@ -6,6 +6,7 @@ import {
   buildBtcTransaction,
   signBtcTransaction,
   buildAndSignBtcTransaction,
+  outputVbytes,
   type BuildBtcTransactionOptions,
 } from "../../src/transactions/bitcoin-builder.js";
 import type { UTXO } from "../../src/services/mempool-api.js";
@@ -596,7 +597,7 @@ describe("bitcoin-builder", () => {
 
     it("reports the fee actually paid when change is dust (no change output)", () => {
       // Same fixture as the existing below-dust test:
-      // changeAmount = 10000 - 8400 - ceil(140.5 * 10) = 195 < 546.
+      // changeAmount = 10000 - 8400 - ceil(141 * 10) = 190 < 546.
       const utxos: UTXO[] = [
         createMockUtxo(
           "0000000000000000000000000000000000000000000000000000000000000001",
@@ -618,11 +619,12 @@ describe("bitcoin-builder", () => {
       expect(result.change).toBe(0);
       expect(result.tx.outputsLength).toBe(1);
       // The fee paid is whatever the inputs leave behind: 10000 - 8400 = 1600.
-      // Reporting the one-output estimate instead would give ceil(109.5 * 10) = 1095.
+      // Reporting the one-output estimate instead would give ceil(110 * 10) = 1100
+      // (the estimate is 109.5 vB, charged on its ceil as the signed tx rounds up).
       const actualFee = 10000n - outputTotal(result.tx);
       expect(BigInt(result.fee)).toBe(actualFee);
-      // 1600 paid vs the 1095 one-output estimate: 505 sats of dust absorbed.
-      expect(result.dustAbsorbed).toBe(505);
+      // 1600 paid vs the 1100 one-output estimate: 500 sats of dust absorbed.
+      expect(result.dustAbsorbed).toBe(500);
     });
 
     it("reports the fee actually paid when change is above dust", () => {
@@ -649,5 +651,57 @@ describe("bitcoin-builder", () => {
       expect(BigInt(result.fee)).toBe(actualFee);
       expect(result.dustAbsorbed).toBe(0);
     });
+  });
+});
+
+describe("recipient output sizing", () => {
+  const TEST_MNEMONIC =
+    "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+  const testKeyPair = deriveBitcoinKeyPair(TEST_MNEMONIC, "mainnet");
+  const testPubKey = hex.decode(testKeyPair.publicKey);
+  const privateKey = testKeyPair.privateKey;
+
+  const utxo = (value: number): UTXO => ({
+    txid: "0000000000000000000000000000000000000000000000000000000000000001",
+    vout: 0,
+    value,
+    status: { confirmed: true, block_height: 800000 },
+  });
+
+  const p2wpkhRecipient = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+  // P2TR recipient derived from the same test key (x-only pubkey).
+  const p2trRecipient = btc.p2tr(testPubKey.slice(1), undefined, btc.NETWORK)
+    .address!;
+
+  it("sizes a recipient output from its own script", () => {
+    expect(outputVbytes(p2wpkhRecipient, "mainnet")).toBe(31);
+    expect(outputVbytes(p2trRecipient, "mainnet")).toBe(43);
+  });
+
+  it("reserves 43 vB for a P2TR recipient instead of 31", () => {
+    expect(estimateTxSize(1, 2, 43)).toBeCloseTo(152.5, 1);
+    expect(estimateTxSize(1, 2, 43) - estimateTxSize(1, 2)).toBe(12);
+  });
+
+  it.each([
+    ["p2wpkh", p2wpkhRecipient],
+    ["p2tr", p2trRecipient],
+  ])("pays at least the requested rate to a %s recipient", (_kind, recipient) => {
+    const feeRate = 10;
+    const built = buildBtcTransaction({
+      utxos: [utxo(100_000)],
+      recipient,
+      amount: 50_000,
+      feeRate,
+      senderPubKey: testPubKey,
+      senderAddress: testKeyPair.address,
+      network: "mainnet",
+    });
+
+    const signed = signBtcTransaction(built.tx, privateKey);
+    // The fee must cover the transaction that was actually signed, not the
+    // P2WPKH-shaped estimate.
+    expect(built.fee / signed.vsize).toBeGreaterThanOrEqual(feeRate);
+    expect(signed.vsize).toBeGreaterThanOrEqual(built.vsize);
   });
 });

@@ -34,6 +34,42 @@ export class HiroApiError extends Error {
   }
 }
 
+/**
+ * Resolve the Hiro API key (stored key first, then HIRO_API_KEY) and the header
+ * to send it in. Hiro reads the key from `x-api-key`
+ * (https://docs.hiro.so/en/resources/guides/api-keys). The key is attached only
+ * when the request goes to a hiro.so host, so a custom Stacks API URL
+ * (set_stacks_api_url) never receives it.
+ */
+async function hiroKeyHeaders(
+  url: string
+): Promise<{ headers: Record<string, string>; keySource: "stored" | "env" | null }> {
+  const host = new URL(url).hostname;
+  if (host !== "hiro.so" && !host.endsWith(".hiro.so")) {
+    return { headers: {}, keySource: null };
+  }
+  const stored = await getHiroApiKey();
+  const apiKey = stored || process.env.HIRO_API_KEY || "";
+  if (!apiKey) return { headers: {}, keySource: null };
+  return { headers: { "x-api-key": apiKey }, keySource: stored ? "stored" : "env" };
+}
+
+/**
+ * Message for a 401/403 on a request that carried a Hiro key: Hiro refuses an
+ * invalid or revoked key outright, so the key is the likely cause.
+ */
+function hiroKeyRejectedMessage(
+  status: number,
+  body: string,
+  keySource: "stored" | "env"
+): string {
+  const where =
+    keySource === "stored"
+      ? "the key saved in ~/.aibtc/config.json (replace it with set_hiro_api_key or remove it with delete_hiro_api_key)"
+      : "the HIRO_API_KEY environment variable (fix or unset it in the MCP client config)";
+  return `Hiro API error (${status}): ${body}. Hiro rejected the API key: check ${where}. Requests without a key work at the public rate limit.`;
+}
+
 /** True when the error is an expected "resource does not exist" response. */
 export function isNotFoundError(error: unknown): boolean {
   return error instanceof HiroApiError && error.status === 404;
@@ -49,7 +85,9 @@ export interface AccountInfo {
 
 export interface StxBalance {
   balance: string;
+  /** Not reported by the v3 principals API; always "0". */
   total_sent: string;
+  /** Not reported by the v3 principals API; always "0". */
   total_received: string;
   locked: string;
   lock_height: number;
@@ -60,7 +98,9 @@ export interface StxBalance {
 
 export interface TokenBalance {
   balance: string;
+  /** Not reported by the v3 principals API; always "0". */
   total_sent: string;
+  /** Not reported by the v3 principals API; always "0". */
   total_received: string;
 }
 
@@ -106,12 +146,202 @@ export interface Transaction {
   };
 }
 
+// ============================================================================
+// v3 principals API response shapes (only the fields we read)
+// https://docs.hiro.so/en/apis/stacks-blockchain-api/v1-to-v3-migration
+// ============================================================================
+
+export interface V3Cursor {
+  next: string | null;
+  previous: string | null;
+  current: string | null;
+}
+
+export interface V3Page<T> {
+  limit: number;
+  total: number;
+  cursor: V3Cursor;
+  results: T[];
+}
+
+export interface V3StxBalance {
+  balance: string;
+  available?: string;
+  locked: {
+    amount: string;
+    lock_tx_id: string;
+    stacks_lock_height: number;
+    burn_lock_height: number;
+    burn_unlock_height: number;
+  } | null;
+  mempool: {
+    estimated_balance: string;
+    inbound: string;
+    outbound: string;
+  } | null;
+}
+
+export interface V3Nonces {
+  next_nonce: number;
+  last_confirmed_nonce: number | null;
+  mempool: {
+    last_nonce: number | null;
+    pending_nonces: number[];
+    missing_nonces: number[];
+  } | null;
+}
+
+export interface V3PrincipalTransaction {
+  transaction: {
+    tx_id: string;
+    sender: { address: string; nonce: number };
+    sponsor: { address: string; nonce: number } | null;
+    fee_rate: string;
+    block?: { height: number; hash: string; time: number; time_iso: string } | null;
+    bitcoin_block?: { height: number; time: number; time_iso: string } | null;
+    status: string;
+    type: string;
+  };
+}
+
+/** One row of `get_account_transactions`, mapped from the v3 principal transaction list. */
+export interface AccountTransaction {
+  tx_id: string;
+  nonce: number;
+  fee_rate: string;
+  sender_address: string;
+  sponsored: boolean;
+  tx_status: string;
+  tx_type: string;
+  block_hash?: string;
+  block_height?: number;
+  burn_block_time?: number;
+}
+
+/** v3 caps: list routes (balances, holders, NFT history) take limit <= 200, /transactions takes limit <= 50. */
+const V3_FT_PAGE_LIMIT = 200;
+const V3_TX_PAGE_LIMIT = 50;
+
+/** Page bound for the cursor walk in getMempoolTransactions (50 rows/page). */
+const MEMPOOL_SCAN_PAGES = 20;
+
+export function mapV3StxBalance(v3: V3StxBalance): StxBalance {
+  return {
+    balance: v3.balance,
+    total_sent: "0",
+    total_received: "0",
+    locked: v3.locked?.amount ?? "0",
+    lock_height: v3.locked?.stacks_lock_height ?? 0,
+    lock_tx_id: v3.locked?.lock_tx_id ?? "",
+    burnchain_lock_height: v3.locked?.burn_lock_height ?? 0,
+    burnchain_unlock_height: v3.locked?.burn_unlock_height ?? 0,
+  };
+}
+
+export function mapV3Nonces(v3: V3Nonces): NonceInfo {
+  return {
+    last_mempool_tx_nonce: v3.mempool?.last_nonce ?? null,
+    last_executed_tx_nonce: v3.last_confirmed_nonce ?? -1,
+    possible_next_nonce: v3.next_nonce,
+    detected_missing_nonces: v3.mempool?.missing_nonces ?? [],
+    detected_mempool_nonces: v3.mempool?.pending_nonces ?? [],
+  };
+}
+
+export function mapV3PrincipalTransaction(row: V3PrincipalTransaction): AccountTransaction {
+  const tx = row.transaction;
+  return {
+    tx_id: tx.tx_id,
+    nonce: tx.sender.nonce,
+    fee_rate: tx.fee_rate,
+    sender_address: tx.sender.address,
+    sponsored: tx.sponsor !== null && tx.sponsor !== undefined,
+    tx_status: tx.status,
+    tx_type: tx.type,
+    block_hash: tx.block?.hash,
+    block_height: tx.block?.height,
+    burn_block_time: tx.bitcoin_block?.time,
+  };
+}
+
+/** One row of v3 `/extended/v3/mempool/transactions` (and the per-principal variant). */
+export interface V3MempoolTransaction {
+  tx_id: string;
+  sender: { address: string; nonce: number };
+  sponsor: { address: string; nonce: number } | null;
+  fee_rate: string;
+  receipt_time: number;
+  receipt_time_iso: string;
+  status: string;
+  type: string;
+  token_transfer?: { recipient: string; amount: string };
+  contract_call?: { contract_id: string; function_name: string };
+}
+
+/** v3 `/extended/v3/transactions/{tx_id}` detail (with result/post_conditions included). */
+export interface V3TransactionDetail extends V3MempoolTransaction {
+  block?: { height: number; hash: string; time: number; time_iso: string } | null;
+  bitcoin_block?: { height: number; time: number; time_iso: string } | null;
+  post_condition_mode?: string;
+  post_conditions?: unknown[];
+  result?: { hex: string; repr: string };
+}
+
+export function mapV3MempoolTransaction(v3: V3MempoolTransaction): MempoolTransaction {
+  return {
+    tx_id: v3.tx_id,
+    tx_status: v3.status,
+    tx_type: v3.type,
+    receipt_time: v3.receipt_time,
+    receipt_time_iso: v3.receipt_time_iso,
+    fee_rate: v3.fee_rate,
+    sender_address: v3.sender.address,
+    nonce: v3.sender.nonce,
+    sponsored: v3.sponsor !== null && v3.sponsor !== undefined,
+    sponsor_address: v3.sponsor?.address,
+    sponsor_nonce: v3.sponsor?.nonce,
+  };
+}
+
+export function mapV3TransactionDetail(v3: V3TransactionDetail): Transaction {
+  return {
+    tx_id: v3.tx_id,
+    nonce: v3.sender.nonce,
+    fee_rate: v3.fee_rate,
+    sender_address: v3.sender.address,
+    sponsored: v3.sponsor !== null && v3.sponsor !== undefined,
+    // Reported by v3 when post_conditions are included, which getTransaction always requests.
+    post_condition_mode: v3.post_condition_mode ?? "deny",
+    post_conditions: v3.post_conditions ?? [],
+    // Not reported by v3: microblock anchoring was retired with Nakamoto, so
+    // every transaction anchors in a tenure.
+    anchor_mode: "any",
+    tx_status: v3.status,
+    // Pending transactions carry receipt_time; confirmed ones only carry block time.
+    receipt_time: v3.receipt_time ?? v3.block?.time ?? 0,
+    receipt_time_iso: v3.receipt_time_iso ?? v3.block?.time_iso ?? "",
+    tx_type: v3.type,
+    block_hash: v3.block?.hash,
+    block_height: v3.block?.height,
+    burn_block_time: v3.bitcoin_block?.time,
+    // v3 only serves the canonical chain.
+    canonical: v3.block ? true : undefined,
+    tx_result: v3.result,
+  };
+}
+
 export interface ContractInfo {
   tx_id: string;
   contract_id: string;
   block_height: number;
-  source_code: string;
-  abi: string;
+}
+
+/** v3 `/extended/v3/smart-contracts/{contract_id}`. */
+export interface V3SmartContract {
+  contract_id: string;
+  clarity_version: number;
+  tx_id: string;
+  block: { height: number; hash: string; time: number; time_iso: string };
 }
 
 export interface ContractInterface {
@@ -139,20 +369,57 @@ export interface BlockInfo {
   hash: string;
   height: number;
   canonical: boolean;
-  burn_block_hash: string;
+  burn_block_hash?: string;
   burn_block_height: number;
-  burn_block_time: number;
-  parent_block_hash: string;
-  parent_microblock_hash: string;
-  parent_microblock_sequence: number;
-  txs: string[];
-  microblocks_accepted: string[];
-  microblocks_streamed: string[];
-  execution_cost_read_count: number;
-  execution_cost_read_length: number;
-  execution_cost_runtime: number;
-  execution_cost_write_count: number;
-  execution_cost_write_length: number;
+  /** Absent on v3 list rows, which carry no bitcoin_block time. */
+  burn_block_time?: number;
+  /** Absent on v3 list rows. */
+  parent_block_hash?: string;
+  tx_count: number;
+  /** execution_cost_* are absent on v3 list rows. */
+  execution_cost_read_count?: number;
+  execution_cost_read_length?: number;
+  execution_cost_runtime?: number;
+  execution_cost_write_count?: number;
+  execution_cost_write_length?: number;
+}
+
+/** One row of v3 `/extended/v3/blocks` (list rows omit parent_block and execution_cost). */
+export interface V3Block {
+  height: number;
+  hash: string;
+  index_hash: string;
+  time: number;
+  time_iso: string;
+  tx_count: number;
+  bitcoin_block: { height: number; hash?: string; time?: number; time_iso?: string };
+  parent_block?: { hash: string; index_hash: string };
+  execution_cost?: {
+    read_count: number;
+    read_length: number;
+    runtime: number;
+    write_count: number;
+    write_length: number;
+  };
+}
+
+export function mapV3Block(v3: V3Block): BlockInfo {
+  return {
+    hash: v3.hash,
+    height: v3.height,
+    // v3 only serves the canonical chain.
+    canonical: true,
+    burn_block_hash: v3.bitcoin_block.hash,
+    burn_block_height: v3.bitcoin_block.height,
+    burn_block_time: v3.bitcoin_block.time,
+    parent_block_hash: v3.parent_block?.hash,
+    tx_count: v3.tx_count,
+    execution_cost_read_count: v3.execution_cost?.read_count,
+    execution_cost_read_length: v3.execution_cost?.read_length,
+    execution_cost_runtime: v3.execution_cost?.runtime,
+    execution_cost_write_count: v3.execution_cost?.write_count,
+    execution_cost_write_length: v3.execution_cost?.write_length,
+  };
 }
 
 export interface MempoolTransaction {
@@ -210,33 +477,16 @@ export interface NftHolding {
     hex: string;
     repr: string;
   };
-  block_height: number;
-  tx_id: string;
 }
 
-export interface NftEvent {
-  sender: string;
-  recipient: string;
-  asset_identifier: string;
-  value: {
-    hex: string;
-    repr: string;
-  };
-  tx_id: string;
-  block_height: number;
-}
-
-export interface BnsName {
-  name: string;
-  address: string;
-  blockchain: string;
-  expire_block: number;
-  grace_period: number;
-  last_txid: string;
-  resolver: string;
-  status: string;
-  zonefile: string;
-  zonefile_hash: string;
+/** One row of v3 `/extended/v3/tokens/nft/{asset_identifier}/{value}/history`. */
+export interface NftHistoryEvent {
+  /** null on a mint. */
+  sender: string | null;
+  /** null on a burn. */
+  recipient: string | null;
+  transaction: { tx_id: string; event_index: number };
+  block: { height: number; hash: string; time: number; time_iso: string };
 }
 
 // BNS V2 API Types
@@ -357,12 +607,12 @@ export class HiroApiService {
    * Extracted to enable retry logic in the main fetch() method.
    */
   private async attemptFetch<T>(path: string, options?: RequestInit): Promise<T> {
-    const apiKey = (await getHiroApiKey()) || process.env.HIRO_API_KEY || "";
     const baseUrl = (await getStacksApiUrl()) || this.defaultBaseUrl;
     const url = `${baseUrl}${path}`;
+    const key = await hiroKeyHeaders(url);
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
-      ...(apiKey ? { "x-hiro-api-key": apiKey } : {}),
+      ...key.headers,
       ...(options?.headers as Record<string, string>),
     };
     const response = await fetch(url, {
@@ -382,7 +632,9 @@ export class HiroApiService {
 
       const errorText = await response.text();
       throw new HiroApiError(
-        `Hiro API error (${response.status}): ${errorText}`,
+        key.keySource && (response.status === 401 || response.status === 403)
+          ? hiroKeyRejectedMessage(response.status, errorText, key.keySource)
+          : `Hiro API error (${response.status}): ${errorText}`,
         response.status
       );
     }
@@ -425,24 +677,93 @@ export class HiroApiService {
   }
 
   async getStxBalance(address: string): Promise<StxBalance> {
-    return this.fetch<StxBalance>(`/extended/v1/address/${address}/stx`);
+    const v3 = await this.fetch<V3StxBalance>(
+      `/extended/v3/principals/${address}/balances/stx`
+    );
+    return mapV3StxBalance(v3);
   }
 
+  /**
+   * Every fungible token balance for a principal. The v3 list is cursor
+   * paginated, so this follows `cursor.next` until it runs out.
+   */
+  async getFungibleTokenBalances(address: string): Promise<FungibleTokenHolding[]> {
+    const holdings: FungibleTokenHolding[] = [];
+    let cursor: string | null = null;
+    do {
+      const params = new URLSearchParams({ limit: V3_FT_PAGE_LIMIT.toString() });
+      if (cursor) params.set("cursor", cursor);
+      const page: V3Page<FungibleTokenHolding> = await this.fetch<V3Page<FungibleTokenHolding>>(
+        `/extended/v3/principals/${address}/balances/ft?${params.toString()}`
+      );
+      for (const { asset_identifier, balance } of page.results) {
+        holdings.push({ asset_identifier, balance });
+      }
+      const next: string | null = page.cursor?.next ?? null;
+      // Stop if the API hands back the cursor we just used, so a bad page can't loop forever.
+      cursor = next && next !== cursor ? next : null;
+    } while (cursor);
+    return holdings;
+  }
+
+  /**
+   * STX and fungible token balances in the v1 `/balances` shape, built from the
+   * v3 `/balances/stx` and `/balances/ft` endpoints. NFT counts are not
+   * included (v3 lists NFT instances separately); use getNftHoldings for those.
+   */
   async getAccountBalances(address: string): Promise<AccountBalances> {
-    return this.fetch<AccountBalances>(`/extended/v1/address/${address}/balances`);
+    const [stx, fts] = await Promise.all([
+      this.getStxBalance(address),
+      this.getFungibleTokenBalances(address),
+    ]);
+    const fungible_tokens: Record<string, TokenBalance> = {};
+    for (const { asset_identifier, balance } of fts) {
+      fungible_tokens[asset_identifier] = { balance, total_sent: "0", total_received: "0" };
+    }
+    return { stx, fungible_tokens, non_fungible_tokens: {} };
   }
 
+  /**
+   * Transactions that involve a principal, newest first.
+   *
+   * v3 pages by cursor and has no offset, so an offset is applied by walking
+   * pages and skipping rows. v3 has no type filter on this route either, so
+   * `type` is applied to the rows that come back.
+   */
   async getAccountTransactions(
     address: string,
     options?: { limit?: number; offset?: number; type?: string[] }
-  ): Promise<{ limit: number; offset: number; total: number; results: Transaction[] }> {
-    const params = new URLSearchParams();
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
-    if (options?.type) options.type.forEach((t) => params.append("type", t));
+  ): Promise<{ limit: number; offset: number; total: number; results: AccountTransaction[] }> {
+    const limit = options?.limit ?? 20;
+    const offset = options?.offset ?? 0;
+    const types = options?.type?.length ? new Set(options.type) : null;
 
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/address/${address}/transactions${query}`);
+    const results: AccountTransaction[] = [];
+    let skipped = 0;
+    let total = 0;
+    let cursor: string | null = null;
+    do {
+      const params = new URLSearchParams({ limit: V3_TX_PAGE_LIMIT.toString() });
+      if (cursor) params.set("cursor", cursor);
+      const page: V3Page<V3PrincipalTransaction> = await this.fetch<V3Page<V3PrincipalTransaction>>(
+        `/extended/v3/principals/${address}/transactions?${params.toString()}`
+      );
+      total = page.total;
+      for (const row of page.results) {
+        const tx = mapV3PrincipalTransaction(row);
+        if (types && !types.has(tx.tx_type)) continue;
+        if (skipped < offset) {
+          skipped++;
+          continue;
+        }
+        results.push(tx);
+        if (results.length >= limit) break;
+      }
+      const next: string | null = page.cursor?.next ?? null;
+      cursor = results.length < limit && next && next !== cursor ? next : null;
+    } while (cursor);
+
+    return { limit, offset, total, results };
   }
 
   async getAccountNonce(address: string): Promise<number> {
@@ -451,7 +772,8 @@ export class HiroApiService {
   }
 
   async getNonceInfo(address: string): Promise<NonceInfo> {
-    return this.fetch<NonceInfo>(`/extended/v1/address/${address}/nonces`);
+    const v3 = await this.fetch<V3Nonces>(`/extended/v3/principals/${address}/nonces`);
+    return mapV3Nonces(v3);
   }
 
   // ==========================================================================
@@ -459,14 +781,11 @@ export class HiroApiService {
   // ==========================================================================
 
   async getTokenBalance(address: string, contractId: string): Promise<string> {
-    const balances = await this.getAccountBalances(address);
-    const tokenKey = Object.keys(balances.fungible_tokens).find(
-      (key) => key.startsWith(contractId + "::") || key === contractId
+    const holdings = await this.getFungibleTokenBalances(address);
+    const holding = holdings.find(
+      (h) => h.asset_identifier.startsWith(contractId + "::") || h.asset_identifier === contractId
     );
-    if (!tokenKey) {
-      return "0";
-    }
-    return balances.fungible_tokens[tokenKey].balance;
+    return holding ? holding.balance : "0";
   }
 
   async getTokenMetadata(contractId: string): Promise<TokenMetadata | null> {
@@ -478,55 +797,133 @@ export class HiroApiService {
     }
   }
 
+  /**
+   * Holders of a fungible token, largest balance first (v3
+   * `/extended/v3/tokens/ft/{asset_identifier}/holders`). Takes a contract id
+   * or a full `contract::asset` identifier. Zero balances are not listed.
+   */
   async getTokenHolders(
-    contractId: string,
+    contractOrAssetId: string,
     options?: { limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: Array<{ address: string; balance: string }> }> {
-    const params = new URLSearchParams();
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
-
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/tokens/ft/${contractId}/holders${query}`);
+    const assetId = await this.resolveAssetIdentifier(contractOrAssetId, "ft");
+    const page = await this.fetchV3Window<{ principal: string; balance: string }>(
+      `/extended/v3/tokens/ft/${assetId}/holders`,
+      options
+    );
+    return {
+      ...page,
+      results: page.results.map(({ principal, balance }) => ({ address: principal, balance })),
+    };
   }
 
   async getUserTokens(address: string): Promise<FungibleTokenHolding[]> {
-    const balances = await this.getAccountBalances(address);
-    return Object.entries(balances.fungible_tokens).map(([asset_identifier, data]) => ({
-      asset_identifier,
-      balance: data.balance,
-    }));
+    return this.getFungibleTokenBalances(address);
   }
 
   // ==========================================================================
   // NFT Operations
   // ==========================================================================
 
+  /**
+   * NFTs held by a principal, one entry per token (v3
+   * `/extended/v3/principals/{principal}/balances/nft`). `collection` filters
+   * to one collection: a contract id or a full `contract::asset` identifier.
+   */
   async getNftHoldings(
     address: string,
-    options?: { limit?: number; offset?: number; asset_identifiers?: string[] }
+    options?: { limit?: number; offset?: number; collection?: string }
   ): Promise<{ limit: number; offset: number; total: number; results: NftHolding[] }> {
-    const params = new URLSearchParams();
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
-    if (options?.asset_identifiers) {
-      options.asset_identifiers.forEach((id) => params.append("asset_identifiers", id));
+    const query: Record<string, string> = {};
+    if (options?.collection) {
+      query.asset_identifier = await this.resolveAssetIdentifier(options.collection, "nft");
     }
-
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/tokens/nft/holdings${query}&principal=${address}`);
+    const page = await this.fetchV3Window<NftHolding>(
+      `/extended/v3/principals/${address}/balances/nft`,
+      options,
+      query
+    );
+    return {
+      ...page,
+      results: page.results.map(({ asset_identifier, value }) => ({ asset_identifier, value })),
+    };
   }
 
-  async getNftEvents(
-    contractId: string,
+  /**
+   * Ownership history of one NFT, newest first (v3
+   * `/extended/v3/tokens/nft/{asset_identifier}/{value}/history`). `tokenId` is
+   * the SIP-009 uint id.
+   */
+  async getNftHistory(
+    contractOrAssetId: string,
+    tokenId: number,
     options?: { limit?: number; offset?: number }
-  ): Promise<{ limit: number; offset: number; total: number; results: NftEvent[] }> {
-    const params = new URLSearchParams();
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
+  ): Promise<{ assetIdentifier: string; limit: number; offset: number; total: number; results: NftHistoryEvent[] }> {
+    const assetIdentifier = await this.resolveAssetIdentifier(contractOrAssetId, "nft");
+    const page = await this.fetchV3Window<NftHistoryEvent>(
+      `/extended/v3/tokens/nft/${assetIdentifier}/${tokenId}/history`,
+      options
+    );
+    return { assetIdentifier, ...page };
+  }
 
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/tokens/nft/history${query}&asset_identifier=${contractId}`);
+  /**
+   * Full `contract::asset` identifier for a token. A contract id is resolved
+   * from the contract interface: its only token of the kind, or, when it
+   * defines several, the one named like the contract (sBTC defines
+   * `sbtc-token` and `sbtc-token-locked`; the token is `sbtc-token::sbtc-token`).
+   * Otherwise the caller has to name the asset.
+   */
+  async resolveAssetIdentifier(contractOrAssetId: string, kind: "ft" | "nft"): Promise<string> {
+    if (contractOrAssetId.includes("::")) return contractOrAssetId;
+    const { name: contractName } = parseContractId(contractOrAssetId);
+    const iface = await this.getContractInterface(contractOrAssetId);
+    const names = (kind === "ft" ? iface.fungible_tokens : iface.non_fungible_tokens).map((t) => t.name);
+    const label = kind === "ft" ? "fungible" : "non-fungible";
+    if (names.length === 1) return `${contractOrAssetId}::${names[0]}`;
+    if (names.includes(contractName)) return `${contractOrAssetId}::${contractName}`;
+    if (names.length === 0) {
+      throw new Error(`${contractOrAssetId} defines no ${label} token.`);
+    }
+    throw new Error(
+      `${contractOrAssetId} defines ${names.length} ${label} tokens (${names.join(", ")}); ` +
+        `pass one as ${contractOrAssetId}::<name>.`
+    );
+  }
+
+  /**
+   * One limit/offset window of a cursor-paged v3 list. v3 has no offset, so
+   * this walks pages of up to 200 rows, skips `offset` rows and keeps `limit`.
+   */
+  private async fetchV3Window<T>(
+    path: string,
+    options?: { limit?: number; offset?: number },
+    query: Record<string, string> = {}
+  ): Promise<{ limit: number; offset: number; total: number; results: T[] }> {
+    const limit = options?.limit ?? 20;
+    const offset = options?.offset ?? 0;
+    const results: T[] = [];
+    let skip = offset;
+    let total = 0;
+    let cursor: string | null = null;
+    do {
+      const pageSize = Math.min(V3_FT_PAGE_LIMIT, skip + limit - results.length);
+      const params = new URLSearchParams({ ...query, limit: pageSize.toString() });
+      if (cursor) params.set("cursor", cursor);
+      const page: V3Page<T> = await this.fetch<V3Page<T>>(`${path}?${params.toString()}`);
+      total = page.total;
+      for (const row of page.results) {
+        if (skip > 0) {
+          skip--;
+          continue;
+        }
+        results.push(row);
+        if (results.length >= limit) break;
+      }
+      const next: string | null = page.cursor?.next ?? null;
+      cursor = results.length < limit && next && next !== cursor ? next : null;
+    } while (cursor);
+    return { limit, offset, total, results };
   }
 
   async getNftMetadata(contractId: string, tokenId: number): Promise<unknown> {
@@ -537,8 +934,18 @@ export class HiroApiService {
   // Contract Operations
   // ==========================================================================
 
+  /**
+   * Contract deployment record from v3 `/extended/v3/smart-contracts/{id}`.
+   * v3 carries no ABI; read it with getContractInterface. A contract with
+   * no successful deploy has no v3 record and 404s, as it did on v1.
+   */
   async getContractInfo(contractId: string): Promise<ContractInfo> {
-    return this.fetch<ContractInfo>(`/extended/v1/contract/${contractId}`);
+    const v3 = await this.fetch<V3SmartContract>(`/extended/v3/smart-contracts/${contractId}`);
+    return {
+      tx_id: v3.tx_id,
+      contract_id: v3.contract_id,
+      block_height: v3.block.height,
+    };
   }
 
   async getContractInterface(contractId: string): Promise<ContractInterface> {
@@ -577,16 +984,22 @@ export class HiroApiService {
     });
   }
 
+  /**
+   * Smart-contract log (print) events for a contract, newest first, from
+   * `/extended/v2/smart-contracts/{id}/logs`. The rows keep the v1 events
+   * shape (event_index, event_type, tx_id, contract_log); the v2 response
+   * also reports the full `total`.
+   */
   async getContractEvents(
     contractId: string,
     options?: { limit?: number; offset?: number }
-  ): Promise<{ limit: number; offset: number; results: unknown[] }> {
+  ): Promise<{ limit: number; offset: number; total: number; results: unknown[] }> {
     const params = new URLSearchParams();
     if (options?.limit) params.set("limit", options.limit.toString());
     if (options?.offset) params.set("offset", options.offset.toString());
 
     const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/contract/${contractId}/events${query}`);
+    return this.fetch(`/extended/v2/smart-contracts/${contractId}/logs${query}`);
   }
 
   // ==========================================================================
@@ -594,7 +1007,11 @@ export class HiroApiService {
   // ==========================================================================
 
   async getTransaction(txid: string): Promise<Transaction> {
-    return this.fetch<Transaction>(`/extended/v1/tx/${txid}`);
+    const id = txid.startsWith("0x") ? txid : `0x${txid}`;
+    const v3 = await this.fetch<V3TransactionDetail>(
+      `/extended/v3/transactions/${id}?include=result,post_conditions`
+    );
+    return mapV3TransactionDetail(v3);
   }
 
   async getTransactionStatus(txid: string): Promise<{
@@ -617,29 +1034,63 @@ export class HiroApiService {
     }
   }
 
-  async searchTransactions(
-    query: string,
-    options?: { limit?: number; offset?: number }
-  ): Promise<{ results: Transaction[] }> {
-    const params = new URLSearchParams();
-    params.set("query", query);
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
-
-    return this.fetch(`/extended/v1/search?${params.toString()}`);
-  }
-
+  /**
+   * Pending mempool transactions, newest first.
+   *
+   * v3 pages by cursor and has no offset, so an offset is applied by walking
+   * pages and skipping rows. A sender filter uses the per-principal mempool
+   * route, which also lists transactions the address only receives; those
+   * rows are dropped so the result matches v1's `sender_address`, and the
+   * walk runs to the last page so `total` counts only the sender's rows.
+   * The walk is bounded to MEMPOOL_SCAN_PAGES pages; a request that needs
+   * more throws rather than return a short page or a wrong total.
+   */
   async getMempoolTransactions(
-    options?: { sender_address?: string; recipient_address?: string; limit?: number; offset?: number }
+    options?: { sender_address?: string; limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: MempoolTransaction[] }> {
-    const params = new URLSearchParams();
-    if (options?.sender_address) params.set("sender_address", options.sender_address);
-    if (options?.recipient_address) params.set("recipient_address", options.recipient_address);
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
+    const limit = options?.limit ?? 20;
+    const offset = options?.offset ?? 0;
+    const sender = options?.sender_address;
+    const path = sender
+      ? `/extended/v3/principals/${sender}/mempool/transactions`
+      : "/extended/v3/mempool/transactions";
 
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/tx/mempool${query}`);
+    const results: MempoolTransaction[] = [];
+    let skipped = 0;
+    let matched = 0;
+    let total = 0;
+    let cursor: string | null = null;
+    let pages = 0;
+    for (;;) {
+      const params = new URLSearchParams({ limit: V3_TX_PAGE_LIMIT.toString() });
+      if (cursor) params.set("cursor", cursor);
+      const page: V3Page<V3MempoolTransaction> = await this.fetch<V3Page<V3MempoolTransaction>>(
+        `${path}?${params.toString()}`
+      );
+      pages++;
+      total = page.total;
+      for (const row of page.results) {
+        if (sender && row.sender.address !== sender) continue;
+        matched++;
+        if (skipped < offset) {
+          skipped++;
+          continue;
+        }
+        if (results.length < limit) results.push(mapV3MempoolTransaction(row));
+      }
+      const next: string | null = page.cursor?.next ?? null;
+      const wantMore = sender ? true : results.length < limit && offset < total;
+      if (!wantMore || !next || next === cursor) break;
+      if (pages >= MEMPOOL_SCAN_PAGES) {
+        throw new Error(
+          `Mempool read needs more than ${MEMPOOL_SCAN_PAGES} pages of ${V3_TX_PAGE_LIMIT} ` +
+            `(offset ${offset}, limit ${limit}${sender ? `, sender ${sender}` : ""}); narrow the request`
+        );
+      }
+      cursor = next;
+    }
+
+    return { limit, offset, total: sender ? matched : total, results };
   }
 
   async estimateFee(txPayload: string): Promise<FeeEstimation> {
@@ -672,30 +1123,32 @@ export class HiroApiService {
   // ==========================================================================
 
   async getBlockByHeight(height: number): Promise<BlockInfo> {
-    return this.fetch<BlockInfo>(`/extended/v1/block/by_height/${height}`);
+    return mapV3Block(await this.fetch<V3Block>(`/extended/v3/blocks/${height}`));
   }
 
   async getBlockByHash(hash: string): Promise<BlockInfo> {
-    return this.fetch<BlockInfo>(`/extended/v1/block/${hash}`);
+    return mapV3Block(await this.fetch<V3Block>(`/extended/v3/blocks/${hash}`));
   }
 
   async getLatestBlock(): Promise<BlockInfo> {
-    const response = await this.fetch<{ results: BlockInfo[] }>("/extended/v1/block?limit=1");
-    if (!response.results.length) {
+    const page = await this.fetch<V3Page<V3Block>>("/extended/v3/blocks?limit=1");
+    if (!page.results.length) {
       throw new Error("No blocks found");
     }
-    return response.results[0];
+    // List rows omit parent_block and execution_cost; read the full block.
+    return this.getBlockByHeight(page.results[0].height);
   }
 
+  /**
+   * Blocks, newest first. v3 pages by cursor and has no offset, so an
+   * offset is applied by walking pages. List rows omit burn_block_time,
+   * parent_block_hash and execution cost; getBlockByHeight returns them.
+   */
   async getBlocks(
     options?: { limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: BlockInfo[] }> {
-    const params = new URLSearchParams();
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
-
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/block${query}`);
+    const page = await this.fetchV3Window<V3Block>("/extended/v3/blocks", options);
+    return { ...page, results: page.results.map(mapV3Block) };
   }
 
   // ==========================================================================
@@ -706,37 +1159,9 @@ export class HiroApiService {
     return this.fetch<PoxInfo>("/v2/pox");
   }
 
+  /** Inbound STX transfers for a principal (v3 `/transfers/stx/inbound`, first page). */
   async getStackerInfo(address: string): Promise<unknown> {
-    return this.fetch(`/extended/v1/address/${address}/stx_inbound`);
-  }
-
-  // ==========================================================================
-  // BNS Operations
-  // ==========================================================================
-
-  async getBnsNameInfo(name: string): Promise<BnsName> {
-    return this.fetch<BnsName>(`/v1/names/${name}`);
-  }
-
-  async getBnsNamesOwnedByAddress(
-    address: string
-  ): Promise<{ names: string[] }> {
-    return this.fetch(`/v1/addresses/stacks/${address}`);
-  }
-
-  async getBnsNamePrice(name: string): Promise<{ units: string; amount: string }> {
-    const [namespace] = name.split(".").reverse();
-    return this.fetch(`/v2/prices/names/${namespace}/${name}`);
-  }
-
-  async resolveBnsName(name: string): Promise<string | null> {
-    try {
-      const info = await this.getBnsNameInfo(name);
-      return info.address;
-    } catch (error) {
-      if (isNotFoundError(error)) return null;
-      throw error;
-    }
+    return this.fetch(`/extended/v3/principals/${address}/transfers/stx/inbound`);
   }
 
   // ==========================================================================
@@ -750,11 +1175,12 @@ export class HiroApiService {
       block_height: number;
       block_hash: string;
       index_block_hash: string;
-      microblock_hash: string;
-      microblock_sequence: number;
+      burn_block_height: number;
     };
   }> {
-    return this.fetch("/extended/v1/status");
+    // /extended serves the same status document; its chain_tip drops the
+    // retired microblock fields and adds burn_block_height.
+    return this.fetch("/extended");
   }
 
   async getCoreApiInfo(): Promise<{

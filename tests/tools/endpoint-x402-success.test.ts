@@ -16,6 +16,7 @@ vi.mock("../../src/services/x402.service.js", () => ({
   checkDedupCache: mockCheckDedupCache,
   recordTransaction: mockRecordTransaction,
   getPaymentGas: (config: { x402PaymentGas?: unknown } | undefined) => config?.x402PaymentGas,
+  getL402Payment: (config: { l402Payment?: unknown } | undefined) => config?.l402Payment,
   NETWORK: "mainnet",
 }));
 

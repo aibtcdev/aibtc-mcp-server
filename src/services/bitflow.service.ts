@@ -20,6 +20,7 @@ import {
   type Network,
 } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
+import type { FeeSetting } from "../utils/fee.js";
 
 // ============================================================================
 // Types
@@ -419,7 +420,7 @@ export class BitflowService {
     tokenYId: string,
     amountIn: number,
     slippageTolerance: number = 0.01,
-    fee?: bigint
+    fee?: FeeSetting
   ): Promise<TransferResult> {
     this.ensureMainnet();
     const sdk = this.ensureSdk();

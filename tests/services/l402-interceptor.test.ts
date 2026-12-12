@@ -159,6 +159,67 @@ describe("L402 interceptor", () => {
     expect(mockPayInvoice).toHaveBeenCalledWith("lnbc1qabc");
   });
 
+  describe("with no Lightning session and a Stacks x402 option", () => {
+    async function lockedLightningError(option: Record<string, unknown>): Promise<string> {
+      mockGetProvider.mockReturnValue(undefined);
+      const paymentRequired = Buffer.from(
+        JSON.stringify({
+          x402Version: 2,
+          accepts: [
+            {
+              scheme: "exact",
+              network: "stacks:1",
+              payTo: "SP000000000000000000002Q6VF78",
+              amount: "1000",
+              ...option,
+            },
+          ],
+        })
+      ).toString("base64");
+
+      const client = await createApiClient("https://lightning.test");
+      client.defaults.adapter = async (config) => {
+        const error = l402ChallengeError(config);
+        (error.response.headers as Record<string, string>)["payment-required"] = paymentRequired;
+        throw error;
+      };
+
+      const error = await client.get("/both-rails").then(
+        () => { throw new Error("expected the request to fail"); },
+        (err: Error) => err
+      );
+      expect(mockPayInvoice).not.toHaveBeenCalled();
+      return error.message;
+    }
+
+    it("warns that wallet_unlock would pay an STX option over x402", async () => {
+      const message = await lockedLightningError({ asset: "STX" });
+      expect(message).toMatch(/also accepts Stacks x402[\s\S]*wallet_unlock would pay it over x402 \(STX\)/);
+    });
+
+    it("names sBTC when the payable option is sBTC", async () => {
+      const message = await lockedLightningError({
+        asset: "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+      });
+      expect(message).toMatch(/wallet_unlock would pay it over x402 \(sBTC\)/);
+    });
+
+    it("does not offer x402 when its only Stacks option is an asset this client cannot pay", async () => {
+      const message = await lockedLightningError({
+        asset: "SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE.usdcx",
+        extra: { tokenType: "USDCx" },
+      });
+      expect(message).not.toMatch(/would pay it over x402/);
+      expect(message).toMatch(/cannot pay it: No payable asset offered/);
+    });
+
+    it("does not offer x402 when its Stacks option is on another network", async () => {
+      const message = await lockedLightningError({ asset: "STX", network: "stacks:2147483648" });
+      expect(message).not.toMatch(/would pay it over x402/);
+      expect(message).toMatch(/cannot pay it: Network mismatch: endpoint requires testnet/);
+    });
+  });
+
   it("rejects invoices whose amount exceeds L402_MAX_SATS_PER_INVOICE without paying", async () => {
     // The default cap is 10_000 sats; bolt11 reports 1_000_000 sats.
     mockBolt11Decode.mockReturnValue(bolt11Sections(1_000_000));

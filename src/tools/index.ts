@@ -141,7 +141,7 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Stacking / PoX
   inGroup("stacking", registerStackingTools);
 
-  // Dual Stacking (sBTC yield via Dual Stacking protocol)
+  // Dual Stacking (ended at BTC block 966,350: reward history only; enroll/opt-out refuse)
   inGroup("stacking", registerDualStackingTools);
 
   // Stacking Lottery (StackSpot — pool STX, VRF picks sBTC winner)

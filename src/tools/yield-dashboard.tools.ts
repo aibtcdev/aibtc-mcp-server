@@ -265,25 +265,18 @@ async function readStackingPosition(walletAddress: string): Promise<ProtocolPosi
 async function getWalletBalances(
   walletAddress: string
 ): Promise<{ stxMicroStx: number; sbtcSats: number }> {
-  const res = await fetch(
-    `${MAINNET_HIRO_API}/extended/v1/address/${walletAddress}/balances`
+  const hiro = getHiroApi("mainnet");
+  const [stx, holdings] = await Promise.all([
+    hiro.getStxBalance(walletAddress),
+    hiro.getFungibleTokenBalances(walletAddress),
+  ]);
+  const stxMicroStx = parseInt(stx.balance ?? "0", 10);
+  // Match the sBTC token exactly: a substring match also hits zsBTC and other
+  // sBTC wrappers, and v3 returns holdings sorted by balance.
+  const sbtc = holdings.find((h) =>
+    h.asset_identifier.startsWith(`${SBTC_TOKEN_ADDRESS}.${SBTC_TOKEN_NAME}::`)
   );
-  if (!res.ok) {
-    throw new Error(
-      `Failed to fetch wallet balances for ${walletAddress}: HTTP ${res.status}`
-    );
-  }
-  const data = (await res.json()) as {
-    stx?: { balance?: string };
-    fungible_tokens?: Record<string, { balance?: string }>;
-  };
-  const stxMicroStx = parseInt(data.stx?.balance ?? "0", 10);
-  const sbtcKey = Object.keys(data.fungible_tokens ?? {}).find((k) =>
-    k.toLowerCase().includes("sbtc")
-  );
-  const sbtcSats = sbtcKey
-    ? parseInt(data.fungible_tokens?.[sbtcKey]?.balance ?? "0", 10)
-    : 0;
+  const sbtcSats = sbtc ? parseInt(sbtc.balance ?? "0", 10) : 0;
   return { stxMicroStx, sbtcSats };
 }
 

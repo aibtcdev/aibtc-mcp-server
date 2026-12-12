@@ -2,14 +2,9 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MAINNET_CONTRACTS } from "../../src/config/contracts.js";
 
 const mockCallContract = vi.fn();
-const mockResolveDefaultFee = vi.fn();
 
 vi.mock("../../src/transactions/builder.js", () => ({
   callContract: (...args: unknown[]) => mockCallContract(...args),
-}));
-
-vi.mock("../../src/utils/fee.js", () => ({
-  resolveDefaultFee: (...args: unknown[]) => mockResolveDefaultFee(...args),
 }));
 
 vi.mock("../../src/services/hiro-api.js", () => ({
@@ -30,21 +25,25 @@ const ACCOUNT = {
 };
 const RECIPIENT = "SP2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7";
 
-describe("sBTC transfer default fee", () => {
+describe("sBTC transfer fee type", () => {
   beforeEach(() => {
     mockCallContract.mockReset().mockResolvedValue({ txid: "0xabc", rawTx: "00" });
-    mockResolveDefaultFee.mockReset().mockResolvedValue(3000n);
   });
 
-  it("sbtc transfer uses the sbtc_transfer clamp when no fee is given", async () => {
+  it("sbtc transfer leaves an omitted fee to the builder, with the sbtc_transfer clamp", async () => {
     await new SbtcService("mainnet").transfer(ACCOUNT, RECIPIENT, 100n);
-    expect(mockResolveDefaultFee).toHaveBeenCalledWith("mainnet", "sbtc_transfer");
-    expect(mockCallContract.mock.calls[0][1].fee).toBe(3000n);
+    expect(mockCallContract.mock.calls[0][1].fee).toBeUndefined();
+    expect(mockCallContract.mock.calls[0][1].feeType).toBe("sbtc_transfer");
+  });
+
+  it("sbtc transfer passes a preset through with the sbtc_transfer clamp", async () => {
+    await new SbtcService("mainnet").transfer(ACCOUNT, RECIPIENT, 100n, undefined, "high");
+    expect(mockCallContract.mock.calls[0][1].fee).toBe("high");
+    expect(mockCallContract.mock.calls[0][1].feeType).toBe("sbtc_transfer");
   });
 
   it("sbtc transfer keeps an explicit fee", async () => {
     await new SbtcService("mainnet").transfer(ACCOUNT, RECIPIENT, 100n, undefined, 20000n);
-    expect(mockResolveDefaultFee).not.toHaveBeenCalled();
     expect(mockCallContract.mock.calls[0][1].fee).toBe(20000n);
   });
 
@@ -55,8 +54,8 @@ describe("sBTC transfer default fee", () => {
       RECIPIENT,
       100n
     );
-    expect(mockResolveDefaultFee).toHaveBeenCalledWith("mainnet", "sbtc_transfer");
-    expect(mockCallContract.mock.calls[0][1].fee).toBe(3000n);
+    expect(mockCallContract.mock.calls[0][1].fee).toBeUndefined();
+    expect(mockCallContract.mock.calls[0][1].feeType).toBe("sbtc_transfer");
   });
 
   it("transfer_token on another token leaves the fee to callContract", async () => {
@@ -66,7 +65,7 @@ describe("sBTC transfer default fee", () => {
       RECIPIENT,
       100n
     );
-    expect(mockResolveDefaultFee).not.toHaveBeenCalled();
     expect(mockCallContract.mock.calls[0][1].fee).toBeUndefined();
+    expect(mockCallContract.mock.calls[0][1].feeType).toBeUndefined();
   });
 });
