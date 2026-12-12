@@ -220,6 +220,24 @@ describe("probeEndpoint with L402 challenges", () => {
     expect(result.type).toBe("l402_required");
   });
 
+  it("does not quote an x402 alternative on another network", async () => {
+    const paymentRequired = encodePaymentRequired({
+      x402Version: 2,
+      resource: { url: "https://both.example/data" },
+      accepts: [
+        { scheme: "exact", network: "stacks:2147483648", amount: "1000", asset: "STX", payTo: "ST000000000000000000002AMW42H", maxTimeoutSeconds: 60 },
+      ],
+    });
+    stubAxios((config) =>
+      http402(config, { "www-authenticate": L402_HEADER, [X402_HEADERS.PAYMENT_REQUIRED]: paymentRequired }, {})
+    );
+
+    const result = await probeEndpoint({ method: "GET", url: "https://both.example/data" });
+    expect(result.type).toBe("l402_required");
+    expect(result).not.toHaveProperty("x402Alternative");
+    expect(result).toMatchObject({ x402Unavailable: expect.stringMatching(/Network mismatch: endpoint requires testnet/) });
+  });
+
   it("does not quote v1 terms when the L402 invoice it would be paid with is unreadable", async () => {
     mockBolt11Decode.mockImplementation(() => {
       throw new Error("bad checksum");
