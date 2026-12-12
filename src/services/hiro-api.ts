@@ -294,26 +294,19 @@ export interface BlockInfo {
   hash: string;
   height: number;
   canonical: boolean;
-  burn_block_hash: string;
+  burn_block_hash?: string;
   burn_block_height: number;
-  burn_block_time: number;
-  parent_block_hash: string;
-  /** Not reported by the v3 blocks API (microblocks were retired with Nakamoto); always "". */
-  parent_microblock_hash: string;
-  /** Not reported by the v3 blocks API; always 0. */
-  parent_microblock_sequence: number;
-  /** Transaction ids in the block. Populated by single-block reads; list reads leave this empty and tx_count is authoritative. */
-  txs: string[];
+  /** Absent on v3 list rows, which carry no bitcoin_block time. */
+  burn_block_time?: number;
+  /** Absent on v3 list rows. */
+  parent_block_hash?: string;
   tx_count: number;
-  /** Not reported by the v3 blocks API; always []. */
-  microblocks_accepted: string[];
-  /** Not reported by the v3 blocks API; always []. */
-  microblocks_streamed: string[];
-  execution_cost_read_count: number;
-  execution_cost_read_length: number;
-  execution_cost_runtime: number;
-  execution_cost_write_count: number;
-  execution_cost_write_length: number;
+  /** execution_cost_* are absent on v3 list rows. */
+  execution_cost_read_count?: number;
+  execution_cost_read_length?: number;
+  execution_cost_runtime?: number;
+  execution_cost_write_count?: number;
+  execution_cost_write_length?: number;
 }
 
 /** One row of v3 `/extended/v3/blocks` (list rows omit parent_block and execution_cost). */
@@ -335,27 +328,22 @@ export interface V3Block {
   };
 }
 
-export function mapV3Block(v3: V3Block, txs: string[] = []): BlockInfo {
+export function mapV3Block(v3: V3Block): BlockInfo {
   return {
     hash: v3.hash,
     height: v3.height,
     // v3 only serves the canonical chain.
     canonical: true,
-    burn_block_hash: v3.bitcoin_block.hash ?? "",
+    burn_block_hash: v3.bitcoin_block.hash,
     burn_block_height: v3.bitcoin_block.height,
-    burn_block_time: v3.bitcoin_block.time ?? v3.time,
-    parent_block_hash: v3.parent_block?.hash ?? "",
-    parent_microblock_hash: "",
-    parent_microblock_sequence: 0,
-    txs,
+    burn_block_time: v3.bitcoin_block.time,
+    parent_block_hash: v3.parent_block?.hash,
     tx_count: v3.tx_count,
-    microblocks_accepted: [],
-    microblocks_streamed: [],
-    execution_cost_read_count: v3.execution_cost?.read_count ?? 0,
-    execution_cost_read_length: v3.execution_cost?.read_length ?? 0,
-    execution_cost_runtime: v3.execution_cost?.runtime ?? 0,
-    execution_cost_write_count: v3.execution_cost?.write_count ?? 0,
-    execution_cost_write_length: v3.execution_cost?.write_length ?? 0,
+    execution_cost_read_count: v3.execution_cost?.read_count,
+    execution_cost_read_length: v3.execution_cost?.read_length,
+    execution_cost_runtime: v3.execution_cost?.runtime,
+    execution_cost_write_count: v3.execution_cost?.write_count,
+    execution_cost_write_length: v3.execution_cost?.write_length,
   };
 }
 
@@ -993,31 +981,12 @@ export class HiroApiService {
   // Block Operations
   // ==========================================================================
 
-  /** Transaction ids of one block, following the v3 cursor to the last page. */
-  private async getBlockTxIds(height: number): Promise<string[]> {
-    const txIds: string[] = [];
-    let cursor: string | null = null;
-    do {
-      const params = new URLSearchParams({ limit: V3_TX_PAGE_LIMIT.toString() });
-      if (cursor) params.set("cursor", cursor);
-      const page: V3Page<{ tx_id: string }> = await this.fetch<V3Page<{ tx_id: string }>>(
-        `/extended/v3/blocks/${height}/transactions?${params.toString()}`
-      );
-      for (const row of page.results) txIds.push(row.tx_id);
-      const next: string | null = page.cursor?.next ?? null;
-      cursor = next && next !== cursor ? next : null;
-    } while (cursor);
-    return txIds;
-  }
-
   async getBlockByHeight(height: number): Promise<BlockInfo> {
-    const v3 = await this.fetch<V3Block>(`/extended/v3/blocks/${height}`);
-    return mapV3Block(v3, await this.getBlockTxIds(height));
+    return mapV3Block(await this.fetch<V3Block>(`/extended/v3/blocks/${height}`));
   }
 
   async getBlockByHash(hash: string): Promise<BlockInfo> {
-    const v3 = await this.fetch<V3Block>(`/extended/v3/blocks/${hash}`);
-    return mapV3Block(v3, await this.getBlockTxIds(v3.height));
+    return mapV3Block(await this.fetch<V3Block>(`/extended/v3/blocks/${hash}`));
   }
 
   async getLatestBlock(): Promise<BlockInfo> {
@@ -1031,14 +1000,14 @@ export class HiroApiService {
 
   /**
    * Blocks, newest first. v3 pages by cursor and has no offset, so an
-   * offset is applied by walking pages. List rows carry tx_count but no
-   * transaction ids; use getBlockByHeight/getBlockByHash for the ids.
+   * offset is applied by walking pages. List rows omit burn_block_time,
+   * parent_block_hash and execution cost; getBlockByHeight returns them.
    */
   async getBlocks(
     options?: { limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: BlockInfo[] }> {
     const page = await this.fetchV3Window<V3Block>("/extended/v3/blocks", options);
-    return { ...page, results: page.results.map((row) => mapV3Block(row)) };
+    return { ...page, results: page.results.map(mapV3Block) };
   }
 
   // ==========================================================================

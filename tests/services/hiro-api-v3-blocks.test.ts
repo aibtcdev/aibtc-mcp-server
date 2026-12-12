@@ -59,22 +59,6 @@ const V3_BLOCK_LIST_ROW = {
   },
 };
 
-const BLOCK_TX_PAGE_1 = {
-  total: 67,
-  limit: 50,
-  cursor: { next: "120000:2147483647:16", previous: null, current: "120000:2147483647:66" },
-  results: [
-    { tx_id: "0xbf94e8e05defeced20267ae4e665aa37c77cf1740ae2cbf64842b9b28e2dd3ff" },
-    { tx_id: "0x1f775dbd8470758f3275db1703414d7f1cee142c9fe13c2a6601cc90e221a2be" },
-  ],
-};
-const BLOCK_TX_PAGE_2 = {
-  total: 67,
-  limit: 50,
-  cursor: { next: null, previous: "120000:2147483647:66", current: "120000:2147483647:16" },
-  results: [{ tx_id: "0x0000000000000000000000000000000000000000000000000000000000000003" }],
-};
-
 const V3_STATUS = {
   server_version: "stacks-blockchain-api v9.10.2 (HEAD:fbc7c20)",
   status: "ready",
@@ -91,8 +75,7 @@ function stubHiro() {
   const fetchMock = vi.fn(async (input: string | URL) => {
     const url = String(input);
     urls.push(url);
-    const parsed = new URL(url);
-    const path = parsed.pathname;
+    const path = new URL(url).pathname;
     const json = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status });
 
@@ -101,12 +84,6 @@ function stubHiro() {
     }
     if (path === "/extended/v3/blocks/9686057") {
       return json({ ...V3_BLOCK_LIST_ROW, parent_block: V3_BLOCK.parent_block, execution_cost: V3_BLOCK.execution_cost });
-    }
-    if (path === "/extended/v3/blocks/120000/transactions") {
-      return json(parsed.searchParams.get("cursor") ? BLOCK_TX_PAGE_2 : BLOCK_TX_PAGE_1);
-    }
-    if (path === "/extended/v3/blocks/9686057/transactions") {
-      return json({ total: 3, limit: 50, cursor: { next: null, previous: null, current: null }, results: [{ tx_id: "0xaa" }, { tx_id: "0xbb" }, { tx_id: "0xcc" }] });
     }
     if (path === "/extended/v3/blocks") {
       return json({
@@ -126,11 +103,11 @@ function stubHiro() {
 describe("HiroApiService on the v3 block and status endpoints", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("maps a v3 block onto the v1 BlockInfo shape, with tx ids from the sub-route", async () => {
+  it("maps a v3 block onto BlockInfo with one request", async () => {
     const urls = stubHiro();
     const block = await new HiroApiService("mainnet").getBlockByHeight(120000);
 
-    expect(new URL(urls[0]).pathname).toBe("/extended/v3/blocks/120000");
+    expect(urls.map((u) => new URL(u).pathname)).toEqual(["/extended/v3/blocks/120000"]);
     expect(block).toMatchObject({
       hash: BLOCK_HASH,
       height: 120000,
@@ -139,32 +116,22 @@ describe("HiroApiService on the v3 block and status endpoints", () => {
       burn_block_height: 806632,
       burn_block_time: 1694111809,
       parent_block_hash: "0x5c72dfbdebd3a8af3e1d6eb5bf2f97b8c324b151b3e81a740bbeb962c9fc53d6",
-      parent_microblock_hash: "",
-      parent_microblock_sequence: 0,
       tx_count: 67,
-      microblocks_accepted: [],
-      microblocks_streamed: [],
       execution_cost_read_count: 14873,
       execution_cost_runtime: 323878677,
       execution_cost_write_length: 197167,
     });
-    // Both cursor pages of the transactions sub-route were collected.
-    expect(block.txs).toEqual([
-      "0xbf94e8e05defeced20267ae4e665aa37c77cf1740ae2cbf64842b9b28e2dd3ff",
-      "0x1f775dbd8470758f3275db1703414d7f1cee142c9fe13c2a6601cc90e221a2be",
-      "0x0000000000000000000000000000000000000000000000000000000000000003",
-    ]);
   });
 
   it("reads a block by hash through the same v3 route", async () => {
     const urls = stubHiro();
     const block = await new HiroApiService("mainnet").getBlockByHash(BLOCK_HASH);
-    expect(new URL(urls[0]).pathname).toBe(`/extended/v3/blocks/${BLOCK_HASH}`);
+    expect(urls.map((u) => new URL(u).pathname)).toEqual([`/extended/v3/blocks/${BLOCK_HASH}`]);
     expect(block.height).toBe(120000);
-    expect(block.txs).toHaveLength(3);
+    expect(block.tx_count).toBe(67);
   });
 
-  it("maps list rows with tx_count authoritative and no tx ids", async () => {
+  it("leaves fields that list rows omit undefined", async () => {
     stubHiro();
     const page = await new HiroApiService("mainnet").getBlocks({ limit: 1 });
 
@@ -172,13 +139,11 @@ describe("HiroApiService on the v3 block and status endpoints", () => {
     expect(page.results[0]).toMatchObject({
       height: 9686057,
       tx_count: 3,
-      txs: [],
       burn_block_height: 979497,
-      // List rows carry no bitcoin_block time; block time stands in.
-      burn_block_time: 1796870153,
-      parent_block_hash: "",
-      execution_cost_runtime: 0,
     });
+    expect(page.results[0].burn_block_time).toBeUndefined();
+    expect(page.results[0].parent_block_hash).toBeUndefined();
+    expect(page.results[0].execution_cost_runtime).toBeUndefined();
   });
 
   it("getLatestBlock follows the list head with a full block read", async () => {
@@ -188,10 +153,8 @@ describe("HiroApiService on the v3 block and status endpoints", () => {
     expect(urls.map((u) => new URL(u).pathname)).toEqual([
       "/extended/v3/blocks",
       "/extended/v3/blocks/9686057",
-      "/extended/v3/blocks/9686057/transactions",
     ]);
     expect(block.height).toBe(9686057);
-    expect(block.txs).toEqual(["0xaa", "0xbb", "0xcc"]);
     expect(block.execution_cost_runtime).toBe(323878677);
   });
 
