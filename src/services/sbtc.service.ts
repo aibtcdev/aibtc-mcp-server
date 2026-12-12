@@ -216,7 +216,6 @@ export class SbtcService {
       functionName: "initiate-withdrawal-request",
       functionArgs,
       postConditions: [postCondition],
-      feeType: "sbtc_transfer" as const,
       ...(fee !== undefined && { fee }),
     };
 

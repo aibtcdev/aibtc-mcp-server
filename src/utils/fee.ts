@@ -240,8 +240,8 @@ async function fetchNodeEstimates(
  *
  * The result is the estimate plus 25%, never below the type floor or the
  * transaction's own byte length (the 1 uSTX/byte relay minimum), never above
- * the type ceiling. If the node can't price it, falls back to the floor x2 used
- * by {@link resolveFee}.
+ * the type ceiling. If the node can't price it, falls back to the floor x1/x2/x3
+ * for low/medium/high, as {@link resolveFee} does.
  *
  * @param transaction - The built transaction, any fee and nonce (only the payload and length are priced)
  * @param preset - Which node estimate to use
@@ -260,9 +260,10 @@ export async function estimateFeeForTransaction(
     const estimate = (await fetchNodeEstimates(transaction, network))[preset];
     return clampFee((estimate * ESTIMATE_MARGIN_NUM) / ESTIMATE_MARGIN_DEN, floor, clamps.ceiling);
   } catch (error) {
-    const fallbackFee = floor * 2n;
+    const multipliers: Record<FeePreset, bigint> = { low: 1n, medium: 2n, high: 3n };
+    const fallbackFee = floor * multipliers[preset];
     console.error(
-      `Failed to estimate fee from node (using fallback ${fallbackFee} uSTX, ${txType}): ${error instanceof Error ? error.message : String(error)}`
+      `Failed to estimate fee from node (using fallback ${fallbackFee} uSTX, ${preset} preset, ${txType}): ${error instanceof Error ? error.message : String(error)}`
     );
     return fallbackFee;
   }

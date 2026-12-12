@@ -85,6 +85,15 @@ describe("estimateFeeForTransaction", () => {
     expect(fee).toBe(BigInt(Math.max(500, tx.serializeBytes().byteLength)) * 2n);
   });
 
+  it("scales the fallback by preset, floor x1/x2/x3, when the node cannot price it", async () => {
+    vi.mocked(fetchFeeEstimateTransaction).mockRejectedValue(new Error("node down"));
+    const tx = await sbtcTransfer();
+    const floor = BigInt(Math.max(500, tx.serializeBytes().byteLength));
+    expect(await estimateFeeForTransaction(tx, "mainnet", "contract_call", "low")).toBe(floor);
+    expect(await estimateFeeForTransaction(tx, "mainnet", "contract_call", "medium")).toBe(floor * 2n);
+    expect(await estimateFeeForTransaction(tx, "mainnet", "contract_call", "high")).toBe(floor * 3n);
+  });
+
   it("prices each preset from the node's low/medium/high estimates", async () => {
     nodeEstimates(1000, 2000, 8000);
     const tx = await sbtcTransfer();
