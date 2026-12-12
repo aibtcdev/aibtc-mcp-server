@@ -148,4 +148,37 @@ describe("computeMaxRevealFeeRate", () => {
       })
     ).toThrow(/above the reveal ceiling/);
   });
+
+  // The parent-return output is a fixed dust amount, so a parent below dust
+  // (330-sat P2TR postage) leaves the child output at 330 + rounding slack,
+  // under dust, unless the ceiling gives up the difference.
+  it.each([10, 1000])(
+    "builds a child reveal with a 330-sat parent at the clamped ceiling (%i-byte body)",
+    (bodyLength) => {
+      const commit = buildChildCommitTransaction({
+        utxos,
+        inscription: {
+          contentType: "text/plain",
+          body: new TextEncoder().encode("x".repeat(bodyLength)),
+        },
+        parentInscriptionId,
+        feeRate: 5,
+        senderPubKey: keyPair.publicKeyBytes,
+        senderAddress: keyPair.address,
+        network: "mainnet",
+      });
+      const parentValue = 330;
+      const ceiling = computeMaxRevealFeeRate(commit.revealAmount, commit.revealScript, parentValue);
+      const { feeRate } = capRevealFeeRate({
+        requested: "fast",
+        resolvedFeeRate: ceiling + 50,
+        maxRevealFeeRate: ceiling,
+        revealAmount: commit.revealAmount,
+      });
+
+      const built = childReveal(commit, parentValue, feeRate);
+      expect(built.outputAmount).toBeGreaterThanOrEqual(DUST_THRESHOLD);
+      expect(() => childReveal(commit, parentValue, ceiling + 1)).toThrow(/below dust threshold/);
+    }
+  );
 });

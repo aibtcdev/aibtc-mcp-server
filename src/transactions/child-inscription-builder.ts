@@ -461,10 +461,14 @@ export async function lookupParentInscription(
  * dust output — never the parent. A child reveal also spends the parent UTXO,
  * but the parent is a provenance input that must come back whole in the
  * outputs, not fee budget: counting it here let the ceiling spend the parent's
- * postage on fees (#826 review). Passing parentValue only selects the child
- * vsize (parent input + two dust outputs); its value is not added to the
- * budget. Computed from the reveal script's size, not from a fee rate, so the
- * commit and the reveal always agree on it. Can be 0 when nothing is payable.
+ * postage on fees (#826 review). Passing parentValue selects the child vsize
+ * (parent input + two dust outputs); its value is not added to the budget.
+ * The child reveal returns a fixed dust output to the parent owner, so a
+ * parent below dust (e.g. 330-sat P2TR postage) is short of that output by
+ * DUST - parentValue, and the budget shrinks by the same amount to keep the
+ * child output at dust or above. Computed from the reveal script's size, not
+ * from a fee rate, so the commit and the reveal always agree on it. Can be 0
+ * when nothing is payable.
  */
 export function computeMaxRevealFeeRate(
   revealAmount: number,
@@ -475,7 +479,9 @@ export function computeMaxRevealFeeRate(
     parentValue === undefined
       ? estimateRevealVsize(revealScript)
       : estimateChildRevealVsize(revealScript);
-  return Math.floor((revealAmount - DUST_THRESHOLD) / revealVsize);
+  const parentShortfall =
+    parentValue === undefined ? 0 : Math.max(0, DUST_THRESHOLD - parentValue);
+  return Math.floor((revealAmount - DUST_THRESHOLD - parentShortfall) / revealVsize);
 }
 
 /**
