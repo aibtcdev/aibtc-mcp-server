@@ -11,6 +11,11 @@ import { scaffoldProject } from "../../src/services/scaffold.service.js";
 const RECIPIENT = "ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM";
 const PAYER = "ST2CY5V39NHDPWSXMW9QDT3HC3GD6Q6XX4CFRK9AG";
 const SIGNED_TX = "0x00000000010400aabbcc";
+const PAYMENT_ID = { "payment-identifier": { info: { id: "pay_0123456789abcdef0123456789abcdef" } } };
+const RESOURCE = { url: "/api/data", mimeType: "application/json" };
+const PAYMENT_SIGNATURE = Buffer.from(
+  JSON.stringify({ x402Version: 2, resource: RESOURCE, payload: { transaction: SIGNED_TX }, extensions: PAYMENT_ID })
+).toString("base64");
 const RELAY = "https://relay.test";
 
 type Middleware = (c: unknown, next: () => Promise<void>) => Promise<unknown>;
@@ -21,7 +26,7 @@ let projectPath: string;
 function fakeContext(network: "mainnet" | "testnet") {
   const vars: Record<string, unknown> = {};
   const headers: Record<string, string> = {};
-  const requestHeaders: Record<string, string> = { "X-PAYMENT": SIGNED_TX };
+  const requestHeaders: Record<string, string> = { "payment-signature": PAYMENT_SIGNATURE };
   return {
     vars,
     headers,
@@ -80,7 +85,13 @@ describe("scaffolded x402 middleware /settle call", () => {
     const requirements = { scheme: "exact", network: caip2, amount, asset, payTo: RECIPIENT, maxTimeoutSeconds: 300 };
     expect(JSON.parse(init.body as string)).toEqual({
       x402Version: 2,
-      paymentPayload: { x402Version: 2, accepted: requirements, payload: { transaction: SIGNED_TX } },
+      paymentPayload: {
+        x402Version: 2,
+        resource: RESOURCE,
+        accepted: requirements,
+        payload: { transaction: SIGNED_TX },
+        extensions: PAYMENT_ID,
+      },
       paymentRequirements: requirements,
     });
   });
@@ -110,7 +121,7 @@ describe("scaffolded x402 middleware /settle call", () => {
 
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toBeGreaterThanOrEqual(400);
-    expect(res.body.details).toEqual({ errorReason: "recipient_mismatch" });
+    expect(res.body.details).toEqual({ relayStatus: "200", errorReason: "recipient_mismatch" });
   });
 
   it("maps amount_insufficient to AMOUNT_TOO_LOW", async () => {
@@ -125,6 +136,63 @@ describe("scaffolded x402 middleware /settle call", () => {
     expect(next).not.toHaveBeenCalled();
     expect(res.body.code).toBe("AMOUNT_TOO_LOW");
     expect(res.status).toBe(402);
+  });
+
+  // Relay V2 error bodies carry "network":"stacks:..."; classification must key
+  // on errorReason, not on substrings of the whole body.
+  it.each([
+    [400, "invalid_payload", "PAYMENT_INVALID", 400, undefined],
+    [200, "recipient_mismatch", "PAYMENT_INVALID", 400, undefined],
+    [200, "sender_mismatch", "PAYMENT_INVALID", 400, undefined],
+    [200, "signature_validation_failed", "PAYMENT_INVALID", 400, undefined],
+    [200, "transaction_failed", "PAYMENT_INVALID", 400, undefined],
+    [409, "payment_identifier_conflict", "PAYMENT_INVALID", 400, undefined],
+    [400, "invalid_network", "RELAY_ERROR", 500, undefined],
+    [400, "unrecognized_asset", "RELAY_ERROR", 500, undefined],
+    [400, "invalid_payment_requirements", "RELAY_ERROR", 500, undefined],
+    [200, "amount_insufficient", "AMOUNT_TOO_LOW", 402, undefined],
+    [200, "client_insufficient_funds", "INSUFFICIENT_FUNDS", 402, undefined],
+    [200, "client_bad_nonce", "PAYMENT_EXPIRED", 402, undefined],
+    [200, "sender_nonce_conflict", "PAYMENT_EXPIRED", 402, undefined],
+    [200, "broadcast_failed", "RELAY_UNAVAILABLE", 503, "30"],
+    [500, "unexpected_settle_error", "RELAY_ERROR", 502, "5"],
+  ] as const)("relay %i %s -> %s (%i)", async (relayStatus, errorReason, code, status, retryAfter) => {
+    stubRelay(relayStatus, { success: false, errorReason, transaction: "", network: "stacks:2147483648" });
+    const c = fakeContext("testnet");
+    const next = vi.fn(async () => {});
+
+    const res = (await x402Middleware({ amount: "1000", tokenType: "STX" })(c, next)) as {
+      body: { code: string; details?: Record<string, string> };
+      status: number;
+    };
+
+    expect(next).not.toHaveBeenCalled();
+    expect(res.body.code).toBe(code);
+    expect(res.status).toBe(status);
+    expect(res.body.details?.errorReason).toBe(errorReason);
+    expect(c.headers["Retry-After"]).toBe(retryAfter);
+  });
+
+  it("classifies a non-JSON relay 503 as RELAY_UNAVAILABLE", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("Service Unavailable", { status: 503 })));
+    const res = (await x402Middleware({ amount: "1000", tokenType: "STX" })(fakeContext("testnet"), vi.fn())) as {
+      body: { code: string };
+      status: number;
+    };
+    expect(res.body.code).toBe("RELAY_UNAVAILABLE");
+    expect(res.status).toBe(503);
+  });
+
+  it("classifies a failed fetch as NETWORK_ERROR", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("fetch failed"); }));
+    const c = fakeContext("testnet");
+    const res = (await x402Middleware({ amount: "1000", tokenType: "STX" })(c, vi.fn())) as {
+      body: { code: string };
+      status: number;
+    };
+    expect(res.body.code).toBe("NETWORK_ERROR");
+    expect(res.status).toBe(502);
+    expect(c.headers["Retry-After"]).toBe("5");
   });
 
   it("generated routes report the V2 settlement txid", async () => {

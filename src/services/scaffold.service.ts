@@ -217,8 +217,8 @@ const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 app.use('*', cors({
   origin: '*',
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['payment-signature', 'X-PAYMENT', 'X-PAYMENT-TOKEN-TYPE', 'Authorization', 'Content-Type'],
-  exposeHeaders: ['payment-required', 'payment-response', 'X-PAYMENT-RESPONSE', 'X-PAYER-ADDRESS'],
+  allowHeaders: ['payment-signature', 'X-PAYMENT-TOKEN-TYPE', 'Authorization', 'Content-Type'],
+  exposeHeaders: ['payment-required', 'payment-response', 'X-PAYER-ADDRESS'],
 }));
 
 // Startup validation - fail fast if required secrets are missing
@@ -345,7 +345,10 @@ interface PaymentRequiredV2 {
 /** x402 V2 payment payload, sent by the client base64 in the payment-signature header */
 interface PaymentPayloadV2 {
   x402Version: number;
+  resource?: { url: string; description?: string; mimeType?: string };
   payload?: { transaction?: unknown };
+  /** Protocol extensions, e.g. payment-identifier (the relay's idempotency key) */
+  extensions?: Record<string, unknown>;
 }
 
 type PaymentErrorCode =
@@ -411,44 +414,66 @@ function decodeBase64Json<T>(encoded: string): T | null {
 // Error Classification
 // =============================================================================
 
-function classifyPaymentError(error: unknown, settleResult?: SettleResult): {
+interface ClassifiedError {
   code: PaymentErrorCode;
   message: string;
-  httpStatus: number;
+  httpStatus: 400 | 402 | 500 | 502 | 503;
   retryAfter?: number;
-} {
-  const errorStr = String(error).toLowerCase();
-  const errorReason = settleResult?.errorReason?.toLowerCase() || '';
-  const combined = \`\${errorStr} \${errorReason}\`;
+}
 
-  if (combined.includes('fetch') || combined.includes('network') || combined.includes('timeout')) {
-    return { code: 'NETWORK_ERROR', message: 'Network error with payment relay', httpStatus: 502, retryAfter: 5 };
+const PAYMENT_INVALID: ClassifiedError = { code: 'PAYMENT_INVALID', message: 'Invalid payment', httpStatus: 400 };
+const PAYMENT_EXPIRED: ClassifiedError = { code: 'PAYMENT_EXPIRED', message: 'Payment nonce rejected, please sign a new payment', httpStatus: 402 };
+const INSUFFICIENT_FUNDS: ClassifiedError = { code: 'INSUFFICIENT_FUNDS', message: 'Insufficient funds in wallet', httpStatus: 402 };
+const REQUIREMENTS_REJECTED: ClassifiedError = {
+  code: 'RELAY_ERROR',
+  message: "Payment relay rejected this server's payment requirements (check NETWORK and RELAY_URL)",
+  httpStatus: 500,
+};
+const RELAY_ERROR: ClassifiedError = { code: 'RELAY_ERROR', message: 'Payment relay error', httpStatus: 502, retryAfter: 5 };
+const RELAY_UNAVAILABLE: ClassifiedError = { code: 'RELAY_UNAVAILABLE', message: 'Payment relay temporarily unavailable', httpStatus: 503, retryAfter: 30 };
+
+/**
+ * x402 V2 errorReason codes returned by the relay's /settle (aibtcdev/x402-sponsor-relay
+ * X402_V2_ERROR_CODES). Codes about the requirements this Worker sent are a
+ * configuration problem on this server, not something the client can fix.
+ */
+const SETTLE_ERROR_REASONS: Record<string, ClassifiedError> = {
+  insufficient_funds: INSUFFICIENT_FUNDS,
+  client_insufficient_funds: INSUFFICIENT_FUNDS,
+  amount_insufficient: { code: 'AMOUNT_TOO_LOW', message: 'Payment amount below minimum required', httpStatus: 402 },
+  client_bad_nonce: PAYMENT_EXPIRED,
+  conflicting_nonce: PAYMENT_EXPIRED,
+  sender_nonce_conflict: PAYMENT_EXPIRED,
+  transaction_held: PAYMENT_EXPIRED,
+  invalid_payload: PAYMENT_INVALID,
+  invalid_x402_version: PAYMENT_INVALID,
+  invalid_transaction_state: PAYMENT_INVALID,
+  recipient_mismatch: PAYMENT_INVALID,
+  sender_mismatch: PAYMENT_INVALID,
+  signature_validation_failed: PAYMENT_INVALID,
+  transaction_failed: PAYMENT_INVALID,
+  transaction_not_found: PAYMENT_INVALID,
+  payment_identifier_conflict: PAYMENT_INVALID,
+  payment_identifier_required: PAYMENT_INVALID,
+  invalid_network: REQUIREMENTS_REJECTED,
+  invalid_payment_requirements: REQUIREMENTS_REJECTED,
+  invalid_scheme: REQUIREMENTS_REJECTED,
+  unsupported_scheme: REQUIREMENTS_REJECTED,
+  unrecognized_asset: REQUIREMENTS_REJECTED,
+  broadcast_failed: RELAY_UNAVAILABLE,
+  transaction_pending: RELAY_ERROR,
+  unexpected_settle_error: RELAY_ERROR,
+  unexpected_verify_error: RELAY_ERROR,
+};
+
+/** Classify a failed /settle from its V2 errorReason, or from the HTTP status when the body has none. */
+function classifySettleFailure(httpStatus: number, errorReason: string | undefined): ClassifiedError {
+  if (errorReason && SETTLE_ERROR_REASONS[errorReason]) {
+    return SETTLE_ERROR_REASONS[errorReason];
   }
-
-  if (combined.includes('503') || combined.includes('unavailable')) {
-    return { code: 'RELAY_UNAVAILABLE', message: 'Payment relay temporarily unavailable', httpStatus: 503, retryAfter: 30 };
+  if (httpStatus === 503) {
+    return RELAY_UNAVAILABLE;
   }
-
-  if (combined.includes('amount_insufficient')) {
-    return { code: 'AMOUNT_TOO_LOW', message: 'Payment amount below minimum required', httpStatus: 402 };
-  }
-
-  if (combined.includes('insufficient') || combined.includes('balance')) {
-    return { code: 'INSUFFICIENT_FUNDS', message: 'Insufficient funds in wallet', httpStatus: 402 };
-  }
-
-  if (combined.includes('expired') || combined.includes('nonce')) {
-    return { code: 'PAYMENT_EXPIRED', message: 'Payment expired, please sign a new payment', httpStatus: 402 };
-  }
-
-  if (combined.includes('amount') && (combined.includes('low') || combined.includes('minimum'))) {
-    return { code: 'AMOUNT_TOO_LOW', message: 'Payment amount below minimum required', httpStatus: 402 };
-  }
-
-  if (combined.includes('invalid') || combined.includes('signature')) {
-    return { code: 'PAYMENT_INVALID', message: 'Invalid payment signature', httpStatus: 400 };
-  }
-
   return { code: 'UNKNOWN_ERROR', message: 'Payment processing error', httpStatus: 500, retryAfter: 5 };
 }
 
@@ -468,8 +493,8 @@ type Env = {
  * Handles the x402 payment flow:
  * 1. If no payment header, return 402 with x402 V2 payment requirements
  *    (JSON body + base64 payment-required header)
- * 2. If a payment-signature (or legacy X-PAYMENT) header is present,
- *    settle the payment via the relay's V2 /settle
+ * 2. If a payment-signature header is present, settle the payment via the
+ *    relay's V2 /settle
  * 3. On success, attach payment context and continue to handler
  */
 export function x402Middleware(config: X402Config) {
@@ -500,12 +525,9 @@ export function x402Middleware(config: X402Config) {
       maxTimeoutSeconds: 300,
     };
 
-    // x402 V2 clients send a base64 payment payload in payment-signature;
-    // X-PAYMENT (the raw signed transaction hex) is still accepted.
     const paymentSignature = c.req.header(X402_HEADERS.PAYMENT_SIGNATURE);
-    const legacyPayment = c.req.header('X-PAYMENT');
 
-    if (!paymentSignature && !legacyPayment) {
+    if (!paymentSignature) {
       // Return 402 Payment Required (x402 V2)
       const paymentRequired: PaymentRequiredV2 = {
         x402Version: 2,
@@ -517,83 +539,76 @@ export function x402Middleware(config: X402Config) {
       return c.json(paymentRequired, 402);
     }
 
-    let signedTx = legacyPayment ?? '';
-    if (paymentSignature) {
-      const paymentPayload = decodeBase64Json<PaymentPayloadV2>(paymentSignature);
-      const transaction = paymentPayload?.payload?.transaction;
-      if (paymentPayload?.x402Version !== 2 || typeof transaction !== 'string' || !transaction) {
-        const errorResponse: PaymentErrorResponse = {
-          error: 'Invalid payment-signature header',
-          code: 'PAYMENT_INVALID',
-          tokenType,
-          resource: c.req.path,
-        };
-        return c.json(errorResponse, 400);
-      }
-      signedTx = transaction;
+    const clientPayload = decodeBase64Json<PaymentPayloadV2>(paymentSignature);
+    const signedTx = clientPayload?.payload?.transaction;
+    if (clientPayload?.x402Version !== 2 || typeof signedTx !== 'string' || !signedTx) {
+      const errorResponse: PaymentErrorResponse = {
+        error: 'Invalid payment-signature header',
+        code: 'PAYMENT_INVALID',
+        tokenType,
+        resource: c.req.path,
+      };
+      return c.json(errorResponse, 400);
     }
 
-    // Verify and settle payment via the x402 relay (x402 V2 request body)
-    let settleResult: SettleResult;
+    const failPayment = (classified: ClassifiedError, details: Record<string, string | undefined>) => {
+      const errorResponse: PaymentErrorResponse = {
+        error: classified.message,
+        code: classified.code,
+        retryAfter: classified.retryAfter,
+        tokenType,
+        resource: c.req.path,
+        details,
+      };
+      if (classified.retryAfter) {
+        c.header('Retry-After', String(classified.retryAfter));
+      }
+      return c.json(errorResponse, classified.httpStatus);
+    };
+
+    // Settle via the x402 relay (x402 V2 request body). accepted is always this
+    // server's requirements; the client's resource and extensions (the
+    // payment-identifier the relay deduplicates retries on) are forwarded.
+    let relayResponse: Response;
     try {
-      const relayResponse = await fetch(\`\${relayUrl}/settle\`, {
+      relayResponse = await fetch(\`\${relayUrl}/settle\`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           x402Version: 2,
           paymentPayload: {
             x402Version: 2,
+            ...(clientPayload.resource ? { resource: clientPayload.resource } : {}),
             accepted: paymentRequirements,
             payload: { transaction: signedTx },
+            ...(clientPayload.extensions ? { extensions: clientPayload.extensions } : {}),
           },
           paymentRequirements,
         }),
       });
-
-      if (!relayResponse.ok) {
-        const errorText = await relayResponse.text().catch(() => relayResponse.statusText);
-        throw new Error(\`Relay returned \${relayResponse.status}: \${errorText}\`);
-      }
-
-      settleResult = (await relayResponse.json()) as SettleResult;
     } catch (error) {
-      const classified = classifyPaymentError(error);
-
-      const errorResponse: PaymentErrorResponse = {
-        error: classified.message,
-        code: classified.code,
-        retryAfter: classified.retryAfter,
-        tokenType,
-        resource: c.req.path,
-        details: { exceptionMessage: String(error) },
-      };
-
-      if (classified.retryAfter) {
-        c.header('Retry-After', String(classified.retryAfter));
-      }
-
-      return c.json(errorResponse, classified.httpStatus as 400 | 402 | 500 | 502 | 503);
+      return failPayment(
+        { code: 'NETWORK_ERROR', message: 'Network error with payment relay', httpStatus: 502, retryAfter: 5 },
+        { exceptionMessage: String(error) }
+      );
     }
 
-    if (settleResult.success !== true) {
-      const classified = classifyPaymentError(settleResult.errorReason || 'invalid', settleResult);
+    // The relay answers V2 errors with a SettleResult body on 200, 400, 409 and 500.
+    const relayBody = await relayResponse.text();
+    let settleResult: SettleResult | undefined;
+    try {
+      settleResult = JSON.parse(relayBody) as SettleResult;
+    } catch {
+      settleResult = undefined;
+    }
 
-      const errorResponse: PaymentErrorResponse = {
-        error: classified.message,
-        code: classified.code,
-        retryAfter: classified.retryAfter,
-        tokenType,
-        resource: c.req.path,
-        details: {
-          errorReason: settleResult.errorReason,
-        },
-      };
-
-      if (classified.retryAfter) {
-        c.header('Retry-After', String(classified.retryAfter));
-      }
-
-      return c.json(errorResponse, classified.httpStatus as 400 | 402 | 500 | 502 | 503);
+    if (!relayResponse.ok || settleResult?.success !== true) {
+      const errorReason = typeof settleResult?.errorReason === 'string' ? settleResult.errorReason : undefined;
+      return failPayment(classifySettleFailure(relayResponse.status, errorReason), {
+        relayStatus: String(relayResponse.status),
+        errorReason,
+        ...(errorReason ? {} : { relayBody: relayBody.slice(0, 500) }),
+      });
     }
 
     // Extract payer address
@@ -608,7 +623,6 @@ export function x402Middleware(config: X402Config) {
 
     // Add response headers
     c.header(X402_HEADERS.PAYMENT_RESPONSE, encodeBase64Json(settleResult));
-    c.header('X-PAYMENT-RESPONSE', JSON.stringify(settleResult));
     c.header('X-PAYER-ADDRESS', payerAddress);
 
     await next();
@@ -825,7 +839,6 @@ npm run deploy:production
 3. Client signs payment transaction (does NOT broadcast)
 4. Client retries request with a \`payment-signature\` header: base64 JSON
    \`{ "x402Version": 2, "accepted": {...}, "payload": { "transaction": "<signed tx hex>" } }\`
-   (the raw signed tx hex in \`X-PAYMENT\` is also accepted)
 5. Server settles the payment via the relay's \`/settle\` and returns the
    settlement base64-encoded in the \`payment-response\` header
 6. Server returns actual response
@@ -1083,8 +1096,8 @@ const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 app.use('*', cors({
   origin: '*',
   allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['payment-signature', 'X-PAYMENT', 'X-PAYMENT-TOKEN-TYPE', 'Authorization', 'Content-Type'],
-  exposeHeaders: ['payment-required', 'payment-response', 'X-PAYMENT-RESPONSE', 'X-PAYER-ADDRESS'],
+  allowHeaders: ['payment-signature', 'X-PAYMENT-TOKEN-TYPE', 'Authorization', 'Content-Type'],
+  exposeHeaders: ['payment-required', 'payment-response', 'X-PAYER-ADDRESS'],
 }));
 
 // Startup validation - fail fast if required secrets are missing
@@ -1394,7 +1407,6 @@ curl -X POST http://localhost:8787${endpoints[0]?.path || "/api/chat"} \\
    base64 \`payment-required\` header)
 3. Client signs payment transaction (does NOT broadcast)
 4. Client retries request with a base64 x402 V2 \`payment-signature\` header
-   (the raw signed tx hex in \`X-PAYMENT\` is also accepted)
 5. Server settles the payment via the relay's \`/settle\`
 6. Server calls OpenRouter API and returns AI response
 

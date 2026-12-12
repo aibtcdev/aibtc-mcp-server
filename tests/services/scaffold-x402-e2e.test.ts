@@ -187,17 +187,28 @@ describe("scaffolded x402 Worker paid by the repo's own x402 client (#837)", () 
     expect(settlement.transaction).toMatch(/^0x[0-9a-f]{64}$/);
   });
 
-  it("still accepts the raw signed transaction in X-PAYMENT", async () => {
-    // Pay once with the client to obtain a real signed transaction hex.
+  it("forwards the client's payment-identifier extension and resource to /settle", async () => {
+    const client = await createApiClient("https://worker.test");
+    client.defaults.adapter = runWorker;
+    await client.get("/api/data");
+
+    const sent = JSON.parse((relaySettle.mock.calls[0][1] as RequestInit).body as string);
+    expect(sent.paymentPayload.extensions["payment-identifier"].info.id).toMatch(/^pay_[0-9a-f]{32}$/);
+    expect(sent.paymentPayload.resource).toEqual({ url: "/api/data", mimeType: "application/json" });
+    expect(sent.paymentPayload.accepted).toEqual(sent.paymentRequirements);
+  });
+
+  it("does not take a raw signed transaction in X-PAYMENT", async () => {
     const client = await createApiClient("https://worker.test");
     client.defaults.adapter = runWorker;
     await client.get("/api/data");
     const sent = JSON.parse((relaySettle.mock.calls[0][1] as RequestInit).body as string);
-    const txHex: string = sent.paymentPayload.payload.transaction;
+    relaySettle.mockClear();
 
-    const res = await runWorker({ headers: { "X-PAYMENT": txHex } } as AxiosRequestConfig);
-    expect(res.status).toBe(200);
-    expect(res.data).toEqual({ ok: true, payer: ACCOUNT.address });
+    await expect(
+      runWorker({ headers: { "X-PAYMENT": sent.paymentPayload.payload.transaction } } as AxiosRequestConfig)
+    ).rejects.toMatchObject({ response: { status: 402 } });
+    expect(relaySettle).not.toHaveBeenCalled();
   });
 
   it("rejects a malformed payment-signature header without calling the relay", async () => {
