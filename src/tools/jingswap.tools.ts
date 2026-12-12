@@ -66,6 +66,39 @@ function apiContractParam(market: MarketConfig): string {
   return market.contractName === "sbtc-stx-jing" ? "" : `?contract=${market.contractName}`;
 }
 
+/**
+ * Expand a number's shortest round-trip string, which may use exponent
+ * notation ("9.9e-7", "1e+21"), into plain decimal digits without rounding.
+ */
+function numberToPlainDecimal(n: number): string {
+  if (!Number.isFinite(n)) throw new Error(`Invalid amount: ${n}`);
+  const s = String(n);
+  const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(s);
+  if (!m) return s;
+  const [, sign, intPart, fracPart = "", expStr] = m;
+  const digits = intPart + fracPart;
+  const point = intPart.length + Number(expStr);
+  if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${sign}${digits}${"0".repeat(point - digits.length)}`;
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+/**
+ * Convert a human-unit decimal amount into integer base units using exact
+ * string decimal parsing rather than IEEE-754 float multiplication + Math.floor.
+ * Digits past `decimals` are truncated. Only non-negative plain decimals are
+ * accepted.
+ */
+export function humanToBaseUnits(amount: number | string, decimals: number): bigint {
+  const raw = typeof amount === "number" ? numberToPlainDecimal(amount) : amount.trim();
+  if (!/^\d+(\.\d+)?$/.test(raw)) {
+    throw new Error(`Invalid amount "${amount}": expected a non-negative decimal number`);
+  }
+  const [whole, frac = ""] = raw.split(".");
+  const paddedFrac = frac.padEnd(decimals, "0").slice(0, decimals);
+  return BigInt(whole) * 10n ** BigInt(decimals) + BigInt(paddedFrac || "0");
+}
+
 const MAX_JINGSWAP_REDIRECTS = 5;
 
 /**
@@ -298,7 +331,12 @@ export function registerJingswapTools(server: McpServer): void {
         const m = getMarket(market);
         await assertDepositPhase(m);
         const account = await getAccount();
-        const micro = BigInt(Math.floor(amount * 10 ** m.tokenBDecimals));
+        const micro = humanToBaseUnits(amount, m.tokenBDecimals);
+        if (micro === 0n) {
+          throw new Error(
+            `Amount ${amount} ${m.tokenBSymbol} is below the smallest unit (1e-${m.tokenBDecimals}); nothing to deposit`
+          );
+        }
 
         let postConditions;
         if (!m.tokenBContract) {
