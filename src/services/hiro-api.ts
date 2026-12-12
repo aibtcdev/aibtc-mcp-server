@@ -222,6 +222,9 @@ export interface AccountTransaction {
 const V3_FT_PAGE_LIMIT = 200;
 const V3_TX_PAGE_LIMIT = 50;
 
+/** Page bound for the cursor walk in getMempoolTransactions (50 rows/page). */
+const MEMPOOL_SCAN_PAGES = 20;
+
 export function mapV3StxBalance(v3: V3StxBalance): StxBalance {
   return {
     balance: v3.balance,
@@ -258,6 +261,72 @@ export function mapV3PrincipalTransaction(row: V3PrincipalTransaction): AccountT
     block_hash: tx.block?.hash,
     block_height: tx.block?.height,
     burn_block_time: tx.bitcoin_block?.time,
+  };
+}
+
+/** One row of v3 `/extended/v3/mempool/transactions` (and the per-principal variant). */
+export interface V3MempoolTransaction {
+  tx_id: string;
+  sender: { address: string; nonce: number };
+  sponsor: { address: string; nonce: number } | null;
+  fee_rate: string;
+  receipt_time: number;
+  receipt_time_iso: string;
+  status: string;
+  type: string;
+  token_transfer?: { recipient: string; amount: string };
+  contract_call?: { contract_id: string; function_name: string };
+}
+
+/** v3 `/extended/v3/transactions/{tx_id}` detail (with result/post_conditions included). */
+export interface V3TransactionDetail extends V3MempoolTransaction {
+  block?: { height: number; hash: string; time: number; time_iso: string } | null;
+  bitcoin_block?: { height: number; time: number; time_iso: string } | null;
+  post_condition_mode?: string;
+  post_conditions?: unknown[];
+  result?: { hex: string; repr: string };
+}
+
+export function mapV3MempoolTransaction(v3: V3MempoolTransaction): MempoolTransaction {
+  return {
+    tx_id: v3.tx_id,
+    tx_status: v3.status,
+    tx_type: v3.type,
+    receipt_time: v3.receipt_time,
+    receipt_time_iso: v3.receipt_time_iso,
+    fee_rate: v3.fee_rate,
+    sender_address: v3.sender.address,
+    nonce: v3.sender.nonce,
+    sponsored: v3.sponsor !== null && v3.sponsor !== undefined,
+    sponsor_address: v3.sponsor?.address,
+    sponsor_nonce: v3.sponsor?.nonce,
+  };
+}
+
+export function mapV3TransactionDetail(v3: V3TransactionDetail): Transaction {
+  return {
+    tx_id: v3.tx_id,
+    nonce: v3.sender.nonce,
+    fee_rate: v3.fee_rate,
+    sender_address: v3.sender.address,
+    sponsored: v3.sponsor !== null && v3.sponsor !== undefined,
+    // Reported by v3 when post_conditions are included, which getTransaction always requests.
+    post_condition_mode: v3.post_condition_mode ?? "deny",
+    post_conditions: v3.post_conditions ?? [],
+    // Not reported by v3: microblock anchoring was retired with Nakamoto, so
+    // every transaction anchors in a tenure.
+    anchor_mode: "any",
+    tx_status: v3.status,
+    // Pending transactions carry receipt_time; confirmed ones only carry block time.
+    receipt_time: v3.receipt_time ?? v3.block?.time ?? 0,
+    receipt_time_iso: v3.receipt_time_iso ?? v3.block?.time_iso ?? "",
+    tx_type: v3.type,
+    block_hash: v3.block?.hash,
+    block_height: v3.block?.height,
+    burn_block_time: v3.bitcoin_block?.time,
+    // v3 only serves the canonical chain.
+    canonical: v3.block ? true : undefined,
+    tx_result: v3.result,
   };
 }
 
@@ -879,7 +948,11 @@ export class HiroApiService {
   // ==========================================================================
 
   async getTransaction(txid: string): Promise<Transaction> {
-    return this.fetch<Transaction>(`/extended/v1/tx/${txid}`);
+    const id = txid.startsWith("0x") ? txid : `0x${txid}`;
+    const v3 = await this.fetch<V3TransactionDetail>(
+      `/extended/v3/transactions/${id}?include=result,post_conditions`
+    );
+    return mapV3TransactionDetail(v3);
   }
 
   async getTransactionStatus(txid: string): Promise<{
@@ -902,17 +975,63 @@ export class HiroApiService {
     }
   }
 
+  /**
+   * Pending mempool transactions, newest first.
+   *
+   * v3 pages by cursor and has no offset, so an offset is applied by walking
+   * pages and skipping rows. A sender filter uses the per-principal mempool
+   * route, which also lists transactions the address only receives; those
+   * rows are dropped so the result matches v1's `sender_address`, and the
+   * walk runs to the last page so `total` counts only the sender's rows.
+   * The walk is bounded to MEMPOOL_SCAN_PAGES pages; a request that needs
+   * more throws rather than return a short page or a wrong total.
+   */
   async getMempoolTransactions(
-    options?: { sender_address?: string; recipient_address?: string; limit?: number; offset?: number }
+    options?: { sender_address?: string; limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: MempoolTransaction[] }> {
-    const params = new URLSearchParams();
-    if (options?.sender_address) params.set("sender_address", options.sender_address);
-    if (options?.recipient_address) params.set("recipient_address", options.recipient_address);
-    if (options?.limit) params.set("limit", options.limit.toString());
-    if (options?.offset) params.set("offset", options.offset.toString());
+    const limit = options?.limit ?? 20;
+    const offset = options?.offset ?? 0;
+    const sender = options?.sender_address;
+    const path = sender
+      ? `/extended/v3/principals/${sender}/mempool/transactions`
+      : "/extended/v3/mempool/transactions";
 
-    const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/tx/mempool${query}`);
+    const results: MempoolTransaction[] = [];
+    let skipped = 0;
+    let matched = 0;
+    let total = 0;
+    let cursor: string | null = null;
+    let pages = 0;
+    for (;;) {
+      const params = new URLSearchParams({ limit: V3_TX_PAGE_LIMIT.toString() });
+      if (cursor) params.set("cursor", cursor);
+      const page: V3Page<V3MempoolTransaction> = await this.fetch<V3Page<V3MempoolTransaction>>(
+        `${path}?${params.toString()}`
+      );
+      pages++;
+      total = page.total;
+      for (const row of page.results) {
+        if (sender && row.sender.address !== sender) continue;
+        matched++;
+        if (skipped < offset) {
+          skipped++;
+          continue;
+        }
+        if (results.length < limit) results.push(mapV3MempoolTransaction(row));
+      }
+      const next: string | null = page.cursor?.next ?? null;
+      const wantMore = sender ? true : results.length < limit && offset < total;
+      if (!wantMore || !next || next === cursor) break;
+      if (pages >= MEMPOOL_SCAN_PAGES) {
+        throw new Error(
+          `Mempool read needs more than ${MEMPOOL_SCAN_PAGES} pages of ${V3_TX_PAGE_LIMIT} ` +
+            `(offset ${offset}, limit ${limit}${sender ? `, sender ${sender}` : ""}); narrow the request`
+        );
+      }
+      cursor = next;
+    }
+
+    return { limit, offset, total: sender ? matched : total, results };
   }
 
   async estimateFee(txPayload: string): Promise<FeeEstimation> {
