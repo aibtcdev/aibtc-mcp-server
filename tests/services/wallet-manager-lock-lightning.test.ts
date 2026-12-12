@@ -16,6 +16,17 @@ describe("WalletManager.lock", () => {
     expect(mockLockAlongsideMain).toHaveBeenCalledTimes(1);
   });
 
+  it("scopes the Lightning lock to the wallet being locked", async () => {
+    const manager = getWalletManager();
+    (manager as unknown as Internals).session = {
+      account: { address: "SP000000000000000000002Q6VF78" },
+    };
+
+    await manager.lock();
+
+    expect(mockLockAlongsideMain).toHaveBeenCalledWith("SP000000000000000000002Q6VF78");
+  });
+
   it("still clears the main session when the Lightning step fails, and surfaces the error", async () => {
     const manager = getWalletManager();
     const btcPrivateKey = new Uint8Array([1, 2, 3]);

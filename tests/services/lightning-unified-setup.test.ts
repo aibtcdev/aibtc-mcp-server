@@ -341,6 +341,21 @@ describe("LightningManager unlock/lock/rotate with the main wallet", () => {
     expect(manager().isUnlocked()).toBe(false);
   });
 
+  it("a main-wallet lock leaves a session another main wallet opened open", async () => {
+    await manager().unlock("password-1234", { mainAddress });
+    expect(manager().unlockedByMain()).toBe(mainAddress);
+
+    // Locking wallet B must not cut the Lightning session wallet A unlocked:
+    // the scoped lock returns false and the session survives.
+    expect(manager().lockAlongsideMain("SP000000000000000000003ABCDE")).toBe(false);
+    expect(manager().isUnlocked()).toBe(true);
+    expect(manager().unlockedByMain()).toBe(mainAddress);
+
+    // Locking the wallet that unlocked it still closes it.
+    expect(manager().lockAlongsideMain(mainAddress)).toBe(true);
+    expect(manager().isUnlocked()).toBe(false);
+  });
+
   it("wallet_unlock's unlock never replaces a lightning_unlock session that opened meanwhile", async () => {
     let finishInit!: (p: unknown) => void;
     let initStarted!: () => void;

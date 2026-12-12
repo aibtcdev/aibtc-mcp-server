@@ -157,6 +157,9 @@ async function withDeadline<T>(promise: Promise<T>, deadline: number, step: stri
       () => reject(new WalletError(`Lightning unlock timed out ${typeof step === "function" ? step() : step}. Retry with lightning_unlock.`)),
       Math.max(0, deadline - Date.now())
     );
+    // The deadline only ends the wait early; it must not hold the event loop
+    // open when nothing else is pending.
+    timer.unref?.();
   });
   try {
     return await Promise.race([promise, timeout]);
@@ -593,14 +596,23 @@ class LightningManager {
    * Called on every main-wallet lock: lock the Lightning session only if the
    * main wallet unlocked it (wallet_unlock), and cancel unlocks in flight. A
    * Lightning wallet unlocked on its own with lightning_unlock stays open.
+   *
+   * Pass `mainAddress` to lock only that wallet's session: a session
+   * `setupFromMainMnemonic` opened for another main wallet stays open, so
+   * locking wallet A cannot cut the Lightning wallet wallet B is paying with.
+   * Without it, any alongside session is locked (wallet_unlock does this when
+   * it finds one opened for a different wallet).
    * Returns whether a session was locked.
    */
-  lockAlongsideMain(): boolean {
+  lockAlongsideMain(mainAddress?: string): boolean {
     // Cancel unlocks wallet_unlock started; a lightning_unlock in flight is not the main wallet's.
     this.mainLockGeneration++;
     // The queue is kept: a lightning_unlock may still be running in it, and a
     // new wallet_unlock must not run beside it.
     if (!this.session || this.session.mainAddress === null) return false;
+    if (mainAddress !== undefined && this.session.mainAddress !== mainAddress) {
+      return false;
+    }
     closeProvider(this.session.provider);
     this.session = null;
     this.lastUnlockError = null;
