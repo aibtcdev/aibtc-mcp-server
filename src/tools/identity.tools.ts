@@ -24,7 +24,7 @@ import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { Erc8004Service } from "../services/erc8004.service.js";
-import { resolveFee } from "../utils/fee.js";
+import { resolveFeeSetting } from "../utils/fee.js";
 import { sponsoredSchema } from "./schemas.js";
 import { normalizeHex, getCallerAddress } from "../utils/erc8004-helpers.js";
 import { EARNING_STRATEGIES } from "./earning.tools.js";
@@ -198,7 +198,7 @@ export function registerIdentityTools(server: McpServer): void {
           });
         }
 
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.registerIdentity(account, uri, parsedMetadata, feeAmount, sponsored);
 
         return createJsonResponse({
@@ -250,7 +250,7 @@ export function registerIdentityTools(server: McpServer): void {
           throw new Error("No active wallet. Please unlock your wallet first.");
         }
 
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.updateIdentityUri(account, agentId, uri, feeAmount, sponsored);
 
         return createJsonResponse({
@@ -313,7 +313,7 @@ export function registerIdentityTools(server: McpServer): void {
           );
         }
 
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.setMetadata(account, agentId, key, buf, feeAmount, sponsored);
 
         return createJsonResponse({
@@ -361,7 +361,7 @@ export function registerIdentityTools(server: McpServer): void {
           throw new Error("No active wallet. Please unlock your wallet first.");
         }
 
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.setApproval(account, agentId, operator, approved, feeAmount, sponsored);
 
         return createJsonResponse({
@@ -403,7 +403,7 @@ export function registerIdentityTools(server: McpServer): void {
           throw new Error("No active wallet. Please unlock your wallet first.");
         }
 
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.setWallet(account, agentId, feeAmount, sponsored);
 
         return createJsonResponse({
@@ -443,7 +443,7 @@ export function registerIdentityTools(server: McpServer): void {
           throw new Error("No active wallet. Please unlock your wallet first.");
         }
 
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.unsetWallet(account, agentId, feeAmount, sponsored);
 
         return createJsonResponse({
@@ -485,7 +485,7 @@ export function registerIdentityTools(server: McpServer): void {
           throw new Error("No active wallet. Please unlock your wallet first.");
         }
 
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.transferIdentity(account, agentId, recipient, feeAmount, sponsored);
 
         return createJsonResponse({

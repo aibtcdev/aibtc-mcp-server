@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getTokensService } from "../services/tokens.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse, resolveFee } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 
 export function registerTokenTools(server: McpServer): void {
   // Get token balance
@@ -71,7 +71,7 @@ Or use the full contract ID.`,
       try {
         const tokensService = getTokensService(NETWORK);
         const account = await getAccount();
-        const resolvedFee = await resolveFee(fee, NETWORK, "contract_call");
+        const resolvedFee = await resolveFeeSetting(fee, NETWORK, "contract_call");
         const result = await tokensService.transfer(account, token, recipient, BigInt(amount), memo, resolvedFee);
 
         return createJsonResponse({

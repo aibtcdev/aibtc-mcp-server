@@ -26,7 +26,7 @@ import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { Erc8004Service } from "../services/erc8004.service.js";
-import { resolveFee } from "../utils/fee.js";
+import { resolveFeeSetting } from "../utils/fee.js";
 import { sponsoredSchema } from "./schemas.js";
 import { normalizeHex, getCallerAddress } from "../utils/erc8004-helpers.js";
 
@@ -369,7 +369,7 @@ export function registerReputationTools(server: McpServer): void {
         const hashBuffer = feedbackHash
           ? Buffer.from(normalizeHex(feedbackHash, "feedbackHash", 32), "hex")
           : undefined;
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
 
         const result = await service.giveFeedback(
           account,
@@ -427,7 +427,7 @@ export function registerReputationTools(server: McpServer): void {
           throw new Error("No active wallet. Please unlock your wallet first.");
         }
 
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.revokeFeedback(account, agentId, index, feeAmount, sponsored);
 
         return createJsonResponse({
@@ -475,7 +475,7 @@ export function registerReputationTools(server: McpServer): void {
         }
 
         const hashBuffer = Buffer.from(normalizeHex(responseHash, "responseHash", 32), "hex");
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
 
         const result = await service.appendResponse(
           account,
@@ -535,7 +535,7 @@ export function registerReputationTools(server: McpServer): void {
           throw new Error("No active wallet. Please unlock your wallet first.");
         }
 
-        const feeAmount = fee ? await resolveFee(fee, NETWORK, "contract_call") : undefined;
+        const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.approveClient(
           account,
           agentId,

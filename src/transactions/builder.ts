@@ -15,7 +15,7 @@ import {
 import { hexToBytes } from "@stacks/common";
 import { getStacksNetwork, getApiBaseUrl, type Network } from "../config/networks.js";
 import { getHiroApi } from "../services/hiro-api.js";
-import { estimateFeeForTransaction } from "../utils/fee.js";
+import { estimateFeeForTransaction, type FeeSetting } from "../utils/fee.js";
 import {
   getSpendLimiter,
   planContractCallSpends,
@@ -32,17 +32,20 @@ import {
 } from "../services/nonce-tracker.js";
 
 /**
- * Price a transaction before it is built for real. The spend limiter books the
- * fee ahead of signing, so the fee has to be known first: build an unsigned
- * draft (nonce 0, fee 0, no network calls, nothing signed) and ask the node
- * what it costs.
+ * Resolve the fee a builder pays. An exact amount is used as given. A preset,
+ * or no fee at all (`medium`), is priced from the node's estimate for this
+ * transaction. The spend limiter books the fee ahead of signing, so the price
+ * comes from an unsigned draft (nonce 0, fee 0, no network calls, nothing
+ * signed) rather than from the final transaction.
  */
-async function estimateDefaultFee(
+async function resolveBuilderFee(
+  fee: FeeSetting | undefined,
   buildDraft: (nonce: bigint, fee: bigint) => Promise<StacksTransactionWire>,
   network: Network,
-  txType: "token_transfer" | "contract_call" | "smart_contract"
+  txType: "token_transfer" | "contract_call" | "sbtc_transfer" | "smart_contract"
 ): Promise<bigint> {
-  return estimateFeeForTransaction(await buildDraft(0n, 0n), network, txType);
+  if (typeof fee === "bigint") return fee;
+  return estimateFeeForTransaction(await buildDraft(0n, 0n), network, txType, fee ?? "medium");
 }
 
 // ---------------------------------------------------------------------------
@@ -186,14 +189,20 @@ export interface ContractCallOptions {
    */
   callerSpendCaps?: CallerSpendCaps;
   /** Optional fee in micro-STX. If omitted, fee is auto-estimated. */
-  fee?: bigint;
+  fee?: FeeSetting;
+  /**
+   * Which fee clamp prices a preset or default fee. A plain sBTC `transfer`
+   * passes "sbtc_transfer" (ceiling 3,000 uSTX); everything else is a
+   * "contract_call" (ceiling 50,000 uSTX), the default.
+   */
+  feeType?: "contract_call" | "sbtc_transfer";
 }
 
 export interface ContractDeployOptions {
   contractName: string;
   codeBody: string;
   /** Optional fee in micro-STX. If omitted, fee is auto-estimated. */
-  fee?: bigint;
+  fee?: FeeSetting;
 }
 
 /** sBTC token contract id for a network, for caller spend post conditions. */
@@ -222,24 +231,23 @@ export async function transferStx(
   recipient: string,
   amount: bigint,
   memo?: string,
-  fee?: bigint
+  fee?: FeeSetting
 ): Promise<TransferResult> {
-  const resolvedFee =
-    fee ??
-    (await estimateDefaultFee(
-      (nonce, draftFee) =>
-        makeUnsignedSTXTokenTransfer({
-          recipient,
-          amount,
-          publicKey: privateKeyToPublic(account.privateKey),
-          network: getStacksNetwork(account.network),
-          memo: memo || "",
-          nonce,
-          fee: draftFee,
-        }),
-      account.network,
-      "token_transfer"
-    ));
+  const resolvedFee = await resolveBuilderFee(
+    fee,
+    (nonce, draftFee) =>
+      makeUnsignedSTXTokenTransfer({
+        recipient,
+        amount,
+        publicKey: privateKeyToPublic(account.privateKey),
+        network: getStacksNetwork(account.network),
+        memo: memo || "",
+        nonce,
+        fee: draftFee,
+      }),
+    account.network,
+    "token_transfer"
+  );
 
   // Safety rail: book the amount plus fee against the wallet's cumulative
   // spending limit (per-session and per-day) before signing; refused if over.
@@ -309,25 +317,24 @@ export async function callContract(
     account.address
   );
   const networkName = getStacksNetwork(account.network);
-  const resolvedFee =
-    options.fee ??
-    (await estimateDefaultFee(
-      (nonce, draftFee) =>
-        makeUnsignedContractCall({
-          contractAddress: options.contractAddress,
-          contractName: options.contractName,
-          functionName: options.functionName,
-          functionArgs: options.functionArgs,
-          publicKey: privateKeyToPublic(account.privateKey),
-          network: networkName,
-          nonce,
-          postConditionMode: options.postConditionMode || PostConditionMode.Deny,
-          postConditions,
-          fee: draftFee,
-        }),
-      account.network,
-      "contract_call"
-    ));
+  const resolvedFee = await resolveBuilderFee(
+    options.fee,
+    (nonce, draftFee) =>
+      makeUnsignedContractCall({
+        contractAddress: options.contractAddress,
+        contractName: options.contractName,
+        functionName: options.functionName,
+        functionArgs: options.functionArgs,
+        publicKey: privateKeyToPublic(account.privateKey),
+        network: networkName,
+        nonce,
+        postConditionMode: options.postConditionMode || PostConditionMode.Deny,
+        postConditions,
+        fee: draftFee,
+      }),
+    account.network,
+    options.feeType ?? "contract_call"
+  );
 
   const limiter = getSpendLimiter();
   const reservation = await limiter.reserve(withFee(spends, resolvedFee), account.address);
@@ -384,21 +391,20 @@ export async function deployContract(
   account: Account,
   options: ContractDeployOptions
 ): Promise<TransferResult> {
-  const resolvedFee =
-    options.fee ??
-    (await estimateDefaultFee(
-      (nonce, draftFee) =>
-        makeUnsignedContractDeploy({
-          contractName: options.contractName,
-          codeBody: options.codeBody,
-          publicKey: privateKeyToPublic(account.privateKey),
-          network: getStacksNetwork(account.network),
-          nonce,
-          fee: draftFee,
-        }),
-      account.network,
-      "smart_contract"
-    ));
+  const resolvedFee = await resolveBuilderFee(
+    options.fee,
+    (nonce, draftFee) =>
+      makeUnsignedContractDeploy({
+        contractName: options.contractName,
+        codeBody: options.codeBody,
+        publicKey: privateKeyToPublic(account.privateKey),
+        network: getStacksNetwork(account.network),
+        nonce,
+        fee: draftFee,
+      }),
+    account.network,
+    "smart_contract"
+  );
 
   // Safety rail: a deploy moves no tokens, but the wallet pays its fee, which is
   // the most expensive fee class. Book it against the spending limit before

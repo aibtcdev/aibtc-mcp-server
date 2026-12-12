@@ -4,7 +4,7 @@ import { getAccount, NETWORK } from "../services/x402.service.js";
 import { transferStx, broadcastSignedTransaction, type TransferResult } from "../transactions/builder.js";
 import { sponsoredStxTransfer } from "../transactions/sponsor-builder.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse, resolveFee } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 import { sponsoredSchema } from "./schemas.js";
 
 export function registerTransferTools(server: McpServer): void {
@@ -38,7 +38,7 @@ Example: To send 2 STX, use amount "2000000" (micro-STX).
           // Sponsored: relay pays gas fees, so fee parameter is ignored
           result = await sponsoredStxTransfer(account, recipient, BigInt(amount), memo, NETWORK);
         } else {
-          const resolvedFee = await resolveFee(fee, NETWORK, "token_transfer");
+          const resolvedFee = await resolveFeeSetting(fee, NETWORK, "token_transfer");
           result = await transferStx(account, recipient, BigInt(amount), memo, resolvedFee);
         }
 

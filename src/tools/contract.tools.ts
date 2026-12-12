@@ -7,7 +7,7 @@ import { sponsoredContractCall, sponsoredContractDeploy } from "../transactions/
 import { parseArgToClarityValue } from "../transactions/clarity-values.js";
 import { getHiroApi, getTransactionStatus } from "../services/hiro-api.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse, resolveFee } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 import { sponsoredSchema } from "./schemas.js";
 import {
   createStxPostCondition,
@@ -145,7 +145,7 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
         fee: z
           .string()
           .optional()
-          .describe("Optional fee: 'low' | 'medium' | 'high' preset or micro-STX amount. Clamped to 50,000 uSTX max for contract calls. If omitted, the fee is sized to this call from the node's estimate for its payload (a light call costs a few hundred uSTX); the presets use the mempool tiers instead, which describe what other senders pay and run far higher. Ignored when sponsored=true."),
+          .describe("Optional fee: 'low' | 'medium' | 'high' preset or micro-STX amount. Clamped to 50,000 uSTX max for contract calls. If omitted, the fee is sized to this call from the node's estimate for its payload (a light call costs a few hundred uSTX); 'low'/'medium'/'high' pick the node's 5th/50th/95th percentile estimate for this call (use 'high' when the network is busy). Ignored when sponsored=true."),
         sponsored: sponsoredSchema,
       }),
     },
@@ -178,7 +178,7 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
           result = await sponsoredContractCall(account, contractCallOptions, NETWORK);
         } else {
           // resolveFee applies clamps; if fee is undefined the builder will auto-resolve medium.
-          const resolvedFee = await resolveFee(fee, NETWORK, "contract_call");
+          const resolvedFee = await resolveFeeSetting(fee, NETWORK, "contract_call");
           result = await callContract(account, {
             ...contractCallOptions,
             ...(resolvedFee !== undefined && { fee: resolvedFee }),
@@ -225,7 +225,7 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
           // Sponsored: relay pays gas fees, so fee parameter is ignored
           result = await sponsoredContractDeploy(account, { contractName, codeBody }, NETWORK);
         } else {
-          const resolvedFee = await resolveFee(fee, NETWORK, "smart_contract");
+          const resolvedFee = await resolveFeeSetting(fee, NETWORK, "smart_contract");
           result = await deployContract(account, {
             contractName,
             codeBody,

@@ -21,6 +21,7 @@ import { HiroApiService, getHiroApi } from "./hiro-api.js";
 import { getErc8004Contracts, parseContractId, type Network } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
 import { sponsoredContractCall } from "../transactions/sponsor-builder.js";
+import type { FeeSetting } from "../utils/fee.js";
 
 // ============================================================================
 // Types
@@ -104,7 +105,7 @@ export class Erc8004Service {
     account: Account,
     uri?: string,
     metadata?: Array<{ key: string; value: Buffer }>,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.identityRegistry);
@@ -270,7 +271,7 @@ export class Erc8004Service {
     account: Account,
     agentId: number,
     newUri: string,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.identityRegistry);
@@ -298,7 +299,7 @@ export class Erc8004Service {
     agentId: number,
     key: string,
     value: Buffer,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.identityRegistry);
@@ -326,7 +327,7 @@ export class Erc8004Service {
     agentId: number,
     operator: string,
     approved: boolean,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.identityRegistry);
@@ -353,7 +354,7 @@ export class Erc8004Service {
   async setWallet(
     account: Account,
     agentId: number,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.identityRegistry);
@@ -379,7 +380,7 @@ export class Erc8004Service {
   async unsetWallet(
     account: Account,
     agentId: number,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.identityRegistry);
@@ -406,7 +407,7 @@ export class Erc8004Service {
     account: Account,
     agentId: number,
     recipient: string,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.identityRegistry);
@@ -443,7 +444,7 @@ export class Erc8004Service {
     endpoint?: string,
     feedbackUri?: string,
     feedbackHash?: Buffer,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.reputationRegistry);
@@ -726,7 +727,7 @@ export class Erc8004Service {
     account: Account,
     agentId: number,
     index: number,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.reputationRegistry);
@@ -756,7 +757,7 @@ export class Erc8004Service {
     index: number,
     responseUri: string,
     responseHash: Buffer,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.reputationRegistry);
@@ -790,7 +791,7 @@ export class Erc8004Service {
     agentId: number,
     client: string,
     indexLimit: number,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.reputationRegistry);
@@ -823,7 +824,7 @@ export class Erc8004Service {
     agentId: number,
     requestUri: string,
     requestHash: Buffer,
-    fee?: bigint,
+    fee?: FeeSetting,
     sponsored?: boolean
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.validationRegistry);

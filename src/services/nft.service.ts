@@ -3,6 +3,7 @@ import { HiroApiService, getHiroApi, HiroApiError, NftHolding } from "./hiro-api
 import { parseContractId, type Network } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
 import { createNftSendPostCondition } from "../transactions/post-conditions.js";
+import type { FeeSetting } from "../utils/fee.js";
 
 // ============================================================================
 // Types
@@ -180,7 +181,7 @@ export class NftService {
     contractId: string,
     tokenId: number,
     recipient: string,
-    fee?: bigint
+    fee?: FeeSetting
   ): Promise<TransferResult> {
     const { address: contractAddress, name: contractName } = parseContractId(contractId);
 
