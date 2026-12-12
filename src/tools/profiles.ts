@@ -39,6 +39,13 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   "list_x402_endpoints",
   "probe_x402_endpoint",
   "execute_x402_endpoint",
+  // L402: wallet_unlock unlocks Lightning; these check, fund and (with a
+  // separate Lightning password) unlock it so L402 endpoints can be paid
+  "lightning_status",
+  "lightning_unlock",
+  "lightning_lock",
+  "lightning_fund_from_btc",
+  "lightning_claim_deposit",
   // Earn (bounty_submit requires a registered identity)
   "earning_opportunities",
   "bounty_list",
@@ -59,7 +66,7 @@ export const TOOL_GROUPS = {
   sbtc: "sBTC deposit/withdraw, Styx BTC→sBTC",
   bitcoin: "Bitcoin L1 UTXOs, mempool watch",
   lightning: "Lightning (Spark) wallet and L402 payments",
-  stacking: "PoX stacking, dual stacking, StackSpot",
+  stacking: "PoX stacking, StackSpot, Dual Stacking history (ended)",
   defi: "ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics",
   pillar: "Pillar smart wallet",
   ordinals: "Inscriptions, runes, PSBT, ordinals marketplace/P2P, taproot multisig",

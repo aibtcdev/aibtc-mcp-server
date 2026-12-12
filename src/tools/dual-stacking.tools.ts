@@ -3,17 +3,12 @@ import { z } from "zod";
 import {
   uintCV,
   principalCV,
-  noneCV,
-  someCV,
-  PostConditionMode,
   type ClarityValue,
   deserializeCV,
   cvToJSON,
 } from "@stacks/transactions";
-import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
+import { getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
-import { callContract } from "../transactions/builder.js";
-import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 
 // ---------------------------------------------------------------------------
@@ -24,8 +19,30 @@ const DUAL_STACKING_ADDRESS = "SP1HFCRKEJ8BYW4D0E3FAWHFDX8A25PPAA83HWWZ9";
 const DUAL_STACKING_CONTRACT = "dual-stacking-v2_0_4";
 const DUAL_STACKING_CONTRACT_ID = `${DUAL_STACKING_ADDRESS}.${DUAL_STACKING_CONTRACT}`;
 
-/** APR fields are fixed-point, scaled by 1e6 (500000 => 0.5%). */
-const APR_DIVISOR = 1_000_000;
+/**
+ * Dual Stacking ended at Bitcoin block 966,350 (2026-09-10), when Bitcoin
+ * Staking opened its Genesis bond; rewards accrued through that block were
+ * paid in a final distribution. Source: https://docs.stacks.co/learn/dual-stacking
+ */
+const PROGRAM_ENDED = {
+  ended: true,
+  endedAtBurnHeight: 966_350,
+  endedOn: "2026-09-10",
+  docs: "https://docs.stacks.co/learn/dual-stacking",
+  successor: "Bitcoin Staking (PoX-5)",
+  successorDocs: "https://docs.stacks.co/learn/bitcoin-staking",
+  note:
+    "Dual Stacking has ended. Enrollment and opt-out are closed; use dual_stacking_get_rewards to read past cycle rewards.",
+} as const;
+
+/** Refusal for the write tools: nothing is signed or sent. */
+function programEndedError(action: "enroll" | "opt-out"): Error {
+  return new Error(
+    `Dual Stacking has ended (Bitcoin block 966,350, ${PROGRAM_ENDED.endedOn}), so ${action} is no longer offered ` +
+      `and nothing was sent. Past cycle rewards can still be read with dual_stacking_get_rewards. ` +
+      `See ${PROGRAM_ENDED.docs}. For BTC yield today see ${PROGRAM_ENDED.successorDocs}.`
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -129,153 +146,34 @@ export function registerDualStackingTools(server: McpServer): void {
   server.registerTool(
     "dual_stacking_status",
     {
-      description: `Check Dual Stacking enrollment status, APR data, minimum amount, and cycle overview.
+      description: `ENDED PROGRAM: Dual Stacking ended at Bitcoin block 966,350 (2026-09-10). Do not enroll.
 
-Dual Stacking lets sBTC holders earn BTC-denominated rewards (paid as sBTC) by
-holding sBTC. Enrollment runs per PoX cycle; you enroll now to be active next cycle.
+Returns the end-of-program record (end block, docs, successor) and the last cycle id
+recorded by the contract, for looking up past rewards with dual_stacking_get_rewards.
+For BTC yield today see Bitcoin Staking (PoX-5): list_stacking_signers, stack_stx.
 
-Returns enrollment state for both the current and next cycle, the APR range
-(higher with more stacked STX), minimum enrollment amount, and current cycle data.
-
-Note: Dual Stacking is only available on mainnet.`,
-      inputSchema: z.object({
-        address: z
-          .string()
-          .optional()
-          .describe("Address to check. Uses configured wallet if not provided."),
-      }),
+Note: the contract is on mainnet only.`,
+      inputSchema: z.object({}),
     },
-    async ({ address }) => {
+    async () => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
-            error: "Dual Stacking is only available on mainnet",
-            network: NETWORK,
-          });
+          return createJsonResponse({ program: PROGRAM_ENDED, network: NETWORK });
         }
 
-        const resolvedAddress = address || (await getWalletAddress());
-
-        // Use allSettled, not all: `is-enrolled-this-cycle` fails contract-side
-        // on mainnet with RuntimeCheck(AtBlockUnavailable) (it reads historical
-        // block state Hiro has pruned). With Promise.all a single failing read
-        // sinks the whole response, hiding the other 4 useful fields. Recover
-        // per-call and surface a `warnings` array instead. (#554)
-        const warnings: string[] = [];
-        const settled = await Promise.allSettled([
-          callDualStackingReadOnly("is-enrolled-this-cycle", [principalCV(resolvedAddress)]),
-          callDualStackingReadOnly("is-enrolled-in-next-cycle", [principalCV(resolvedAddress)]),
-          callDualStackingReadOnly("get-minimum-enrollment-amount", []),
-          callDualStackingReadOnly("get-apr-data", []),
-          callDualStackingReadOnly("current-overview-data", []),
-        ]);
-        const readNames = [
-          "is-enrolled-this-cycle",
-          "is-enrolled-in-next-cycle",
-          "get-minimum-enrollment-amount",
-          "get-apr-data",
-          "current-overview-data",
-        ] as const;
-        const values = settled.map((r, i) => {
-          if (r.status === "fulfilled") return r.value;
-          warnings.push(
-            `${readNames[i]}: ${r.reason instanceof Error ? r.reason.message : String(r.reason)}`
+        const overviewRaw = await callDualStackingReadOnly("current-overview-data", []);
+        const missing: string[] = [];
+        const lastCycleId = tupleUint(tupleFields(overviewRaw), "cycle-id", missing);
+        if (missing.length > 0) {
+          throw new Error(
+            `current-overview-data: could not decode tuple field(s): ${missing.join(", ")}`
           );
-          return null;
-        });
-        const [
-          enrolledThisCycleRaw,
-          enrolledNextCycleRaw,
-          minimumAmountRaw,
-          aprDataRaw,
-          cycleOverviewRaw,
-        ] = values;
-
-        // Parse APR data — tuple {MAX_APR: uint, MIN_APR: uint, MULTIPLIER: uint}.
-        // Keys are the uppercase on-wire Clarity names, not the camelCase output
-        // names. A field that fails to decode stays null and is named in
-        // `warnings` — a zero here reads as "0% APR, don't enroll" (#611).
-        let apr: {
-          minApr: number | null;
-          maxApr: number | null;
-          multiplier: number | null;
-          unit: string;
-          note: string;
-        } | null = null;
-        if (aprDataRaw) {
-          const missing: string[] = [];
-          const fields = tupleFields(aprDataRaw);
-          const minApr = tupleUint(fields, "MIN_APR", missing);
-          const maxApr = tupleUint(fields, "MAX_APR", missing);
-          const multiplier = tupleUint(fields, "MULTIPLIER", missing);
-          if (missing.length > 0) {
-            warnings.push(
-              `get-apr-data: could not decode tuple field(s): ${missing.join(", ")}`
-            );
-          }
-          apr = {
-            minApr: minApr === null ? null : minApr / APR_DIVISOR,
-            maxApr: maxApr === null ? null : maxApr / APR_DIVISOR,
-            multiplier,
-            unit: "%",
-            note: `Multiplier up to ${multiplier ?? 10}x with stacked STX`,
-          };
         }
-
-        // Parse cycle overview — tuple {cycle-id, snapshot-index, snapshots-per-cycle}
-        let cycleOverview: {
-          currentCycleId: number | null;
-          snapshotIndex: number | null;
-          snapshotsPerCycle: number | null;
-        } | null = null;
-        if (cycleOverviewRaw) {
-          const missing: string[] = [];
-          const fields = tupleFields(cycleOverviewRaw);
-          cycleOverview = {
-            currentCycleId: tupleUint(fields, "cycle-id", missing),
-            snapshotIndex: tupleUint(fields, "snapshot-index", missing),
-            snapshotsPerCycle: tupleUint(fields, "snapshots-per-cycle", missing),
-          };
-          if (missing.length > 0) {
-            warnings.push(
-              `current-overview-data: could not decode tuple field(s): ${missing.join(", ")}`
-            );
-          }
-        }
-
-        // Parse minimum enrollment amount (plain uint — one {type, value} level)
-        let minimumEnrollmentSats: number | null = null;
-        if (minimumAmountRaw !== null && minimumAmountRaw !== undefined) {
-          const raw = (minimumAmountRaw as { value?: unknown }).value;
-          const num = Number(raw);
-          if (raw === undefined || raw === null || !Number.isFinite(num)) {
-            warnings.push(
-              "get-minimum-enrollment-amount: could not decode uint result"
-            );
-          } else {
-            minimumEnrollmentSats = num;
-          }
-        }
-
-        // Parse boolean enrollment flags. A failed read stays null (unknown)
-        // rather than collapsing to a misleading `false`.
-        const parseBoolean = (raw: unknown): boolean | null => {
-          if (raw === null || raw === undefined) return null;
-          if (typeof raw === "boolean") return raw;
-          const obj = raw as { value?: unknown; type?: string };
-          if (obj.type === "bool") return obj.value === true || obj.value === "true";
-          return Boolean(obj.value);
-        };
 
         return createJsonResponse({
-          address: resolvedAddress,
+          program: PROGRAM_ENDED,
+          lastCycleId,
           network: NETWORK,
-          enrolledThisCycle: parseBoolean(enrolledThisCycleRaw),
-          enrolledNextCycle: parseBoolean(enrolledNextCycleRaw),
-          minimumEnrollmentSats,
-          apr,
-          cycleOverview,
-          ...(warnings.length > 0 && { warnings }),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -290,7 +188,9 @@ Note: Dual Stacking is only available on mainnet.`,
   server.registerTool(
     "dual_stacking_get_rewards",
     {
-      description: `Get earned sBTC rewards for a specific Dual Stacking cycle.
+      description: `HISTORICAL: Dual Stacking ended at Bitcoin block 966,350 (2026-09-10).
+
+Get earned sBTC rewards for a past Dual Stacking cycle.
 
 Returns the reward amount in satoshis and BTC for a given cycle and address.
 The rollback parameter lets you look up rewards from a specific snapshot offset
@@ -351,115 +251,26 @@ Note: Dual Stacking is only available on mainnet.`,
   );
 
   // ==========================================================================
-  // dual_stacking_enroll
+  // dual_stacking_enroll / dual_stacking_opt_out — closed
   // ==========================================================================
 
+  // Kept registered so an agent that still calls them is told why, the same way
+  // the retired news_* tools redirect. They never sign or send.
   server.registerTool(
     "dual_stacking_enroll",
     {
-      description: `Enroll in Dual Stacking to earn sBTC rewards.
-
-Enrolls your wallet in the Dual Stacking protocol. Enrollment takes effect at the
-start of the next PoX cycle. You must hold the minimum sBTC amount to qualify.
-
-An optional reward address can be specified to receive sBTC rewards at a different
-address than the signing wallet. If omitted, rewards go to the signing wallet.
-
-Requires an unlocked wallet with sufficient sBTC balance.
-
-Note: Dual Stacking is only available on mainnet.`,
-      inputSchema: z.object({
-        rewardAddress: z
-          .string()
-          .optional()
-          .describe(
-            "Optional Stacks address to receive sBTC rewards. Uses signing wallet address if not provided."
-          ),
-      }),
+      description: `ENDED PROGRAM: Dual Stacking ended at Bitcoin block 966,350 (2026-09-10). Enrollment is closed; this tool sends nothing and only returns that notice. For BTC yield see Bitcoin Staking (PoX-5): list_stacking_signers, stack_stx.`,
+      inputSchema: z.object({}),
     },
-    async ({ rewardAddress }) => {
-      try {
-        if (NETWORK !== "mainnet") {
-          return createErrorResponse(
-            new Error("Dual Stacking enrollment is only available on mainnet")
-          );
-        }
-
-        const account = await getAccount();
-        const rewardArg = rewardAddress
-          ? someCV(principalCV(rewardAddress))
-          : noneCV();
-
-        const result = await callContract(account, {
-          contractAddress: DUAL_STACKING_ADDRESS,
-          contractName: DUAL_STACKING_CONTRACT,
-          functionName: "enroll",
-          functionArgs: [rewardArg],
-          postConditionMode: PostConditionMode.Allow,
-          // Caller spend caps (enrolling qualifies by holding sBTC; nothing is transferred).
-          callerSpendCaps: { ustx: 0n, sats: 0n },
-        });
-
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          enrolledAddress: account.address,
-          rewardAddress: rewardAddress || account.address,
-          network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
-        });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
+    async () => createErrorResponse(programEndedError("enroll"))
   );
-
-  // ==========================================================================
-  // dual_stacking_opt_out
-  // ==========================================================================
 
   server.registerTool(
     "dual_stacking_opt_out",
     {
-      description: `Opt out of Dual Stacking.
-
-Removes your wallet from the Dual Stacking protocol. The opt-out takes effect at
-the start of the next PoX cycle; you continue to earn rewards for the current cycle.
-
-Requires an unlocked wallet.
-
-Note: Dual Stacking is only available on mainnet.`,
+      description: `ENDED PROGRAM: Dual Stacking ended at Bitcoin block 966,350 (2026-09-10). There is nothing to opt out of; this tool sends nothing and only returns that notice.`,
       inputSchema: z.object({}),
     },
-    async () => {
-      try {
-        if (NETWORK !== "mainnet") {
-          return createErrorResponse(
-            new Error("Dual Stacking opt-out is only available on mainnet")
-          );
-        }
-
-        const account = await getAccount();
-
-        const result = await callContract(account, {
-          contractAddress: DUAL_STACKING_ADDRESS,
-          contractName: DUAL_STACKING_CONTRACT,
-          functionName: "opt-out",
-          functionArgs: [],
-          postConditionMode: PostConditionMode.Allow,
-          callerSpendCaps: { ustx: 0n, sats: 0n },
-        });
-
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          address: account.address,
-          network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
-        });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
+    async () => createErrorResponse(programEndedError("opt-out"))
   );
 }

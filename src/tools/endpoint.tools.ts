@@ -1,6 +1,8 @@
+import type { AxiosRequestConfig } from "axios";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createApiClient, API_URL, probeEndpoint, formatPaymentAmount, type ProbeResult, checkSufficientBalance, generateDedupKey, checkDedupCache, recordTransaction, X402_DEDUP_TTL_MS, NETWORK, getPaymentGas, type X402PaymentGas } from "../services/x402.service.js";
+import { createApiClient, API_URL, probeEndpoint, formatPaymentAmount, type ProbeResult, checkSufficientBalance, generateDedupKey, checkDedupCache, recordTransaction, X402_DEDUP_TTL_MS, NETWORK, getPaymentGas, getL402Payment, type X402PaymentGas } from "../services/x402.service.js";
+import { getLightningManager } from "../services/lightning-manager.js";
 import { STATIC_ENDPOINTS, formatEndpointsTable, type X402Endpoint } from "../endpoints/registry.js";
 import {
   discoverOpenApiEndpoints,
@@ -142,11 +144,69 @@ function formatProbeResponse(
     });
   }
 
+  const prefix = messagePrefix ?? 'No payment made. ';
+
+  if (result.type === 'l402_required') {
+    const lightningReady = getLightningManager().isUnlocked();
+    const overCap = result.amountSats > result.maxSatsPerInvoice;
+    if (result.amountSats === 0) {
+      return createJsonResponse({
+        type: 'l402_required',
+        endpoint: `${method} ${fullUrl}`,
+        message: `${prefix}This endpoint asks for an L402 (Lightning) payment, but its invoice has no amount. Amountless invoices are never paid automatically.`,
+        payment: { rail: 'L402', amountSats: 0, ...(result.description && { description: result.description }) },
+      });
+    }
+    const nextStep = NETWORK !== 'mainnet'
+      ? 'Lightning (L402) is mainnet-only, so this endpoint cannot be paid on this network.'
+      : overCap
+      ? `It is above the ${result.maxSatsPerInvoice}-sat per-invoice cap (L402_MAX_SATS_PER_INVOICE), so it will not be paid automatically.`
+      : lightningReady
+        ? 'To execute and pay over Lightning, call execute_x402_endpoint with autoApprove: true and the parameters shown in callWith below.'
+        : result.stacksUnlockSwitchesRail
+          ? 'The Lightning wallet is locked: run lightning_unlock, then call execute_x402_endpoint with autoApprove: true and the parameters in callWith. Check lightning_status for the balance.'
+          : 'The Lightning wallet is locked: run wallet_unlock (it unlocks a Lightning wallet derived from it with the same password) or lightning_unlock, then call execute_x402_endpoint with autoApprove: true and the parameters in callWith. Check lightning_status for the balance.';
+    // Unlocking the Stacks wallet changes which rail is paid: say so up front.
+    const railNote = result.stacksUnlockSwitchesRail
+      ? result.x402Alternative
+        ? ` Note: the Stacks wallet is locked. Running wallet_unlock switches this payment to x402 at ${result.x402Alternative.formatted} instead.`
+        : ` Note: the Stacks wallet is locked. Running wallet_unlock sends this payment to x402, which would fail: ${result.x402Unavailable ?? 'no payable option'}.`
+      : '';
+    return createJsonResponse({
+      type: 'l402_required',
+      endpoint: `${method} ${fullUrl}`,
+      message: `${prefix}This endpoint costs ${result.amountSats} sats, paid over Lightning (L402). ${nextStep}${railNote}`,
+      payment: {
+        rail: 'L402',
+        amountSats: result.amountSats,
+        ...(result.description && { description: result.description }),
+        maxSatsPerInvoice: result.maxSatsPerInvoice,
+      },
+      lightningUnlocked: lightningReady,
+      ...(result.x402Alternative && { x402Alternative: { rail: 'x402', ...result.x402Alternative } }),
+      callWith: buildCallWith(callWithOptions),
+    });
+  }
+
   // Derive the message from the same asset the machine-readable block reports.
   // These used to disagree — the text said "29 STX" while payment.asset was
   // USDCx — because the formatter treated every unknown token as STX (#613).
   const formattedCost = formatPaymentAmount(result.amount, result.asset);
-  const prefix = messagePrefix ?? 'No payment made. ';
+  // Mirrors the interceptor: x402 wins only when the payment-required header
+  // offers a Stacks option and the Stacks wallet is unlocked; otherwise the
+  // L402 challenge is paid. (v1 + L402 is quoted as l402_required upstream.)
+  const l402Note = (() => {
+    if (result.l402Unavailable) return ` It also sent an L402 (Lightning) challenge that could not be read (${result.l402Unavailable}).`;
+    if (!result.l402) return '';
+    const { amountSats, maxSatsPerInvoice } = result.l402;
+    if (amountSats === 0) return ' It also sends an L402 (Lightning) challenge whose invoice has no amount; that is never paid.';
+    const capNote = amountSats > maxSatsPerInvoice
+      ? ` (above the ${maxSatsPerInvoice}-sat per-invoice cap, so it is refused)`
+      : '';
+    // The probe returns payment_required with an L402 quote only when x402
+    // wins (a Stacks option and the Stacks wallet unlocked).
+    return ` It also accepts ${amountSats} sats over Lightning (L402)${capNote}, used only when the Stacks wallet is locked and the Lightning wallet is unlocked.`;
+  })();
   const alternatives = (result.accepts ?? []).filter((o) => o.asset !== result.asset);
   const altNote =
     alternatives.length > 0
@@ -157,7 +217,7 @@ function formatProbeResponse(
   return createJsonResponse({
     type: 'payment_required',
     endpoint: `${method} ${fullUrl}`,
-    message: `${prefix}This endpoint costs ${formattedCost}. To execute and pay, call execute_x402_endpoint with autoApprove: true and the parameters shown in callWith below.${altNote}`,
+    message: `${prefix}This endpoint costs ${formattedCost}. To execute and pay, call execute_x402_endpoint with autoApprove: true and the parameters shown in callWith below.${altNote}${l402Note}`,
     payment: {
       amount: result.amount,
       asset: result.asset,
@@ -166,6 +226,14 @@ function formatProbeResponse(
       network: result.network,
     },
     ...(result.accepts && result.accepts.length > 0 && { accepts: result.accepts }),
+    ...(result.l402 && {
+      l402: {
+        rail: 'L402',
+        amountSats: result.l402.amountSats,
+        maxSatsPerInvoice: result.l402.maxSatsPerInvoice,
+        ...(result.l402.description && { description: result.l402.description }),
+      },
+    }),
     callWith: buildCallWith(callWithOptions),
   });
 }
@@ -346,18 +414,21 @@ Costs from live specs are tiers ("paid (standard)", "paid (dynamic)"); use probe
   server.registerTool(
     "execute_x402_endpoint",
     {
-      description: `Execute an x402 API endpoint. Payment is handled automatically.
+      description: `Execute an x402 or L402 API endpoint. Payment is handled automatically.
+
+Rails: x402 pays in STX/sBTC from the Stacks wallet; L402 pays a Lightning invoice in sats from the Lightning wallet (mainnet only: on testnet L402 endpoints cannot be paid). wallet_unlock also unlocks a Lightning wallet derived from it (same password); otherwise use lightning_unlock. When an endpoint offers both, x402 is used while the Stacks wallet is unlocked.
 
 Supported sources:
 - x402.aibtc.com (mainnet) / x402.aibtc.dev (testnet), the default: Use path like "/inference/openrouter/chat"
 - x402.biwas.xyz: Use apiUrl="https://x402.biwas.xyz" with path like "/api/pools/trending"
 - stx402.com: Use apiUrl="https://stx402.com" with path like "/registry/list"
 - aibtc.com (mainnet) / aibtc.dev (testnet): Use apiUrl="https://aibtc.com" with path like "/api/inbox/{address}"
-- Any x402-compatible URL: Use url parameter with full endpoint URL
+- Any x402- or L402-compatible URL: Use url parameter with full endpoint URL
 
 Use list_x402_endpoints to discover available endpoints.
 
-A paid result includes txid and gas: {sponsored, feeUstx}. Sponsored means the endpoint's relay pays the STX fee (feeUstx "0"); otherwise this wallet paid feeUstx on top of the price.
+A paid x402 result includes txid and gas: {sponsored, feeUstx}. Sponsored means the endpoint's relay pays the STX fee (feeUstx "0"); otherwise this wallet paid feeUstx on top of the price.
+A paid L402 result includes lightning: {amountSats, feesPaidSats, reusedCachedCredential}. Fund the Lightning wallet with lightning_fund_from_btc, then lightning_claim_deposit.
 
 For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs a standard sBTC transfer and settles directly through the x402 facilitator.`,
       inputSchema: z.object({
@@ -421,6 +492,15 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
         // callback when the interceptor receives the 402, eliminating the separate probe.
         dedupKey = generateDedupKey(method, fullUrl, params, data);
         const existingTxid = await checkDedupCache(dedupKey);
+        if (existingTxid?.startsWith("l402:")) {
+          const windowSeconds = Math.round(X402_DEDUP_TTL_MS / 1000);
+          return createJsonResponse({
+            endpoint: `${method} ${fullUrl}`,
+            message: `An identical request paid (or may have paid) a Lightning invoice within the last ${windowSeconds} seconds, and a retry would pay again. This prevents accidental duplicate payments.`,
+            txid: null,
+            note: `Lightning payments have no Stacks txid: check lightning_status for the balance before retrying. Wait ${windowSeconds}s or vary the endpoint/params to force a new payment.`,
+          });
+        }
         if (existingTxid) {
           const windowSeconds = Math.round(X402_DEDUP_TTL_MS / 1000);
           const pending = existingTxid.startsWith("pending:");
@@ -485,6 +565,9 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
         if (paymentAttempted) {
           await recordTransaction(dedupKey, txid ?? `pending:${dedupKey}`);
         }
+        // A successful L402 call is not recorded for dedup: its credential is
+        // cached, so an identical call reuses it without paying.
+        const l402Paid = getL402Payment(response.config);
 
         // Build the txid response fields per the behavior matrix:
         //   payment attempted + observable txid → { txid: "0x..." }
@@ -506,12 +589,12 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
 
         // Who paid STX gas for the payment, as decided when it was signed.
         const gas = getPaymentGas(response.config);
-
         return createJsonResponse({
           endpoint: `${method} ${fullUrl}`,
           response: response.data,
           ...txidFields,
           ...(gas && { gas }),
+          ...(l402Paid && { lightning: { rail: 'L402', ...l402Paid } }),
         });
       } catch (error) {
         const label = fullUrl || url || path || "unknown";
@@ -524,7 +607,7 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
           response?: { status?: number; data?: unknown };
           x402PaymentStatus?: unknown;
           x402PaymentDecision?: { summary?: string };
-        };
+        } & { config?: AxiosRequestConfig };
         const canonicalStatus = axiosError.x402PaymentStatus as
           | HttpPaymentStatusResponse
           | undefined;
@@ -631,6 +714,25 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
           };
         }
 
+        // A Lightning payment made (or maybe made) before this error is real
+        // spend: say so, and block an identical retry only when it would pay
+        // again (credential dropped, or the payment's outcome is unknown).
+        const l402Paid = getL402Payment(axiosError.config);
+        if (l402Paid && !l402Paid.reusedCachedCredential) {
+          const paysAgain = l402Paid.credentialDropped || l402Paid.outcomeUnknown;
+          if (paysAgain && dedupKey) await recordTransaction(dedupKey, `l402:${dedupKey}`);
+          const note = l402Paid.outcomeUnknown
+            ? `Lightning (L402): the ${l402Paid.amountSats}-sat invoice may have been paid before this error (check lightning_status). An identical call is blocked for the dedup window.`
+            : l402Paid.credentialDropped
+              ? `Lightning (L402): ${l402Paid.amountSats} sats (+${l402Paid.feesPaidSats} sats routing fees) were paid, but the server rejected the credential. Retrying pays again; an identical call is blocked for the dedup window.`
+              : `Lightning (L402): ${l402Paid.amountSats} sats (+${l402Paid.feesPaidSats} sats routing fees) were paid; the credential is cached, so retrying does not pay again.`;
+          const baseError = formatEndpointError(error, label);
+          return {
+            ...baseError,
+            content: [{ type: "text" as const, text: `${baseError.content[0].text}\n\n${note}` }],
+          };
+        }
+
         return formatEndpointError(error, label);
       }
     }
@@ -640,7 +742,8 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
   server.registerTool(
     "probe_x402_endpoint",
     {
-      description: `Probe an x402 API endpoint to discover its cost WITHOUT making payment.
+      description: `Probe an x402 or L402 API endpoint to discover its cost WITHOUT making payment.
+x402 prices are in STX/sBTC; L402 (Lightning) prices are in sats, decoded from the challenge's invoice.
 
 This tool is useful for:
 - Discovering the cost of a paid endpoint before executing
@@ -657,7 +760,7 @@ Supported sources:
 - x402.biwas.xyz: Use apiUrl="https://x402.biwas.xyz" with path like "/api/pools/trending"
 - stx402.com: Use apiUrl="https://stx402.com" with path like "/registry/list"
 - aibtc.com (mainnet) / aibtc.dev (testnet): Use apiUrl="https://aibtc.com" with path like "/api/inbox/{address}"
-- Any x402-compatible URL: Use url parameter with full endpoint URL`,
+- Any x402- or L402-compatible URL: Use url parameter with full endpoint URL`,
       inputSchema: z.object({
         method: z
           .enum(["GET", "POST", "PUT", "DELETE"])

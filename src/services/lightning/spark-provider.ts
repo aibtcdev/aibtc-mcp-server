@@ -8,7 +8,7 @@
 
 import { SparkWallet } from "@buildonspark/spark-sdk";
 import type { Network } from "../../config/networks.js";
-import type { LightningProvider } from "./provider.js";
+import { LightningProviderClosedError, type LightningProvider } from "./provider.js";
 
 /**
  * Map aibtc Network to Spark SDK network type.
@@ -90,6 +90,9 @@ function currencyAmountToSats(amount: SparkCurrencyAmount): number {
   }
 }
 
+/** How long close() waits for in-flight calls before releasing connections anyway. */
+const CLOSE_WAIT_MS = 120_000;
+
 export class SparkLightningProvider implements LightningProvider {
   private constructor(
     private readonly wallet: SparkWallet,
@@ -114,7 +117,64 @@ export class SparkLightningProvider implements LightningProvider {
     return new SparkLightningProvider(wallet, network);
   }
 
-  async payInvoice(
+  /** Calls still running (payments, claims, invoices, reads); close() waits for them. */
+  private readonly inFlight = new Set<Promise<unknown>>();
+  private closing = false;
+
+  /**
+   * Close Spark's connections once every call in flight has settled, so a
+   * lock never cuts a payment or deposit claim off midway. New calls are
+   * refused.
+   */
+  async close(): Promise<void> {
+    this.closing = true;
+    // Bounded: a call that never settles must not keep the connections open forever.
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.allSettled([...this.inFlight]),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, CLOSE_WAIT_MS);
+        // A hung Spark call must not keep the host process alive for two
+        // minutes after the client is done; the wait still bounds cleanup.
+        timer.unref?.();
+      }),
+    ]);
+    clearTimeout(timer);
+    await this.wallet.cleanupConnections();
+  }
+
+  private async track<T>(call: () => Promise<T>): Promise<T> {
+    if (this.closing) throw new LightningProviderClosedError();
+    const running = call();
+    this.inFlight.add(running);
+    try {
+      return await running;
+    } finally {
+      this.inFlight.delete(running);
+    }
+  }
+
+  payInvoice(bolt11: string, maxFeeSats?: number): Promise<{ preimage: string; feesPaid: number }> {
+    return this.track(() => this.payInvoiceNow(bolt11, maxFeeSats));
+  }
+
+  createInvoice(amountSats: number, memo?: string): Promise<{ bolt11: string; paymentHash: string }> {
+    return this.track(() => this.createInvoiceNow(amountSats, memo));
+  }
+
+  getBalance(): Promise<{ balanceSats: number }> {
+    return this.track(() => this.getBalanceNow());
+  }
+
+  getDepositAddress(): Promise<string> {
+    return this.track(() => this.getDepositAddressNow());
+  }
+
+  claimDeposit(transactionId: string, outputIndex?: number): Promise<{ creditedSats: number; transferId: string }> {
+    return this.track(() => this.claimDepositNow(transactionId, outputIndex));
+  }
+
+  private async payInvoiceNow(
     bolt11: string,
     maxFeeSats?: number
   ): Promise<{ preimage: string; feesPaid: number }> {
@@ -153,7 +213,7 @@ export class SparkLightningProvider implements LightningProvider {
     };
   }
 
-  async createInvoice(
+  private async createInvoiceNow(
     amountSats: number,
     memo?: string
   ): Promise<{ bolt11: string; paymentHash: string }> {
@@ -168,18 +228,18 @@ export class SparkLightningProvider implements LightningProvider {
     };
   }
 
-  async getBalance(): Promise<{ balanceSats: number }> {
+  private async getBalanceNow(): Promise<{ balanceSats: number }> {
     const balance = await this.wallet.getBalance();
     return {
       balanceSats: Number(balance.satsBalance.available),
     };
   }
 
-  async getDepositAddress(): Promise<string> {
+  private async getDepositAddressNow(): Promise<string> {
     return this.wallet.getStaticDepositAddress();
   }
 
-  async claimDeposit(
+  private async claimDepositNow(
     transactionId: string,
     outputIndex?: number
   ): Promise<{ creditedSats: number; transferId: string }> {

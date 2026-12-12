@@ -10,6 +10,7 @@ import { getAccount, NETWORK } from "../services/x402.service.js";
 import { callContract } from "../transactions/builder.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { stacksPrincipalSchema, principalPathSegment } from "../utils/stacks-address.js";
 
 const JINGSWAP_API =
   process.env.JINGSWAP_API_URL || "https://faktory-dao-backend.vercel.app";
@@ -56,13 +57,46 @@ const DEFAULT_MARKET = "sbtc-stx";
 
 function getMarket(market?: string): MarketConfig {
   const key = market || DEFAULT_MARKET;
-  const config = MARKETS[key];
+  const config = Object.hasOwn(MARKETS, key) ? MARKETS[key] : undefined;
   if (!config) throw new Error(`Unknown market "${key}". Available: ${Object.keys(MARKETS).join(", ")}`);
   return config;
 }
 
 function apiContractParam(market: MarketConfig): string {
   return market.contractName === "sbtc-stx-jing" ? "" : `?contract=${market.contractName}`;
+}
+
+/**
+ * Expand a number's shortest round-trip string, which may use exponent
+ * notation ("9.9e-7", "1e+21"), into plain decimal digits without rounding.
+ */
+function numberToPlainDecimal(n: number): string {
+  if (!Number.isFinite(n)) throw new Error(`Invalid amount: ${n}`);
+  const s = String(n);
+  const m = /^(-?)(\d+)(?:\.(\d+))?e([+-]\d+)$/i.exec(s);
+  if (!m) return s;
+  const [, sign, intPart, fracPart = "", expStr] = m;
+  const digits = intPart + fracPart;
+  const point = intPart.length + Number(expStr);
+  if (point <= 0) return `${sign}0.${"0".repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${sign}${digits}${"0".repeat(point - digits.length)}`;
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+/**
+ * Convert a human-unit decimal amount into integer base units using exact
+ * string decimal parsing rather than IEEE-754 float multiplication + Math.floor.
+ * Digits past `decimals` are truncated. Only non-negative plain decimals are
+ * accepted.
+ */
+export function humanToBaseUnits(amount: number | string, decimals: number): bigint {
+  const raw = typeof amount === "number" ? numberToPlainDecimal(amount) : amount.trim();
+  if (!/^\d+(\.\d+)?$/.test(raw)) {
+    throw new Error(`Invalid amount "${amount}": expected a non-negative decimal number`);
+  }
+  const [whole, frac = ""] = raw.split(".");
+  const paddedFrac = frac.padEnd(decimals, "0").slice(0, decimals);
+  return BigInt(whole) * 10n ** BigInt(decimals) + BigInt(paddedFrac || "0");
 }
 
 const MAX_JINGSWAP_REDIRECTS = 5;
@@ -143,7 +177,7 @@ export function registerJingswapTools(server: McpServer): void {
         "Get the list of token B and sBTC depositors for a specific auction cycle. " +
         "Returns arrays of Stacks addresses on each side. Max 50 depositors per side.",
       inputSchema: z.object({
-        cycle: z.number().describe("Cycle number to query"),
+        cycle: z.number().int().nonnegative().describe("Cycle number to query"),
         market: z.string().optional().describe('Market: "sbtc-stx" (default) or "sbtc-usdcx"'),
       }),
     },
@@ -166,15 +200,17 @@ export function registerJingswapTools(server: McpServer): void {
       description:
         "Get a specific user's deposit amounts (token B and sBTC) for a given auction cycle.",
       inputSchema: z.object({
-        cycle: z.number().describe("Cycle number"),
-        address: z.string().describe("Stacks address of the depositor"),
+        cycle: z.number().int().nonnegative().describe("Cycle number"),
+        address: stacksPrincipalSchema.describe("Stacks address or contract principal of the depositor"),
         market: z.string().optional().describe('Market: "sbtc-stx" (default) or "sbtc-usdcx"'),
       }),
     },
     async ({ cycle, address, market }) => {
       try {
         const m = getMarket(market);
-        const data = await jingswapGet(`/api/auction/deposit/${cycle}/${address}${apiContractParam(m)}`);
+        // The address goes into the API path (the request carries x-api-key): validated in
+        // the schema and again by principalPathSegment.
+        const data = await jingswapGet(`/api/auction/deposit/${cycle}/${principalPathSegment(address)}${apiContractParam(m)}`);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -192,7 +228,7 @@ export function registerJingswapTools(server: McpServer): void {
         "amounts cleared, fees, and the block height at which settlement occurred. " +
         "Returns null settlement if the cycle hasn't been settled yet.",
       inputSchema: z.object({
-        cycle: z.number().describe("Cycle number to query"),
+        cycle: z.number().int().nonnegative().describe("Cycle number to query"),
         market: z.string().optional().describe('Market: "sbtc-stx" (default) or "sbtc-usdcx"'),
       }),
     },
@@ -240,14 +276,14 @@ export function registerJingswapTools(server: McpServer): void {
         "Get a user's auction activity history — deposits, cancellations, fills, and settlements. " +
         "Indexed from on-chain contract events.",
       inputSchema: z.object({
-        address: z.string().describe("Stacks address to query"),
+        address: stacksPrincipalSchema.describe("Stacks address or contract principal to query"),
         market: z.string().optional().describe('Market: "sbtc-stx" (default) or "sbtc-usdcx"'),
       }),
     },
     async ({ address, market }) => {
       try {
         const m = getMarket(market);
-        const data = await jingswapGet(`/api/auction/activity/${address}${apiContractParam(m)}`);
+        const data = await jingswapGet(`/api/auction/activity/${principalPathSegment(address)}${apiContractParam(m)}`);
         return createJsonResponse({
           ...data,
           market: market || DEFAULT_MARKET,
@@ -295,7 +331,12 @@ export function registerJingswapTools(server: McpServer): void {
         const m = getMarket(market);
         await assertDepositPhase(m);
         const account = await getAccount();
-        const micro = BigInt(Math.floor(amount * 10 ** m.tokenBDecimals));
+        const micro = humanToBaseUnits(amount, m.tokenBDecimals);
+        if (micro === 0n) {
+          throw new Error(
+            `Amount ${amount} ${m.tokenBSymbol} is below the smallest unit (1e-${m.tokenBDecimals}); nothing to deposit`
+          );
+        }
 
         let postConditions;
         if (!m.tokenBContract) {

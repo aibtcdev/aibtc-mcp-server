@@ -128,6 +128,16 @@ describe("lightning_pay_invoice spending limit (#572)", () => {
     expect(mockRelease).not.toHaveBeenCalled();
   });
 
+  it("releases the booking when the provider refused because the wallet was locked", async () => {
+    const { LightningProviderClosedError } = await import("../../src/services/lightning/provider.js");
+    mockDecode.mockReturnValue(amountSections("2500000"));
+    mockPayInvoice.mockRejectedValueOnce(new LightningProviderClosedError());
+
+    const res = await payTool.handler({ bolt11: INVOICE_2500_SATS });
+    expect(res.isError).toBe(true);
+    expect(mockRelease).toHaveBeenCalledOnce();
+  });
+
   it("blocks an over-budget pay and never calls payInvoice", async () => {
     mockDecode.mockReturnValue(amountSections("2500000"));
     mockReserve.mockRejectedValueOnce(

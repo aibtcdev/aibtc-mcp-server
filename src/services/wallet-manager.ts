@@ -32,6 +32,7 @@ import { NETWORK, type Network } from "../config/networks.js";
 import type { Account } from "../transactions/builder.js";
 import { resetPendingNonce } from "../transactions/builder.js";
 import { getSpendLimiter } from "./spend-limiter.js";
+import { getLightningManager } from "./lightning-manager.js";
 import { deriveBitcoinAddress, deriveBitcoinKeyPair, deriveTaprootAddress, deriveTaprootKeyPair, deriveNostrKeyPair } from "../utils/bitcoin.js";
 
 /**
@@ -42,6 +43,16 @@ interface Session {
   account: Account;
   unlockedAt: Date;
   expiresAt: Date | null;
+}
+
+/** Zero out sensitive key buffers before dropping references. */
+function zeroAccountKeys(account: Account): void {
+  if (account.btcPrivateKey) account.btcPrivateKey.fill(0);
+  if (account.btcPublicKey) account.btcPublicKey.fill(0);
+  if (account.taprootPrivateKey) account.taprootPrivateKey.fill(0);
+  if (account.taprootPublicKey) account.taprootPublicKey.fill(0);
+  if (account.nostrPrivateKey) account.nostrPrivateKey.fill(0);
+  if (account.nostrPublicKey) account.nostrPublicKey.fill(0);
 }
 
 /**
@@ -266,6 +277,20 @@ class WalletManager {
     // Get auto-lock timeout
     const config = await readAppConfig();
 
+    // Unlocking another wallet replaces the session without lock(), so do what
+    // lock() does for the old one here, before any await below can fail: the
+    // later lock paths are scoped to the new wallet and would never close the
+    // old wallet's Lightning session.
+    const previous = this.session?.account;
+    if (previous && previous.address !== address) {
+      try {
+        getLightningManager().lockAlongsideMain(previous.address);
+      } finally {
+        zeroAccountKeys(previous);
+        this.session = null;
+      }
+    }
+
     // Create session
     const now = new Date();
     this.session = {
@@ -301,22 +326,22 @@ class WalletManager {
    */
   async lock(): Promise<void> {
     this.clearAutoLockTimer();
-    // Reset pending nonce counter before clearing session
-    if (this.session?.account) {
-      await resetPendingNonce(this.session.account.address);
-      // The session spend budget is kept: unlock() decides whether to reset it.
+    // Everything up to the nonce reset is synchronous, so an unlock that
+    // lands meanwhile can't be wiped by this lock, and nothing here can fail
+    // before the session is gone.
+    const account = this.session?.account;
+    try {
+      // wallet_unlock unlocks Lightning alongside, so every lock path
+      // (wallet_lock, the idle timer, wallet_switch) locks that too:
+      // otherwise L402 keeps paying.
+      getLightningManager().lockAlongsideMain(account?.address);
+    } finally {
+      if (account) zeroAccountKeys(account);
+      this.session = null;
     }
-    // Zero out sensitive key buffers before dropping references
-    if (this.session?.account) {
-      const acct = this.session.account;
-      if (acct.btcPrivateKey) acct.btcPrivateKey.fill(0);
-      if (acct.btcPublicKey) acct.btcPublicKey.fill(0);
-      if (acct.taprootPrivateKey) acct.taprootPrivateKey.fill(0);
-      if (acct.taprootPublicKey) acct.taprootPublicKey.fill(0);
-      if (acct.nostrPrivateKey) acct.nostrPrivateKey.fill(0);
-      if (acct.nostrPublicKey) acct.nostrPublicKey.fill(0);
-    }
-    this.session = null;
+    // Reset the pending nonce counter. The session spend budget is kept:
+    // unlock() decides whether to reset it.
+    if (account) await resetPendingNonce(account.address);
   }
 
   /**

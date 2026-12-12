@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getTokensService } from "../services/tokens.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse, resolveFee } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 
 export function registerTokenTools(server: McpServer): void {
   // Get token balance
@@ -71,7 +71,7 @@ Or use the full contract ID.`,
       try {
         const tokensService = getTokensService(NETWORK);
         const account = await getAccount();
-        const resolvedFee = await resolveFee(fee, NETWORK, "contract_call");
+        const resolvedFee = await resolveFeeSetting(fee, NETWORK, "contract_call");
         const result = await tokensService.transfer(account, token, recipient, BigInt(amount), memo, resolvedFee);
 
         return createJsonResponse({
@@ -159,10 +159,12 @@ Or use the full contract ID.`,
   server.registerTool(
     "get_token_holders",
     {
-      description: "Get the top holders of a SIP-010 token.",
+      description: "Get the holders of a SIP-010 token, largest balance first (balances in base units).",
       inputSchema: z.object({
-        token: z.string().describe("Token symbol or contract ID"),
-        limit: z.number().optional().default(20).describe("Maximum number of holders to return"),
+        token: z
+          .string()
+          .describe("Token symbol, contract ID, or 'contract::asset' when the contract defines more than one token"),
+        limit: z.number().int().min(1).optional().default(20).describe("Maximum number of holders to return"),
         offset: z.number().optional().default(0).describe("Offset for pagination"),
       }),
     },

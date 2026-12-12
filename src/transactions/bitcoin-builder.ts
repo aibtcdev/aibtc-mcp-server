@@ -99,12 +99,33 @@ export interface SignBtcTransactionResult {
 }
 
 /**
- * Estimate the size of a P2WPKH transaction in virtual bytes
+ * Virtual size of one output that pays `address`: 8-byte value + 1-byte
+ * scriptPubKey length + the script itself. Falls back to the P2WPKH size for
+ * an address this build of @scure/btc-signer cannot encode.
+ */
+export function outputVbytes(address: string, network: Network): number {
+  try {
+    const script = btc.OutScript.encode(
+      btc.Address(getBtcNetwork(network)).decode(address)
+    );
+    return 8 + 1 + script.length;
+  } catch {
+    return P2WPKH_OUTPUT_VBYTES;
+  }
+}
+
+/**
+ * Estimate the size of a transaction in virtual bytes
  *
- * Formula: overhead + (inputs * input_size) + (outputs * output_size)
+ * Formula: overhead + (inputs * input_size) + recipient_output + (change outputs * P2WPKH output size)
+ *
+ * Inputs are P2WPKH and the change output is always the sender's P2WPKH, so
+ * only the recipient output varies: a P2TR recipient is 43 vB, not 31, and
+ * sizing it as 31 underpays the fee by ~8%.
  *
  * @param inputCount - Number of inputs
  * @param outputCount - Number of outputs
+ * @param recipientOutputVbytes - Size of the recipient output (default: P2WPKH)
  * @returns Estimated size in virtual bytes
  *
  * @example
@@ -114,7 +135,11 @@ export interface SignBtcTransactionResult {
  * console.log(vsize); // ~140.5 vB
  * ```
  */
-export function estimateTxSize(inputCount: number, outputCount: number): number {
+export function estimateTxSize(
+  inputCount: number,
+  outputCount: number,
+  recipientOutputVbytes: number = P2WPKH_OUTPUT_VBYTES
+): number {
   if (inputCount < 1) {
     throw new Error("Transaction must have at least 1 input");
   }
@@ -123,7 +148,8 @@ export function estimateTxSize(inputCount: number, outputCount: number): number 
   }
 
   const inputsSize = inputCount * P2WPKH_INPUT_VBYTES;
-  const outputsSize = outputCount * P2WPKH_OUTPUT_VBYTES;
+  const outputsSize =
+    recipientOutputVbytes + (outputCount - 1) * P2WPKH_OUTPUT_VBYTES;
 
   return TX_OVERHEAD_VBYTES + inputsSize + outputsSize;
 }
@@ -192,9 +218,19 @@ export function buildBtcTransaction(
   // Calculate total available
   const totalAvailable = sortedUtxos.reduce((sum, utxo) => sum + utxo.value, 0);
 
+  // The recipient output is sized from its own script; the change output is
+  // always the sender's P2WPKH.
+  const recipientOutputVbytes = outputVbytes(recipient, network);
+
+  // Fee for a size estimate. vsize is fractional here (weight / 4) while a real
+  // transaction's is a whole number that rounds up, so charge on the ceil: at
+  // 140.5 vB and 10 sat/vB the signed transaction is 141 vB and a fee of 1405
+  // is 9.96 sat/vB, under the rate the caller asked for.
+  const feeForVsize = (vsize: number): number => Math.ceil(Math.ceil(vsize) * feeRate);
+
   // Estimate transaction size with change output
-  const estimatedVsize = estimateTxSize(sortedUtxos.length, 2);
-  const estimatedFee = Math.ceil(estimatedVsize * feeRate);
+  const estimatedVsize = estimateTxSize(sortedUtxos.length, 2, recipientOutputVbytes);
+  const estimatedFee = feeForVsize(estimatedVsize);
 
   // Check if we have enough funds
   const requiredTotal = amount + estimatedFee;
@@ -213,8 +249,8 @@ export function buildBtcTransaction(
     selectedTotal += utxo.value;
 
     // Check if we have enough (with potential change)
-    const vsizeWithChange = estimateTxSize(selectedUtxos.length, 2);
-    const feeWithChange = Math.ceil(vsizeWithChange * feeRate);
+    const vsizeWithChange = estimateTxSize(selectedUtxos.length, 2, recipientOutputVbytes);
+    const feeWithChange = feeForVsize(vsizeWithChange);
     const neededWithChange = amount + feeWithChange;
 
     if (selectedTotal >= neededWithChange) {
@@ -223,8 +259,8 @@ export function buildBtcTransaction(
   }
 
   // Final calculation
-  const finalVsizeWithChange = estimateTxSize(selectedUtxos.length, 2);
-  const finalFeeWithChange = Math.ceil(finalVsizeWithChange * feeRate);
+  const finalVsizeWithChange = estimateTxSize(selectedUtxos.length, 2, recipientOutputVbytes);
+  const finalFeeWithChange = feeForVsize(finalVsizeWithChange);
   const changeAmount = selectedTotal - amount - finalFeeWithChange;
 
   // Determine if we should include a change output
@@ -232,7 +268,7 @@ export function buildBtcTransaction(
   const outputCount = hasChange ? 2 : 1;
 
   // Recalculate fee if no change output
-  const finalVsize = estimateTxSize(selectedUtxos.length, outputCount);
+  const finalVsize = estimateTxSize(selectedUtxos.length, outputCount, recipientOutputVbytes);
   // Without a change output every leftover sat goes to the miner, so the
   // fee actually paid is selectedTotal - amount — not the smaller
   // one-output estimate. Report the real number.
@@ -241,7 +277,7 @@ export function buildBtcTransaction(
   const finalChange = hasChange ? changeAmount : 0;
   const dustAbsorbed = hasChange
     ? 0
-    : Math.max(0, finalFee - Math.ceil(finalVsize * feeRate));
+    : Math.max(0, finalFee - feeForVsize(finalVsize));
 
   if (finalFee <= 0 || selectedTotal < amount + finalFee) {
     throw new Error(

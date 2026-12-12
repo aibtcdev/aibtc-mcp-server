@@ -59,6 +59,7 @@ import {
 } from "../utils/l402-protocol.js";
 import { getLightningManager } from "./lightning-manager.js";
 import { decode as decodeBolt11 } from "light-bolt11-decoder";
+import { LightningProviderClosedError } from "./lightning/provider.js";
 
 /**
  * Maximum Lightning invoice amount (in sats) the L402 interceptor will pay
@@ -85,10 +86,46 @@ function parseSatsCap(envName: string, fallback: number): number {
   }
   return parsed;
 }
-const L402_MAX_SATS_PER_INVOICE = parseSatsCap(
+export const L402_MAX_SATS_PER_INVOICE = parseSatsCap(
   "L402_MAX_SATS_PER_INVOICE",
   DEFAULT_L402_MAX_SATS
 );
+
+/**
+ * Decode the parts of an L402 BOLT-11 invoice this client acts on.
+ * `amountSats` is 0 for an amountless invoice (which is never paid).
+ * Throws when the invoice cannot be decoded.
+ */
+export function decodeL402Invoice(invoice: string): {
+  amountSats: number;
+  description?: string;
+} {
+  let decoded: ReturnType<typeof decodeBolt11>;
+  try {
+    decoded = decodeBolt11(invoice);
+  } catch (decodeErr) {
+    throw new Error(
+      `L402 invoice could not be decoded: ${decodeErr instanceof Error ? decodeErr.message : String(decodeErr)}`
+    );
+  }
+  // light-bolt11-decoder reports the amount in millisats as a string on the
+  // "amount" section; amountless invoices have no (or a zero) amount section.
+  const amountSection = decoded.sections.find(
+    (s): s is { name: "amount"; letters: string; value: string } => s.name === "amount"
+  );
+  const amountMsat = amountSection?.value ? BigInt(amountSection.value) : 0n;
+  const descriptionSection = decoded.sections.find((s) => s.name === "description");
+  const description =
+    descriptionSection && "value" in descriptionSection && typeof descriptionSection.value === "string"
+      ? descriptionSection.value
+      : undefined;
+  // Round up: the cap, the spend meter and the quote must not under-count a
+  // fractional-sat amount, and a sub-sat invoice is not "amountless".
+  return {
+    amountSats: Number((amountMsat + 999n) / 1000n),
+    ...(description && { description }),
+  };
+}
 
 /**
  * Per-payment caps for the Stacks x402 interceptor, mirroring the L402 cap
@@ -506,7 +543,31 @@ declare module "axios" {
   interface AxiosRequestConfig {
     /** Set by the x402 interceptor on the paid retry; read with getPaymentGas. */
     x402PaymentGas?: X402PaymentGas;
+    /** Set by the L402 interceptor on its retry; read with getL402Payment. */
+    l402Payment?: L402PaymentInfo;
   }
+}
+
+export interface L402PaymentInfo {
+  /** Invoice amount paid, in sats (0 when a cached macaroon was reused). */
+  amountSats: number;
+  /** Lightning routing fees paid, in sats. */
+  feesPaidSats: number;
+  /** True when a cached macaroon from an earlier payment was reused. */
+  reusedCachedCredential: boolean;
+  /** The server rejected the paid credential and it was dropped: an identical call pays again. */
+  credentialDropped?: boolean;
+  /** payInvoice threw: the invoice may or may not have been paid. */
+  outcomeUnknown?: boolean;
+}
+
+/**
+ * Read the L402 payment the interceptor attached to a request's config
+ * (`response.config` on success, `error.config` on failure). Undefined when
+ * the request did not go through the L402 rail.
+ */
+export function getL402Payment(config: AxiosRequestConfig | undefined): L402PaymentInfo | undefined {
+  return config?.l402Payment;
 }
 
 /**
@@ -674,6 +735,23 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         return Promise.reject(error);
       }
 
+      // A 402 on a request that already carried an L402 credential: settle it
+      // here, before any rail or provider check. Otherwise a wallet_unlock or
+      // lock mid-request could hand it to the x402 chain (paying twice) or
+      // lose the report of the invoice already paid.
+      const sentL402 = error.config?.l402Payment as L402PaymentInfo | undefined;
+      if (sentL402) {
+        const method = (error.config?.method ?? "get").toUpperCase();
+        invalidateL402Auth(method, canonicalRequestUrl(error.config));
+        sentL402.credentialDropped = true;
+        const message = sentL402.reusedCachedCredential
+          ? "The cached L402 credential was rejected (expired or revoked); no new payment was made. The next call pays a fresh invoice."
+          : "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted.";
+        // Keep the request config (it carries l402Payment); not `response`,
+        // which the x402 interceptor below would treat as a new 402.
+        return Promise.reject(Object.assign(new Error(message), { config: error.config }));
+      }
+
       // Check for an L402 challenge FIRST. If there isn't one, there is
       // nothing for this interceptor to do — pass through to the x402
       // chain without touching the wallet manager. This keeps tests that
@@ -707,10 +785,28 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
 
       const lnProvider = getLightningManager().getProvider();
       if (!lnProvider) {
+        // Unlocking the Stacks wallet would switch this endpoint to its x402
+        // rail (that interceptor runs after this one), so say so instead of
+        // sending the agent into a rail change it did not ask for.
+        let railSwitchNote = "";
+        if (hasStacksOption && !stacksWalletUnlocked && x402PaymentRequired) {
+          try {
+            const opt = selectX402OptionAfterUnlock(x402PaymentRequired.accepts, options?.asset);
+            railSwitchNote = ` This endpoint also accepts Stacks x402: wallet_unlock would pay it over x402 (${resolveAssetSymbol(opt.asset, opt.extra)}) instead of Lightning.`;
+          } catch (selectError) {
+            const reason = selectError instanceof Error ? selectError.message : String(selectError);
+            railSwitchNote = ` This endpoint also lists a Stacks x402 option, so after wallet_unlock it is sent to x402, which cannot pay it: ${reason} Use lightning_unlock to pay it over Lightning.`;
+          }
+        }
         return Promise.reject(
           new Error(
-            "L402 payment required but Lightning wallet is not unlocked. " +
-              "Run lightning_unlock (or lightning_create) first."
+            "L402 payment required but the Lightning wallet is not unlocked. " +
+              (NETWORK !== "mainnet"
+                ? "Lightning (L402) is mainnet-only."
+                : getWalletManager().isUnlocked()
+                  ? "Run lightning_unlock (lightning_status shows why it is locked)."
+                  : "Run wallet_unlock (it unlocks a Lightning wallet derived from it), or lightning_unlock.") +
+              railSwitchNote
           )
         );
       }
@@ -723,6 +819,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // doesn't poison endpoint B.
       const attempts = getL402AttemptCount(axiosInstance, attemptKey);
       if (attempts >= 1) {
+        // (A request that carried an L402 credential was settled above.)
         return Promise.reject(
           new Error(
             "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted."
@@ -745,6 +842,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
           cached.macaroon,
           cached.preimage
         );
+        originalRequest.l402Payment = { amountSats: 0, feesPaidSats: 0, reusedCachedCredential: true };
         return axiosInstance.request(originalRequest).catch((retryErr) => {
           const status = retryErr?.response?.status;
           if (status === 401 || status === 402 || status === 403) {
@@ -757,28 +855,12 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // Validate the invoice amount BEFORE paying. A malicious server can
       // issue a BOLT-11 invoice for an arbitrary amount; Spark's maxFeeSats
       // only caps routing fees, not the payable amount itself.
-      let decoded: ReturnType<typeof decodeBolt11>;
+      let amountSats: number;
       try {
-        decoded = decodeBolt11(challenge.invoice);
+        amountSats = decodeL402Invoice(challenge.invoice).amountSats;
       } catch (decodeErr) {
-        return Promise.reject(
-          new Error(
-            `L402 invoice could not be decoded: ${decodeErr instanceof Error ? decodeErr.message : String(decodeErr)}`
-          )
-        );
+        return Promise.reject(decodeErr);
       }
-
-      // light-bolt11-decoder returns the amount in millisats as a string on
-      // the "amount" section. Amountless invoices have no amount section (or
-      // a zero/missing value). Convert to sats for the cap comparison.
-      const amountSection = decoded.sections.find(
-        (s): s is { name: "amount"; letters: string; value: string } =>
-          s.name === "amount"
-      );
-      const amountMsat = amountSection?.value
-        ? BigInt(amountSection.value)
-        : 0n;
-      const amountSats = Number(amountMsat / 1000n);
       if (amountSats === 0) {
         return Promise.reject(
           new Error(
@@ -802,17 +884,34 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // bucket when the STX wallet is locked (as lightning_pay_invoice does).
       // Kept even if the payment throws: that does not prove it did not route.
       const l402Addr = getWalletManager().getActiveAccount()?.address ?? "__lightning__";
-      await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
+      const reservation = await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
+      // reserve() can wait on a lease: pay with the session open now, not the one read before.
+      const payProvider = getLightningManager().getProvider();
+      if (!payProvider) {
+        await getSpendLimiter().release(reservation);
+        return Promise.reject(new Error("The Lightning wallet was locked before the L402 invoice was paid; nothing was sent."));
+      }
 
       // Pay the Lightning invoice.
       let payment: { preimage: string; feesPaid: number };
       try {
-        payment = await lnProvider.payInvoice(challenge.invoice);
+        payment = await payProvider.payInvoice(challenge.invoice);
       } catch (payErr) {
+        const message = `L402 payment failed: ${payErr instanceof Error ? payErr.message : String(payErr)}`;
+        // Refused before sending (wallet locked meanwhile): provably unspent.
+        if (payErr instanceof LightningProviderClosedError) {
+          await getSpendLimiter().release(reservation);
+          return Promise.reject(new Error(message));
+        }
+        // Otherwise it may have routed: carry that to the caller so it warns
+        // and blocks an identical retry.
         return Promise.reject(
-          new Error(
-            `L402 payment failed: ${payErr instanceof Error ? payErr.message : String(payErr)}`
-          )
+          Object.assign(new Error(message), {
+            config: {
+              ...error.config,
+              l402Payment: { amountSats, feesPaidSats: 0, reusedCachedCredential: false, outcomeUnknown: true },
+            },
+          })
         );
       }
 
@@ -829,6 +928,11 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         challenge.macaroon,
         payment.preimage
       );
+      originalRequest.l402Payment = {
+        amountSats,
+        feesPaidSats: payment.feesPaid,
+        reusedCachedCredential: false,
+      };
       // Mirror the cache-hit path: if the freshly-paid retry is itself
       // rejected with 401 / 402 / 403 (e.g. the server rejected the preimage
       // due to a macaroon caveat violation, IP binding, expired auth, etc.),
@@ -838,6 +942,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         const status = retryErr?.response?.status;
         if (status === 401 || status === 402 || status === 403) {
           invalidateL402Auth(method, canonicalUrlKey);
+          if (retryErr?.config?.l402Payment) retryErr.config.l402Payment.credentialDropped = true;
         }
         return Promise.reject(retryErr);
       });
@@ -1219,9 +1324,45 @@ export type ProbeResultPaymentRequired = {
     mimeType?: string;
   };
   maxTimeoutSeconds?: number;
+  /** Present when the endpoint also accepts L402 (Lightning). */
+  l402?: L402Quote;
+  /** The endpoint sent an L402 challenge that could not be read (why). */
+  l402Unavailable?: string;
 };
 
-export type ProbeResult = ProbeResultFree | ProbeResultPaymentRequired;
+/** Price of an L402 (Lightning) challenge, decoded from its BOLT-11 invoice. */
+export type L402Quote = {
+  amountSats: number;
+  description?: string;
+  /** The interceptor refuses invoices above this (L402_MAX_SATS_PER_INVOICE). */
+  maxSatsPerInvoice: number;
+};
+
+export type ProbeResultL402Required = {
+  type: 'l402_required';
+  endpoint: string;
+  /** The endpoint also offers x402 on Stacks: unlocking the Stacks wallet makes the interceptor pay that instead. */
+  stacksUnlockSwitchesRail?: boolean;
+  /** What the x402 payment would be after the Stacks wallet is unlocked. */
+  x402Alternative?: { amount: string; asset: string; formatted: string };
+  /** Why x402 could not pay it, when the Stacks wallet is unlocked. */
+  x402Unavailable?: string;
+} & L402Quote;
+
+export type ProbeResult = ProbeResultFree | ProbeResultPaymentRequired | ProbeResultL402Required;
+
+/** Decode an L402 `WWW-Authenticate` header into a quote, or undefined if there is none. */
+function quoteL402(headers: Record<string, string> | undefined): L402Quote | undefined {
+  const wwwAuth = headers?.["www-authenticate"] ?? headers?.["WWW-Authenticate"];
+  const challenge = parseL402Challenge(typeof wwwAuth === "string" ? wwwAuth : null);
+  if (!challenge) return undefined;
+  const { amountSats, description } = decodeL402Invoice(challenge.invoice);
+  return {
+    amountSats,
+    ...(description && { description }),
+    maxSatsPerInvoice: L402_MAX_SATS_PER_INVOICE,
+  };
+}
 
 /**
  * Token rails this client can actually build and sign a payment for.
@@ -1380,6 +1521,8 @@ export interface PaymentOptionSummary {
   amount: string;
   formatted: string;
   payTo: string;
+  /** CAIP-2 network id, e.g. "stacks:1". */
+  network: string;
   /** False when this client cannot build a transaction for the asset. */
   payable: boolean;
 }
@@ -1393,6 +1536,7 @@ export function summarizePaymentOptions(
     amount: opt.amount,
     formatted: formatPaymentAmount(opt.amount, opt.asset, opt.extra),
     payTo: opt.payTo,
+    network: opt.network,
     payable: detectTokenType(opt.asset) !== 'unsupported',
   }));
 }
@@ -1458,6 +1602,26 @@ export function selectPaymentOption(
 }
 
 /**
+ * The option the x402 interceptor would pay once the Stacks wallet is unlocked:
+ * selectPaymentOption plus the interceptor's network check, made against the
+ * configured network since there is no unlocked account yet. Throws why x402
+ * could not pay it.
+ */
+function selectX402OptionAfterUnlock(
+  accepts: PaymentRequirementsV2[],
+  preferredAsset?: string
+): PaymentRequirementsV2 {
+  const option = selectPaymentOption(accepts, preferredAsset);
+  const paymentNetwork = getNetworkFromStacksChainId(option.network);
+  if (paymentNetwork && paymentNetwork !== NETWORK) {
+    throw new Error(
+      `Network mismatch: endpoint requires ${paymentNetwork} but this server is configured for ${NETWORK}.`
+    );
+  }
+  return option;
+}
+
+/**
  * Probe an endpoint without payment interceptor
  * Returns either free response data or payment requirements
  */
@@ -1485,14 +1649,70 @@ export async function probeEndpoint(options: {
 
     // 402 Payment Required - parse payment info
     if (axiosError.response?.status === 402) {
+      // The L402 quote is optional when the endpoint also takes x402, so an
+      // undecodable invoice only fails an L402-only endpoint (below).
+      let l402: L402Quote | undefined;
+      let l402Error: unknown;
+      try {
+        l402 = quoteL402(axiosError.response.headers);
+      } catch (err) {
+        l402Error = err;
+      }
+
       // Try to parse v2 payment-required header first
       const headerValue = axiosError.response.headers?.[X402_HEADERS.PAYMENT_REQUIRED];
       const paymentRequired = decodePaymentRequired(headerValue);
 
       // If v2 header is successfully parsed, use it
       if (paymentRequired?.accepts?.length) {
+        // Mirrors the interceptor: it takes x402 only with a Stacks option AND
+        // the Stacks wallet unlocked; otherwise it pays the L402 invoice. Quote
+        // the rail that will actually be paid.
+        const hasStacksOption = paymentRequired.accepts.some((opt) => opt.network?.startsWith('stacks:'));
+        const x402Wins = hasStacksOption && getWalletManager().isUnlocked();
+        // Stacks locked: the interceptor takes the L402 path, so an unreadable
+        // challenge makes the endpoint unpayable now. Don't quote x402.
+        if (!x402Wins && l402Error) {
+          const reason = l402Error instanceof Error ? l402Error.message : String(l402Error);
+          throw new Error(
+            hasStacksOption
+              ? `${reason} With the Stacks wallet locked this endpoint is paid over L402; unlock the Stacks wallet to pay its x402 option instead.`
+              : `${reason} None of its x402 options is on Stacks, so it can only be paid over L402, and its invoice cannot be read.`
+          );
+        }
+        if (l402 && !x402Wins) {
+          // With a payable Stacks option, unlocking the Stacks wallet switches
+          // the payment to x402: say what that would cost.
+          let x402Alternative: ProbeResultL402Required['x402Alternative'];
+          let x402Unavailable: string | undefined;
+          if (hasStacksOption) {
+            try {
+              const opt = selectX402OptionAfterUnlock(paymentRequired.accepts, preferredAsset);
+              x402Alternative = {
+                amount: opt.amount,
+                asset: opt.asset,
+                formatted: formatPaymentAmount(opt.amount, opt.asset, opt.extra),
+              };
+            } catch (selectError) {
+              // Unlocking the Stacks wallet would send this to x402, which
+              // cannot pay it: report why rather than quote an alternative.
+              x402Unavailable = selectError instanceof Error ? selectError.message : String(selectError);
+            }
+          }
+          return {
+            type: 'l402_required',
+            endpoint: url,
+            ...l402,
+            ...(hasStacksOption && { stacksUnlockSwitchesRail: true }),
+            ...(x402Alternative && { x402Alternative }),
+            ...(x402Unavailable && { x402Unavailable }),
+          };
+        }
+
         // Pick the requested asset, or the first one we can actually pay —
         // NOT blindly accepts[0], which quoted USDCx to sBTC-only wallets (#613).
+        // Any L402 challenge was settled above (x402 wins here), so a selection
+        // error is final.
         const acceptedPayment = selectPaymentOption(paymentRequired.accepts, preferredAsset);
 
         // Convert CAIP-2 network identifier to human-readable format
@@ -1509,11 +1729,17 @@ export async function probeEndpoint(options: {
           resource: paymentRequired.resource,
           maxTimeoutSeconds: acceptedPayment.maxTimeoutSeconds,
           accepts: summarizePaymentOptions(paymentRequired.accepts),
+          ...(l402 && { l402 }),
+          ...(l402Error !== undefined && {
+            l402Unavailable: l402Error instanceof Error ? l402Error.message : String(l402Error),
+          }),
         };
       }
 
-      // Fall back to v1 body parsing
-      const paymentData = axiosError.response.data as {
+      // Fall back to v1 body parsing. L402 servers often answer 402 with a
+      // text or empty body, so don't assume the body is an object.
+      const body = axiosError.response.data;
+      const paymentData = (body && typeof body === 'object' ? body : {}) as {
         amount?: string;
         asset?: string;
         recipient?: string;
@@ -1521,6 +1747,11 @@ export async function probeEndpoint(options: {
       };
 
       if (!paymentData.amount || !paymentData.asset || !paymentData.recipient || !paymentData.network) {
+        // No x402 terms at all: an L402-only endpoint is paid over Lightning.
+        if (l402Error) throw l402Error;
+        if (l402) {
+          return { type: 'l402_required', endpoint: url, ...l402 };
+        }
         const headerDebug = headerValue !== undefined && headerValue !== null
           ? `present (length=${String(headerValue).length})`
           : 'missing';
@@ -1528,6 +1759,14 @@ export async function probeEndpoint(options: {
           `Invalid 402 response from ${url}: missing payment fields in both v2 header and v1 body. ` +
           `v2 header: ${headerDebug}; v1 body keys: ${Object.keys(paymentData as object).join(', ') || 'none'}`
         );
+      }
+
+      // This client signs x402 only from the v2 header, so the interceptor
+      // pays a v1 endpoint that also sends an L402 challenge over Lightning:
+      // quote what will actually be paid.
+      if (l402Error) throw l402Error;
+      if (l402) {
+        return { type: 'l402_required', endpoint: url, ...l402 };
       }
 
       return {

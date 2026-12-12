@@ -5,7 +5,8 @@ import { MAINNET_CONTRACTS, TESTNET_CONTRACTS } from "../../src/config/contracts
 const FEE = 3_000n;
 const RESERVATION = { addr: "reservation", day: "today", spends: [] };
 
-const { reserve, release, makeContractCall, makeSTXTokenTransfer, broadcastTransaction } = vi.hoisted(() => ({
+const { reserve, release, makeContractCall, makeSTXTokenTransfer, broadcastTransaction, estimateFee } = vi.hoisted(() => ({
+  estimateFee: vi.fn(async (..._args: unknown[]) => 3_000n),
   reserve: vi.fn(async () => RESERVATION),
   release: vi.fn(async () => {}),
   makeContractCall: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock("@stacks/transactions", async (importOriginal) => {
 
 vi.mock("../../src/utils/fee.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/utils/fee.js")>();
-  return { ...actual, resolveDefaultFee: async () => FEE };
+  return { ...actual, resolveDefaultFee: async () => FEE, estimateFeeForTransaction: estimateFee };
 });
 
 vi.mock("../../src/services/hiro-api.js", async (importOriginal) => {
@@ -50,7 +51,7 @@ vi.mock("../../src/utils/relay-health.js", () => ({
 const ADDRESS = "SP000000000000000000002Q6VF78";
 const account = {
   address: ADDRESS,
-  privateKey: "not-used",
+  privateKey: "00".repeat(31) + "0101",
   network: "testnet" as const,
 };
 const SBTC = TESTNET_CONTRACTS.SBTC_TOKEN as `${string}.${string}`;
@@ -58,6 +59,7 @@ const SBTC = TESTNET_CONTRACTS.SBTC_TOKEN as `${string}.${string}`;
 beforeEach(() => {
   reserve.mockClear();
   release.mockClear();
+  estimateFee.mockClear();
   makeContractCall.mockReset();
   makeSTXTokenTransfer.mockReset();
   broadcastTransaction.mockReset();
@@ -77,6 +79,38 @@ async function call(
     ...extra,
   });
 }
+
+describe("callContract fee setting", () => {
+  async function bookedFee(fee?: bigint | "low" | "medium" | "high") {
+    reserve.mockRejectedValueOnce(new Error("stop after booking"));
+    await expect(call([], fee === undefined ? {} : { fee })).rejects.toThrow("stop after booking");
+    return reserve.mock.calls.at(-1)![0] as Array<{ unit: string; amount: bigint }>;
+  }
+
+  it("prices an omitted fee as the node's medium estimate", async () => {
+    await bookedFee();
+    expect(estimateFee).toHaveBeenCalledWith(expect.anything(), "testnet", "contract_call", "medium");
+  });
+
+  it("prices a preset from the node estimate for that preset", async () => {
+    estimateFee.mockResolvedValueOnce(9_000n);
+    const booked = await bookedFee("high");
+    expect(estimateFee).toHaveBeenCalledWith(expect.anything(), "testnet", "contract_call", "high");
+    expect(booked).toEqual([{ unit: "ustx", amount: 9_000n }]);
+  });
+
+  it("prices a preset with the sbtc_transfer clamp when the call asks for it", async () => {
+    reserve.mockRejectedValueOnce(new Error("stop after booking"));
+    await expect(call([], { fee: "high", feeType: "sbtc_transfer" })).rejects.toThrow("stop after booking");
+    expect(estimateFee).toHaveBeenCalledWith(expect.anything(), "testnet", "sbtc_transfer", "high");
+  });
+
+  it("uses an exact amount as given, without asking the node", async () => {
+    const booked = await bookedFee(1_234n);
+    expect(estimateFee).not.toHaveBeenCalled();
+    expect(booked).toEqual([{ unit: "ustx", amount: 1_234n }]);
+  });
+});
 
 describe("callContract spend metering", () => {
   it("refuses BEFORE signing when a bounded post-condition plus fee exceeds the cap", async () => {
