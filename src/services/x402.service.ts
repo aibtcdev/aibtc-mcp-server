@@ -788,10 +788,16 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         // Unlocking the Stacks wallet would switch this endpoint to its x402
         // rail (that interceptor runs after this one), so say so instead of
         // sending the agent into a rail change it did not ask for.
-        const railSwitchNote =
-          hasStacksOption && !stacksWalletUnlocked
-            ? " This endpoint also accepts Stacks x402: wallet_unlock would pay it over x402 (STX) instead of Lightning."
-            : "";
+        let railSwitchNote = "";
+        if (hasStacksOption && !stacksWalletUnlocked && x402PaymentRequired) {
+          try {
+            const opt = selectX402OptionAfterUnlock(x402PaymentRequired.accepts, options?.asset);
+            railSwitchNote = ` This endpoint also accepts Stacks x402: wallet_unlock would pay it over x402 (${resolveAssetSymbol(opt.asset, opt.extra)}) instead of Lightning.`;
+          } catch (selectError) {
+            const reason = selectError instanceof Error ? selectError.message : String(selectError);
+            railSwitchNote = ` This endpoint also lists a Stacks x402 option, so after wallet_unlock it is sent to x402, which cannot pay it: ${reason} Use lightning_unlock to pay it over Lightning.`;
+          }
+        }
         return Promise.reject(
           new Error(
             "L402 payment required but the Lightning wallet is not unlocked. " +
@@ -1596,6 +1602,26 @@ export function selectPaymentOption(
 }
 
 /**
+ * The option the x402 interceptor would pay once the Stacks wallet is unlocked:
+ * selectPaymentOption plus the interceptor's network check, made against the
+ * configured network since there is no unlocked account yet. Throws why x402
+ * could not pay it.
+ */
+function selectX402OptionAfterUnlock(
+  accepts: PaymentRequirementsV2[],
+  preferredAsset?: string
+): PaymentRequirementsV2 {
+  const option = selectPaymentOption(accepts, preferredAsset);
+  const paymentNetwork = getNetworkFromStacksChainId(option.network);
+  if (paymentNetwork && paymentNetwork !== NETWORK) {
+    throw new Error(
+      `Network mismatch: endpoint requires ${paymentNetwork} but this server is configured for ${NETWORK}.`
+    );
+  }
+  return option;
+}
+
+/**
  * Probe an endpoint without payment interceptor
  * Returns either free response data or payment requirements
  */
@@ -1661,7 +1687,7 @@ export async function probeEndpoint(options: {
           let x402Unavailable: string | undefined;
           if (hasStacksOption) {
             try {
-              const opt = selectPaymentOption(paymentRequired.accepts, preferredAsset);
+              const opt = selectX402OptionAfterUnlock(paymentRequired.accepts, preferredAsset);
               x402Alternative = {
                 amount: opt.amount,
                 asset: opt.asset,
