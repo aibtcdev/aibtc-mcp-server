@@ -14,8 +14,7 @@ const { HiroApiService, isNotFoundError } = await import("../../src/services/hir
 
 const BNS = "SP000000000000000000002Q6VF78.bns";
 
-// /extended/v3/smart-contracts/{id}?include=source_code for the BNS contract,
-// with the source trimmed to its first lines.
+// /extended/v3/smart-contracts/{id} for the BNS contract.
 const V3_CONTRACT = {
   contract_id: BNS,
   clarity_version: 1,
@@ -29,7 +28,6 @@ const V3_CONTRACT = {
     tx_index: 5,
   },
   bitcoin_block: { height: 666053, time: 1610645304, time_iso: "2021-01-14T17:28:24.000Z" },
-  source_code: ";;;; Errors\n(define-constant ERR_PANIC 0)\n",
 };
 
 const INTERFACE = {
@@ -64,7 +62,7 @@ const V2_LOGS = {
   ],
 };
 
-function stubHiro(interfaceStatus = 200) {
+function stubHiro() {
   const urls: string[] = [];
   const fetchMock = vi.fn(async (input: string | URL) => {
     const url = String(input);
@@ -81,9 +79,7 @@ function stubHiro(interfaceStatus = 200) {
       );
     }
     if (path === "/v2/contracts/interface/SP000000000000000000002Q6VF78/bns") {
-      return interfaceStatus === 200
-        ? json(INTERFACE)
-        : json({ error: "interface unavailable" }, interfaceStatus);
+      return json(INTERFACE);
     }
     if (path === `/extended/v2/smart-contracts/${BNS}/logs`) return json(V2_LOGS);
     throw new Error(`Unexpected URL in test stub: ${url}`);
@@ -95,26 +91,28 @@ function stubHiro(interfaceStatus = 200) {
 describe("HiroApiService on the v3/v2 contract endpoints", () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it("maps a v3 smart-contract record onto the v1 ContractInfo shape", async () => {
+  it("maps a v3 smart-contract record onto ContractInfo with one request", async () => {
     const urls = stubHiro();
     const info = await new HiroApiService("mainnet").getContractInfo(BNS);
 
+    expect(urls).toHaveLength(1);
     expect(new URL(urls[0]).pathname).toBe(`/extended/v3/smart-contracts/${BNS}`);
-    expect(new URL(urls[0]).searchParams.get("include")).toBe("source_code");
+    expect(new URL(urls[0]).search).toBe("");
     expect(info).toEqual({
       tx_id: "0xd8a9a4528ae833e1894eee676af8d218f8facbf95e166472df2c1a64219b5dfb",
       contract_id: BNS,
       block_height: 1,
-      source_code: ";;;; Errors\n(define-constant ERR_PANIC 0)\n",
-      abi: JSON.stringify(INTERFACE),
     });
   });
 
-  it("leaves abi empty when the interface cannot be read", async () => {
-    stubHiro(500);
-    const info = await new HiroApiService("mainnet").getContractInfo(BNS);
-    expect(info.contract_id).toBe(BNS);
-    expect(info.abi).toBe("");
+  it("reads the contract interface from the node's v2 route", async () => {
+    const urls = stubHiro();
+    const iface = await new HiroApiService("mainnet").getContractInterface(BNS);
+
+    expect(urls.map((u) => new URL(u).pathname)).toEqual([
+      "/v2/contracts/interface/SP000000000000000000002Q6VF78/bns",
+    ]);
+    expect(iface).toEqual(INTERFACE);
   });
 
   it("surfaces a 404 for a contract with no successful deploy", async () => {
