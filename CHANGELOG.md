@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.84.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.4...mcp-server-v1.84.0) (2026-12-12)
+
+
+### Features
+
+* **fee:** price low/medium/high presets from the node's estimate for the transaction ([#866](https://github.com/aibtcdev/aibtc-mcp-server/issues/866)) ([1897d97](https://github.com/aibtcdev/aibtc-mcp-server/commit/1897d972b89265cdf103dcafe899010d4e86f966))
+
+
+### Bug Fixes
+
+* **bitcoin:** size the transfer recipient output from its script; charge the fee on the ceiled vsize ([#882](https://github.com/aibtcdev/aibtc-mcp-server/issues/882)) ([c96312b](https://github.com/aibtcdev/aibtc-mcp-server/commit/c96312b2e00f16f9b7800c362ee07059cb97050e))
+* **deps:** bump @noble/curves from 2.0.1 to 2.4.0 ([#833](https://github.com/aibtcdev/aibtc-mcp-server/issues/833)) ([57fd77c](https://github.com/aibtcdev/aibtc-mcp-server/commit/57fd77cd5aa1cf39a4b4d7864628c99f04112089))
+* **deps:** bump cross-spawn from 7.0.6 to 7.1.2 ([#831](https://github.com/aibtcdev/aibtc-mcp-server/issues/831)) ([5703441](https://github.com/aibtcdev/aibtc-mcp-server/commit/57034414a6d028feb195b33551641cdaa62e36f6))
+* **deps:** bump ws from 8.21.0 to 8.23.1 ([#830](https://github.com/aibtcdev/aibtc-mcp-server/issues/830)) ([1f77d21](https://github.com/aibtcdev/aibtc-mcp-server/commit/1f77d21a91249cf883505ee60fbd72e2db47ef24))
+* **hiro:** migrate block and status reads to the v3 routes ([#879](https://github.com/aibtcdev/aibtc-mcp-server/issues/879)) ([83d94d0](https://github.com/aibtcdev/aibtc-mcp-server/commit/83d94d0cd1708e8b155f74eabd2839fbc36671b8))
+* **hiro:** migrate contract reads to the v3/v2 routes ([#880](https://github.com/aibtcdev/aibtc-mcp-server/issues/880)) ([9bd2d81](https://github.com/aibtcdev/aibtc-mcp-server/commit/9bd2d81b4832042d44ca1ee7933150e40641cd97))
+* **hiro:** migrate transaction and mempool reads to the v3 routes ([#878](https://github.com/aibtcdev/aibtc-mcp-server/issues/878)) ([29cf8f9](https://github.com/aibtcdev/aibtc-mcp-server/commit/29cf8f982977e302934adf7ecba88961ddc67ea4))
+* **inscriptions:** size the reveal witness once, in commit and reveal ([#826](https://github.com/aibtcdev/aibtc-mcp-server/issues/826)) ([#836](https://github.com/aibtcdev/aibtc-mcp-server/issues/836)) ([b67a42f](https://github.com/aibtcdev/aibtc-mcp-server/commit/b67a42feba2d40f3ed2cfb8e3a1f2158704a4af2))
+* **jingswap:** convert deposit amount via exact decimal parsing ([#821](https://github.com/aibtcdev/aibtc-mcp-server/issues/821)) ([#822](https://github.com/aibtcdev/aibtc-mcp-server/issues/822)) ([0e8c21f](https://github.com/aibtcdev/aibtc-mcp-server/commit/0e8c21fd030bf3c334bdc628ff107a6bf1fad890))
+* **jingswap:** validate address and encode it into the API path ([#807](https://github.com/aibtcdev/aibtc-mcp-server/issues/807)) ([#808](https://github.com/aibtcdev/aibtc-mcp-server/issues/808)) ([7d4b9ee](https://github.com/aibtcdev/aibtc-mcp-server/commit/7d4b9eed427bc0741f2c32e908eeeab53da68267))
+* **lightning:** lock only the main wallet's Lightning session on wallet_lock; unref close and deadline timers ([#881](https://github.com/aibtcdev/aibtc-mcp-server/issues/881)) ([0883d6e](https://github.com/aibtcdev/aibtc-mcp-server/commit/0883d6e1c0f34632b4bf3d1f1f9f028f738dfce4))
+* **scaffold:** make the generated x402 Worker speak x402 V2 ([#837](https://github.com/aibtcdev/aibtc-mcp-server/issues/837)) ([#838](https://github.com/aibtcdev/aibtc-mcp-server/issues/838)) ([4f81ce3](https://github.com/aibtcdev/aibtc-mcp-server/commit/4f81ce3e59b8d3ea60fda36f15eb4aaba0a72255))
+
 ## [1.83.4](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.3...mcp-server-v1.83.4) (2026-12-08)
 
 
