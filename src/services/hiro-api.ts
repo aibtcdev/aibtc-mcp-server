@@ -222,8 +222,8 @@ export interface AccountTransaction {
 const V3_FT_PAGE_LIMIT = 200;
 const V3_TX_PAGE_LIMIT = 50;
 
-/** Page bound for the client-side recipient scan in getMempoolTransactions (50 rows/page). */
-const MEMPOOL_RECIPIENT_SCAN_PAGES = 40;
+/** Page bound for the cursor walk in getMempoolTransactions (50 rows/page). */
+const MEMPOOL_SCAN_PAGES = 20;
 
 export function mapV3StxBalance(v3: V3StxBalance): StxBalance {
   return {
@@ -980,28 +980,21 @@ export class HiroApiService {
    *
    * v3 pages by cursor and has no offset, so an offset is applied by walking
    * pages and skipping rows. A sender filter uses the per-principal mempool
-   * route. v3 has no recipient filter, so `recipient_address` is applied to
-   * the rows that come back (token-transfer recipient, or the contract a
-   * contract call targets); with a recipient filter the walk continues to
-   * the last page so `total` counts every match, bounded to
-   * MEMPOOL_RECIPIENT_SCAN_PAGES pages so a pathological mempool can't loop
-   * this forever.
+   * route, which also lists transactions the address only receives; those
+   * rows are dropped so the result matches v1's `sender_address`, and the
+   * walk runs to the last page so `total` counts only the sender's rows.
+   * The walk is bounded to MEMPOOL_SCAN_PAGES pages; a request that needs
+   * more throws rather than return a short page or a wrong total.
    */
   async getMempoolTransactions(
-    options?: { sender_address?: string; recipient_address?: string; limit?: number; offset?: number }
+    options?: { sender_address?: string; limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: MempoolTransaction[] }> {
     const limit = options?.limit ?? 20;
     const offset = options?.offset ?? 0;
-    const recipient = options?.recipient_address;
-    const path = options?.sender_address
-      ? `/extended/v3/principals/${options.sender_address}/mempool/transactions`
+    const sender = options?.sender_address;
+    const path = sender
+      ? `/extended/v3/principals/${sender}/mempool/transactions`
       : "/extended/v3/mempool/transactions";
-
-    const matchesRecipient = (row: V3MempoolTransaction): boolean =>
-      !recipient ||
-      row.token_transfer?.recipient === recipient ||
-      row.contract_call?.contract_id === recipient ||
-      (row.contract_call?.contract_id.startsWith(`${recipient}.`) ?? false);
 
     const results: MempoolTransaction[] = [];
     let skipped = 0;
@@ -1009,7 +1002,7 @@ export class HiroApiService {
     let total = 0;
     let cursor: string | null = null;
     let pages = 0;
-    do {
+    for (;;) {
       const params = new URLSearchParams({ limit: V3_TX_PAGE_LIMIT.toString() });
       if (cursor) params.set("cursor", cursor);
       const page: V3Page<V3MempoolTransaction> = await this.fetch<V3Page<V3MempoolTransaction>>(
@@ -1018,7 +1011,7 @@ export class HiroApiService {
       pages++;
       total = page.total;
       for (const row of page.results) {
-        if (!matchesRecipient(row)) continue;
+        if (sender && row.sender.address !== sender) continue;
         matched++;
         if (skipped < offset) {
           skipped++;
@@ -1027,13 +1020,18 @@ export class HiroApiService {
         if (results.length < limit) results.push(mapV3MempoolTransaction(row));
       }
       const next: string | null = page.cursor?.next ?? null;
-      const wantMore = recipient
-        ? pages < MEMPOOL_RECIPIENT_SCAN_PAGES
-        : results.length < limit;
-      cursor = wantMore && next && next !== cursor ? next : null;
-    } while (cursor);
+      const wantMore = sender ? true : results.length < limit && offset < total;
+      if (!wantMore || !next || next === cursor) break;
+      if (pages >= MEMPOOL_SCAN_PAGES) {
+        throw new Error(
+          `Mempool read needs more than ${MEMPOOL_SCAN_PAGES} pages of ${V3_TX_PAGE_LIMIT} ` +
+            `(offset ${offset}, limit ${limit}${sender ? `, sender ${sender}` : ""}); narrow the request`
+        );
+      }
+      cursor = next;
+    }
 
-    return { limit, offset, total: recipient ? matched : total, results };
+    return { limit, offset, total: sender ? matched : total, results };
   }
 
   async estimateFee(txPayload: string): Promise<FeeEstimation> {

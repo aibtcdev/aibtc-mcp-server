@@ -257,29 +257,59 @@ describe("HiroApiService on the v3 transaction endpoints", () => {
     ]);
   });
 
-  it("filters by recipient client-side across pages and counts every match", async () => {
+  it("keeps only the sender's own rows from the per-principal route", async () => {
     stubHiro();
     const api = new HiroApiService("mainnet");
 
-    // Token-transfer recipient on page 1.
-    const byRecipient = await api.getMempoolTransactions({
-      recipient_address: "SP3XXK8BG5X7CRH7W07RRJK3JZJXJ799WX3Y0SMCR",
-    });
-    expect(byRecipient.total).toBe(1);
-    expect(byRecipient.results[0].tx_id).toBe(
-      "0xf5f3bbea0d69a68713f74b85c93d4e6545c6976dd54e48de2806f110378ba428"
+    // The principal route also lists transfers the address receives: the
+    // page-2 transfer from SP3XXK... to SENDER must not be reported as sent.
+    const bySender = await api.getMempoolTransactions({ sender_address: SENDER });
+    expect(bySender.total).toBe(1);
+    expect(bySender.results.map((tx) => tx.tx_id)).toEqual([PENDING_TXID]);
+
+    // SP3XXK... receives on page 1 and sends twice on page 2.
+    const other = "SP3XXK8BG5X7CRH7W07RRJK3JZJXJ799WX3Y0SMCR";
+    const byOther = await api.getMempoolTransactions({ sender_address: other, limit: 1, offset: 1 });
+    expect(byOther.total).toBe(2);
+    expect(byOther.results.map((tx) => tx.tx_id)).toEqual([
+      "0xbbbb000000000000000000000000000000000000000000000000000000000002",
+    ]);
+    expect(byOther.results.every((tx) => tx.sender_address === other)).toBe(true);
+  });
+
+  it("stops after the first page when the offset is past the mempool total", async () => {
+    const urls = stubHiro();
+    const page = await new HiroApiService("mainnet").getMempoolTransactions({ offset: 10 });
+    expect(urls).toHaveLength(1);
+    expect(page).toEqual({ limit: 20, offset: 10, total: 4, results: [] });
+  });
+
+  it("throws instead of walking past the page bound", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        calls++;
+        return new Response(
+          JSON.stringify({
+            total: 100000,
+            limit: 50,
+            cursor: { next: `c${calls}`, previous: null, current: `c${calls - 1}` },
+            results: MEMPOOL_ROWS,
+          }),
+          { status: 200 }
+        );
+      })
     );
+    const api = new HiroApiService("mainnet");
 
-    // SENDER matches twice: the token transfer to them on page 2 and the
-    // contract call to their own contract on page 1.
-    const bySender = await api.getMempoolTransactions({ recipient_address: SENDER });
-    expect(bySender.total).toBe(2);
+    await expect(api.getMempoolTransactions({ offset: 5000 })).rejects.toThrow(/more than 20 pages/);
+    expect(calls).toBe(20);
 
-    // Contract-call target: the contract deployer matches its contracts.
-    const byContract = await api.getMempoolTransactions({
-      recipient_address: "SP000000000000000000002Q6VF78",
-    });
-    expect(byContract.total).toBe(1);
-    expect(byContract.results[0].tx_type).toBe("contract_call");
+    calls = 0;
+    await expect(api.getMempoolTransactions({ sender_address: SENDER })).rejects.toThrow(
+      /more than 20 pages/
+    );
+    expect(calls).toBe(20);
   });
 });
