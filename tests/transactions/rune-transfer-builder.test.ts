@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
-import { p2tr, p2wpkh, NETWORK as BTC_MAINNET } from "@scure/btc-signer";
+import { Address, p2tr, p2wpkh, p2sh, p2pkh, NETWORK as BTC_MAINNET } from "@scure/btc-signer";
 import { buildRuneTransfer, signRuneTransfer } from "../../src/transactions/rune-transfer-builder.js";
 import { DUST_THRESHOLD } from "../../src/config/bitcoin-constants.js";
 import type { UTXO } from "../../src/services/mempool-api.js";
@@ -11,7 +11,8 @@ const segwitPrivateKey = bytes(7);
 
 const taprootPubKey = secp256k1.getPublicKey(taprootPrivateKey, true).slice(1);
 const segwitPubKey = secp256k1.getPublicKey(segwitPrivateKey, true);
-const recipientPubKey = secp256k1.getPublicKey(bytes(9), true).slice(1);
+const recipientCompressedPubKey = secp256k1.getPublicKey(bytes(9), true);
+const recipientPubKey = recipientCompressedPubKey.slice(1);
 
 const senderTaprootAddress = p2tr(taprootPubKey, undefined, BTC_MAINNET).address!;
 const senderTaprootScript = p2tr(taprootPubKey, undefined, BTC_MAINNET).script;
@@ -187,9 +188,10 @@ describe("buildRuneTransfer", () => {
       Array.from(senderTaprootScript)
     );
     // Sized for exactly two P2TR outputs (recipient, rune change) plus the
-    // SegWit change: 10.5 + 2*57.5 + 68 + 50 + 2*43 + 31 = 360.5 vB.
-    expect(result.vsize).toBe(361);
-    expect(result.fee).toBe(721);
+    // SegWit change, with the Runestone OP_RETURN measured instead of assumed:
+    // 10.5 + 2*57.5 + 68 + 21 + 2*43 + 31 = 331.5 vB.
+    expect(result.vsize).toBe(332);
+    expect(result.fee).toBe(663);
   });
 
   it("keeps the Taproot rune change output on a full-balance transfer", () => {
@@ -205,21 +207,64 @@ describe("buildRuneTransfer", () => {
   });
 
   it("charges the no-change fee when change is dropped and the with-change fee does not fit", () => {
-    // Without a change output: 10.5 + 57.5 + 68 + 50 + 2*43 = 272 vB -> 544 sats,
-    // plus the 546-sat rune change top-up = 1,090. With change it would need
-    // 606 + 546 = 1,152, so 1,100 sats only fit without the change output.
-    const result = transfer(DUST_THRESHOLD, 1_100);
+    // Without a change output: 10.5 + 57.5 + 68 + 21 + 2*43 = 243 vB -> 486 sats,
+    // plus the 546-sat rune change top-up = 1,032. With change it would need
+    // 545 + 546 = 1,091, so 1,060 sats only fit without the change output.
+    const result = transfer(DUST_THRESHOLD, 1_060);
 
     expect(result.tx.outputsLength).toBe(3);
     expect(result.btcChange).toBe(0);
-    expect(result.vsize).toBe(272);
-    expect(result.fee).toBe(1_100 - DUST_THRESHOLD);
+    expect(result.vsize).toBe(243);
+    expect(result.fee).toBe(1_060 - DUST_THRESHOLD);
   });
 
   it("refuses a transfer larger than the indexed rune balance", () => {
     expect(() => transfer(DUST_THRESHOLD, 10_000, { runeBalance: 5n })).toThrow(
       /Insufficient rune balance/
     );
+  });
+
+  it("sizes each recipient type from its own script and pays the requested rate", () => {
+    // The recipient output used to be sized as P2TR (43 vB) whatever the address
+    // was: a P2WPKH/P2WSH recipient then overpaid by 12 vB × feeRate and a P2PKH
+    // recipient underpaid by 9 vB × feeRate. Build and sign for every address
+    // type and require the signed vsize to match the estimate and the paid rate
+    // to reach the requested rate.
+    const feeRate = 5;
+    const recipients: Array<[string, string]> = [
+      ["P2WPKH", p2wpkh(recipientCompressedPubKey, BTC_MAINNET).address!],
+      ["P2WSH", Address(BTC_MAINNET).encode({ type: "wsh", hash: new Uint8Array(32).fill(1) })],
+      ["P2TR", recipientAddress],
+      ["P2SH", p2sh(p2wpkh(recipientCompressedPubKey, BTC_MAINNET), BTC_MAINNET).address!],
+      ["P2PKH", p2pkh(recipientCompressedPubKey, BTC_MAINNET).address!],
+    ];
+
+    for (const [kind, address] of recipients) {
+      const result = buildRuneTransfer({
+        runeId: "840000:1",
+        amount: 10n,
+        runeUtxos: [utxo(DUST_THRESHOLD, 0)],
+        runeBalance: 20n,
+        feeUtxos: [utxo(100_000, 1)],
+        recipientAddress: address,
+        feeRate,
+        senderPubKey: segwitPubKey,
+        senderTaprootPubKey: taprootPubKey,
+        senderAddress: senderSegwitAddress,
+        senderTaprootAddress,
+        network: "mainnet",
+      });
+      const signed = signRuneTransfer(
+        result.tx,
+        taprootPrivateKey,
+        segwitPrivateKey,
+        result.taprootInputIndices,
+        result.feeInputIndices
+      );
+
+      expect(Math.abs(result.vsize - signed.vsize), `${kind} estimate vs signed`).toBeLessThanOrEqual(1);
+      expect(result.fee / signed.vsize, `${kind} paid rate`).toBeGreaterThanOrEqual(feeRate);
+    }
   });
 
   it("signs the mixed taproot and segwit inputs", () => {
