@@ -224,7 +224,7 @@ export function registerQueryTools(server: McpServer): void {
           canonical: block.canonical,
           burnBlockHeight: block.burn_block_height,
           burnBlockTime: block.burn_block_time,
-          txCount: block.txs.length,
+          txCount: block.tx_count,
         });
       } catch (error) {
         return createErrorResponse(error);
