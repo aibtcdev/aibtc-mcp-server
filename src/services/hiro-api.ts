@@ -334,8 +334,14 @@ export interface ContractInfo {
   tx_id: string;
   contract_id: string;
   block_height: number;
-  source_code: string;
-  abi: string;
+}
+
+/** v3 `/extended/v3/smart-contracts/{contract_id}`. */
+export interface V3SmartContract {
+  contract_id: string;
+  clarity_version: number;
+  tx_id: string;
+  block: { height: number; hash: string; time: number; time_iso: string };
 }
 
 export interface ContractInterface {
@@ -928,8 +934,18 @@ export class HiroApiService {
   // Contract Operations
   // ==========================================================================
 
+  /**
+   * Contract deployment record from v3 `/extended/v3/smart-contracts/{id}`.
+   * v3 carries no ABI; read it with getContractInterface. A contract with
+   * no successful deploy has no v3 record and 404s, as it did on v1.
+   */
   async getContractInfo(contractId: string): Promise<ContractInfo> {
-    return this.fetch<ContractInfo>(`/extended/v1/contract/${contractId}`);
+    const v3 = await this.fetch<V3SmartContract>(`/extended/v3/smart-contracts/${contractId}`);
+    return {
+      tx_id: v3.tx_id,
+      contract_id: v3.contract_id,
+      block_height: v3.block.height,
+    };
   }
 
   async getContractInterface(contractId: string): Promise<ContractInterface> {
@@ -968,16 +984,22 @@ export class HiroApiService {
     });
   }
 
+  /**
+   * Smart-contract log (print) events for a contract, newest first, from
+   * `/extended/v2/smart-contracts/{id}/logs`. The rows keep the v1 events
+   * shape (event_index, event_type, tx_id, contract_log); the v2 response
+   * also reports the full `total`.
+   */
   async getContractEvents(
     contractId: string,
     options?: { limit?: number; offset?: number }
-  ): Promise<{ limit: number; offset: number; results: unknown[] }> {
+  ): Promise<{ limit: number; offset: number; total: number; results: unknown[] }> {
     const params = new URLSearchParams();
     if (options?.limit) params.set("limit", options.limit.toString());
     if (options?.offset) params.set("offset", options.offset.toString());
 
     const query = params.toString() ? `?${params.toString()}` : "";
-    return this.fetch(`/extended/v1/contract/${contractId}/events${query}`);
+    return this.fetch(`/extended/v2/smart-contracts/${contractId}/logs${query}`);
   }
 
   // ==========================================================================
