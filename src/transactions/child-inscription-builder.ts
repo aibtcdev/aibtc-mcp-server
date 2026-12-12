@@ -16,9 +16,9 @@ import {
   P2WPKH_OUTPUT_VBYTES,
   P2TR_OUTPUT_VBYTES,
   P2TR_INPUT_BASE_VBYTES,
+  P2TR_INPUT_NONWITNESS_VBYTES,
   TX_OVERHEAD_VBYTES,
   DUST_THRESHOLD,
-  WITNESS_OVERHEAD_VBYTES,
   RBF_SEQUENCE,
 } from "../config/bitcoin-constants.js";
 import type { UTXO } from "../services/mempool-api.js";
@@ -28,6 +28,15 @@ import {
   revealWitnessVsize,
   type InscriptionData,
 } from "./inscription-builder.js";
+
+/**
+ * Parent id for sizing a child reveal when the real parent is not known (fee
+ * estimates). The parent tag holds the 32-byte txid plus the index as a
+ * minimal little-endian u32, so the largest index gives the longest tag (36
+ * bytes) and the estimate is an upper bound for any parent, including where
+ * the longer tag pushes the leaf script past a CompactSize boundary.
+ */
+export const WORST_CASE_PARENT_INSCRIPTION_ID = `${"0".repeat(64)}i4294967295`;
 
 /**
  * Parent inscription info from Xverse API lookup
@@ -190,22 +199,10 @@ export function buildChildCommitTransaction(
   });
   const btcNetwork = getBtcNetwork(network);
 
-  // Estimate reveal tx size: 2 inputs, 2 outputs
-  // Input[0]: commit output (Taproot script-path with inscription witness)
-  // Input[1]: parent UTXO (Taproot key-path: P2TR_INPUT_BASE_VBYTES)
-  // Output[0]: parent return (P2TR: P2TR_OUTPUT_VBYTES)
-  // Output[1]: child inscription recipient (P2TR: P2TR_OUTPUT_VBYTES)
-  const revealInputSize = P2TR_INPUT_BASE_VBYTES; // commit input
-  const parentInputSize = P2TR_INPUT_BASE_VBYTES; // parent key-path input
-  const revealWitnessSize =
-    Math.ceil((inscription.body.length / 4) * 1.25) + WITNESS_OVERHEAD_VBYTES;
-  const revealTxSize =
-    TX_OVERHEAD_VBYTES +
-    revealInputSize +
-    parentInputSize +
-    revealWitnessSize +
-    P2TR_OUTPUT_VBYTES * 2; // parent return + child output
-  const revealFee = Math.ceil(revealTxSize * feeRate);
+  // Size the reveal (2 inputs, 2 outputs) with the same estimate
+  // buildChildRevealTransaction charges, so the commit locks exactly that fee
+  // plus the outputs below.
+  const revealFee = Math.ceil(estimateChildRevealVsize(p2trReveal) * feeRate);
 
   // Amount to send to reveal address must cover reveal fee + dust for both outputs
   const revealAmount = revealFee + DUST_THRESHOLD * 2 + 1000;
@@ -301,11 +298,12 @@ export function buildChildCommitTransaction(
  * path) + 2 P2TR outputs (parent return, child). Independent of the fee rate.
  */
 export function estimateChildRevealVsize(revealScript: ReturnType<typeof btc.p2tr>): number {
-  return (
+  return Math.ceil(
     TX_OVERHEAD_VBYTES +
-    P2TR_INPUT_BASE_VBYTES * 2 +
-    revealWitnessVsize(revealScript) +
-    P2TR_OUTPUT_VBYTES * 2
+      P2TR_INPUT_NONWITNESS_VBYTES + // commit input; its witness is revealWitnessVsize
+      revealWitnessVsize(revealScript) +
+      P2TR_INPUT_BASE_VBYTES + // parent input, key path, witness included
+      P2TR_OUTPUT_VBYTES * 2
   );
 }
 
@@ -457,20 +455,66 @@ export async function lookupParentInscription(
 }
 
 /**
- * The highest whole fee rate (sat/vB) a reveal can pay from revealAmount and
- * still leave its outputs at dust or above. For a child reveal the parent
- * UTXO also funds the transaction, and the parent return output takes its own
- * dust. Computed from the reveal script's size, not from a fee rate, so the
- * commit and the reveal always agree on it. Can be 0 when nothing is payable.
+ * The highest whole fee rate (sat/vB) a reveal can pay out of its own commit
+ * output (revealAmount) and still leave the reveal output at dust or above.
+ * The fee budget is always the reveal's own spendable, revealAmount minus one
+ * dust output — never the parent. A child reveal also spends the parent UTXO,
+ * but the parent is a provenance input that must come back whole in the
+ * outputs, not fee budget: counting it here let the ceiling spend the parent's
+ * postage on fees (#826 review). Passing parentValue selects the child vsize
+ * (parent input + two dust outputs); its value is not added to the budget.
+ * The child reveal returns a fixed dust output to the parent owner, so a
+ * parent below dust (e.g. 330-sat P2TR postage) is short of that output by
+ * DUST - parentValue, and the budget shrinks by the same amount to keep the
+ * child output at dust or above. Computed from the reveal script's size, not
+ * from a fee rate, so the commit and the reveal always agree on it. Can be 0
+ * when nothing is payable.
  */
 export function computeMaxRevealFeeRate(
   revealAmount: number,
   revealScript: ReturnType<typeof btc.p2tr>,
   parentValue?: number
 ): number {
-  if (parentValue === undefined) {
-    return Math.floor((revealAmount - DUST_THRESHOLD) / estimateRevealVsize(revealScript));
+  const revealVsize =
+    parentValue === undefined
+      ? estimateRevealVsize(revealScript)
+      : estimateChildRevealVsize(revealScript);
+  const parentShortfall =
+    parentValue === undefined ? 0 : Math.max(0, DUST_THRESHOLD - parentValue);
+  return Math.floor((revealAmount - DUST_THRESHOLD - parentShortfall) / revealVsize);
+}
+
+/**
+ * Pick the reveal fee rate the commit output can pay, the way the Legion
+ * reveal does. The commit locks the reveal fee at the commit-time rate plus a
+ * fixed padding, so a live tier that rose since then can exceed what the
+ * output holds and leave it under dust. A named tier (or the default) is
+ * capped at maxRevealFeeRate; an explicit number above it is refused, since
+ * it can never produce a spendable reveal.
+ */
+export function capRevealFeeRate(options: {
+  requested: "fast" | "medium" | "slow" | number | undefined;
+  resolvedFeeRate: number;
+  maxRevealFeeRate: number;
+  revealAmount: number;
+}): { feeRate: number; clamped: boolean } {
+  const { requested, resolvedFeeRate, maxRevealFeeRate, revealAmount } = options;
+  if (maxRevealFeeRate < 1) {
+    throw new Error(
+      `revealAmount ${revealAmount} sats cannot pay a reveal even at 1 sat/vB and ` +
+        `leave the ${DUST_THRESHOLD}-sat dust output. Check that revealAmount matches ` +
+        `the commit response. Nothing was broadcast.`
+    );
   }
-  const spendable = revealAmount + parentValue - DUST_THRESHOLD * 2;
-  return Math.floor(spendable / estimateChildRevealVsize(revealScript));
+  if (typeof requested === "number" && resolvedFeeRate > maxRevealFeeRate) {
+    throw new Error(
+      `feeRate ${resolvedFeeRate} sat/vB is above the reveal ceiling of ` +
+        `${maxRevealFeeRate} sat/vB for revealAmount ${revealAmount} sats: the ` +
+        `reveal output would fall below the ${DUST_THRESHOLD}-sat dust threshold. ` +
+        `Nothing was broadcast and the commit output is still spendable. Retry with ` +
+        `feeRate ${maxRevealFeeRate} or lower.`
+    );
+  }
+  const feeRate = Math.min(resolvedFeeRate, maxRevealFeeRate);
+  return { feeRate, clamped: feeRate < resolvedFeeRate };
 }

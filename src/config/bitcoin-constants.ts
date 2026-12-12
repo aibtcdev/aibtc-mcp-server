@@ -32,14 +32,30 @@ export const TX_OVERHEAD_VBYTES = 10.5;
 export const DUST_THRESHOLD = 546;
 
 /**
- * Taproot input base size (vbytes) - without witness data
+ * Taproot key-path input, witness included: 41 vB non-witness (outpoint 36,
+ * empty scriptSig length 1, sequence 4) + a 66-byte key-path witness (item
+ * count, 64-byte signature with its length byte) at 1/4 weight = 16.5 vB.
  */
 export const P2TR_INPUT_BASE_VBYTES = 57.5;
 
 /**
- * Inscription witness overhead (vbytes) - control block, script, and protocol framing
+ * Taproot input without any witness data: outpoint 36 + empty scriptSig length 1
+ * + sequence 4. Script-path spends add their own witness on top of this.
  */
-export const WITNESS_OVERHEAD_VBYTES = 80;
+export const P2TR_INPUT_NONWITNESS_VBYTES = 41;
+
+/**
+ * Fixed part of a one-signature Taproot script-path witness (vbytes): item count
+ * (1) + signature push (1 + 64, default sighash) + control block length (1) = 67
+ * bytes at 1/4 weight. The leaf script with its length prefix and the control
+ * block itself are sized per script (revealWitnessVsize).
+ *
+ * Assumes SIGHASH_DEFAULT: a 64-byte Schnorr signature with no sighash byte,
+ * which is what the reveal signers here produce. A signer that appends an
+ * explicit sighash byte (65-byte signature) adds 0.25 vB per reveal that this
+ * estimate does not cover.
+ */
+export const WITNESS_OVERHEAD_VBYTES = 16.75;
 
 /**
  * BIP 125 RBF sequence number.
