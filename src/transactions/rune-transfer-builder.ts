@@ -149,6 +149,13 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   const runeChangeOutputVbytes = outputVbytes(senderTaprootAddress, network);
   const btcChangeOutputVbytes = outputVbytes(senderAddress, network);
 
+  // Charge on the size the signed transaction will actually have. `vsizeFor`
+  // returns a fraction (weight / 4: TX_OVERHEAD_VBYTES 10.5 + 57.5 per input),
+  // while a real transaction's vsize is a whole number rounded up, so charging
+  // the fraction directly pays 0.5 vB x feeRate under the requested rate at an
+  // even input count (1.997 sat/vB at rate 2 with two rune inputs).
+  const feeForVsize = (vsize: number): number => Math.ceil(Math.ceil(vsize) * feeRate);
+
   const vsizeFor = (feeInputCount: number, withBtcChange: boolean) =>
     TX_OVERHEAD_VBYTES +
     runeUtxos.length * P2TR_INPUT_BASE_VBYTES +
@@ -172,7 +179,7 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
     // alongside the fee and the BTC change dust.
     if (
       feeTotal >=
-      Math.ceil(estimatedVsize * feeRate) + runeOutputsShortfall + DUST_THRESHOLD
+      feeForVsize(estimatedVsize) + runeOutputsShortfall + DUST_THRESHOLD
     ) {
       break;
     }
@@ -211,8 +218,8 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
 
   // Sats left over after the recipient and rune change outputs.
   const available = feeTotal - runeOutputsShortfall;
-  const feeWithChange = Math.ceil(vsizeFor(selectedFeeUtxos.length, true) * feeRate);
-  const feeNoChange = Math.ceil(vsizeFor(selectedFeeUtxos.length, false) * feeRate);
+  const feeWithChange = feeForVsize(vsizeFor(selectedFeeUtxos.length, true));
+  const feeNoChange = feeForVsize(vsizeFor(selectedFeeUtxos.length, false));
   const changeIfKept = available - feeWithChange;
   const keepBtcChange = changeIfKept >= DUST_THRESHOLD;
 

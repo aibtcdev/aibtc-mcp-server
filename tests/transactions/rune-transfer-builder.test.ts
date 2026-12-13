@@ -189,9 +189,13 @@ describe("buildRuneTransfer", () => {
     );
     // Sized for exactly two P2TR outputs (recipient, rune change) plus the
     // SegWit change, with the Runestone OP_RETURN measured instead of assumed:
-    // 10.5 + 2*57.5 + 68 + 21 + 2*43 + 31 = 331.5 vB.
+    // 10.5 + 2*57.5 + 68 + 21 + 2*43 + 31 = 331.5 vB, and the fee is charged on
+    // the rounded-up size the signed transaction has (332 vB), not on the
+    // fraction: ceil(331.5) * 2 = 664, where charging the fraction paid 663 and
+    // only 1.997 sat/vB.
     expect(result.vsize).toBe(332);
-    expect(result.fee).toBe(663);
+    expect(result.fee).toBe(664);
+    expect(result.fee).toBeGreaterThanOrEqual(result.vsize * 2);
   });
 
   it("keeps the Taproot rune change output on a full-balance transfer", () => {
@@ -264,6 +268,41 @@ describe("buildRuneTransfer", () => {
 
       expect(Math.abs(result.vsize - signed.vsize), `${kind} estimate vs signed`).toBeLessThanOrEqual(1);
       expect(result.fee / signed.vsize, `${kind} paid rate`).toBeGreaterThanOrEqual(feeRate);
+    }
+  });
+
+  it("still pays the requested rate with an even number of rune inputs", () => {
+    // TX_OVERHEAD_VBYTES (10.5) + 57.5 per input is a .5 fraction on an even
+    // input count. Charging feeRate on that fraction paid 0.5 vB x feeRate less
+    // than the signed transaction needs (663 for 332 vB at rate 2); the fee is
+    // now charged on the rounded-up size.
+    for (const runeInputs of [1, 2, 3, 4]) {
+      for (const feeRate of [2, 5, 10]) {
+        const result = buildRuneTransfer({
+          runeId: "840000:1",
+          amount: 10n,
+          runeUtxos: Array.from({ length: runeInputs }, (_, i) => utxo(DUST_THRESHOLD, i)),
+          runeBalance: BigInt(runeInputs) * 20n,
+          feeUtxos: [utxo(100_000, 40)],
+          recipientAddress,
+          feeRate,
+          senderPubKey: segwitPubKey,
+          senderTaprootPubKey: taprootPubKey,
+          senderAddress: senderSegwitAddress,
+          senderTaprootAddress,
+          network: "mainnet",
+        });
+        const signed = signRuneTransfer(
+          result.tx,
+          taprootPrivateKey,
+          segwitPrivateKey,
+          result.taprootInputIndices,
+          result.feeInputIndices
+        );
+        expect(result.vsize, `${runeInputs} inputs @ ${feeRate}: estimate`).toBe(signed.vsize);
+        expect(result.fee / signed.vsize, `${runeInputs} inputs @ ${feeRate}: paid rate`)
+          .toBeGreaterThanOrEqual(feeRate);
+      }
     }
   });
 
