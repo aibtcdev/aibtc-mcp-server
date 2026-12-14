@@ -16,15 +16,13 @@ import * as btc from "@scure/btc-signer";
 import type { Network } from "../config/networks.js";
 import {
   P2WPKH_INPUT_VBYTES,
-  P2WPKH_OUTPUT_VBYTES,
-  P2TR_OUTPUT_VBYTES,
   P2TR_INPUT_BASE_VBYTES,
   TX_OVERHEAD_VBYTES,
   DUST_THRESHOLD,
 } from "../config/bitcoin-constants.js";
 import type { UTXO } from "../services/mempool-api.js";
 import { buildRunestoneScript, parseRuneId, type RuneEdict } from "./runestone-builder.js";
-import { getBtcNetwork } from "./bitcoin-builder.js";
+import { feeForEstimatedVsize, getBtcNetwork, outputVbytes } from "./bitcoin-builder.js";
 
 export interface RuneTransferOptions {
   runeId: string;
@@ -50,8 +48,6 @@ export interface RuneTransferResult {
   taprootInputIndices: number[];
   feeInputIndices: number[];
 }
-
-const OP_RETURN_VBYTES = 50;
 
 function sameScript(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
@@ -132,14 +128,40 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   // the rune change top-up (0 when the rune inputs already cover both outputs).
   const runeOutputsShortfall = DUST_THRESHOLD + runeChangeOutputSats - runeSats;
 
+  // The output layout is fixed, so the Runestone (and therefore its exact
+  // OP_RETURN size) is known before fee selection:
+  //   0: OP_RETURN Runestone
+  //   1: Recipient (rune dust)
+  //   2: Rune change (sender Taproot)
+  //   3: BTC change (sender SegWit, only when it is at least dust)
+  // Sizing the recipient as P2TR was only right for bc1p recipients: a bc1q or
+  // P2WSH recipient is 12 vB smaller, so the fee was overpaid by 12 vB × rate
+  // (and a P2PKH recipient is 9 vB larger, which underpaid). Each output is now
+  // sized from its own scriptPubKey, and the OP_RETURN from the script itself
+  // (the single-edict Runestone in the tests is a 12-byte script, 21 vB as an
+  // output, not the old fixed 50).
+  const recipientOutputIndex = 1;
+  const runeChangeOutputIndex = 2;
+  const edict: RuneEdict = { block, txIndex, amount, outputIndex: recipientOutputIndex };
+  const runestoneScript = buildRunestoneScript({ edict, changeOutput: runeChangeOutputIndex });
+  const opReturnVbytes = 8 + 1 + runestoneScript.length;
+  const recipientOutputVbytes = outputVbytes(recipientAddress, network);
+  const runeChangeOutputVbytes = outputVbytes(senderTaprootAddress, network);
+  const btcChangeOutputVbytes = outputVbytes(senderAddress, network);
+
+  // `vsizeFor` is fractional (TX_OVERHEAD_VBYTES 10.5 + 57.5 per input), so an
+  // even input count leaves a .5; charging that fraction paid 1.997 sat/vB at
+  // rate 2 with two rune inputs. Charge on the rounded-up size instead.
+  const feeForVsize = (vsize: number): number => feeForEstimatedVsize(vsize, feeRate);
+
   const vsizeFor = (feeInputCount: number, withBtcChange: boolean) =>
     TX_OVERHEAD_VBYTES +
     runeUtxos.length * P2TR_INPUT_BASE_VBYTES +
     feeInputCount * P2WPKH_INPUT_VBYTES +
-    OP_RETURN_VBYTES +
-    P2TR_OUTPUT_VBYTES + // recipient
-    P2TR_OUTPUT_VBYTES + // rune change
-    (withBtcChange ? P2WPKH_OUTPUT_VBYTES : 0); // BTC change
+    opReturnVbytes +
+    recipientOutputVbytes + // recipient, by its own address type
+    runeChangeOutputVbytes + // rune change, always the sender's Taproot
+    (withBtcChange ? btcChangeOutputVbytes : 0); // BTC change
 
   const selectedFeeUtxos: UTXO[] = [];
   let feeTotal = 0;
@@ -155,7 +177,7 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
     // alongside the fee and the BTC change dust.
     if (
       feeTotal >=
-      Math.ceil(estimatedVsize * feeRate) + runeOutputsShortfall + DUST_THRESHOLD
+      feeForVsize(estimatedVsize) + runeOutputsShortfall + DUST_THRESHOLD
     ) {
       break;
     }
@@ -172,16 +194,10 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
     feeInputIndices.push(feeInputStartIdx + i);
   }
 
-  // The outputs are laid out before the Runestone is written, because its
-  // pointer field has to name an output index that actually exists:
-  //   0: OP_RETURN Runestone
-  //   1: Recipient (rune dust)
-  //   2: Rune change (sender Taproot)
-  //   3: BTC change (sender SegWit, only when it is at least dust)
-  // The pointer is taken from this layout instead of a hard-coded index: it must
-  // target the sender's Taproot rune change output, never the SegWit BTC change
-  // and never an index past the end (a missing pointer output, or runes on a
-  // P2WPKH output, is how runes get burned or lost).
+  // The outputs follow the layout the Runestone above was written for. Its
+  // pointer must target the sender's Taproot rune change output, never the
+  // SegWit BTC change and never an index past the end (a missing pointer
+  // output, or runes on a P2WPKH output, is how runes get burned or lost).
   type PlannedOutput =
     | { kind: "runestone" }
     | { kind: "recipient" | "rune-change" | "btc-change"; address: string; sats: number };
@@ -194,8 +210,8 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
 
   // Sats left over after the recipient and rune change outputs.
   const available = feeTotal - runeOutputsShortfall;
-  const feeWithChange = Math.ceil(vsizeFor(selectedFeeUtxos.length, true) * feeRate);
-  const feeNoChange = Math.ceil(vsizeFor(selectedFeeUtxos.length, false) * feeRate);
+  const feeWithChange = feeForVsize(vsizeFor(selectedFeeUtxos.length, true));
+  const feeNoChange = feeForVsize(vsizeFor(selectedFeeUtxos.length, false));
   const changeIfKept = available - feeWithChange;
   const keepBtcChange = changeIfKept >= DUST_THRESHOLD;
 
@@ -216,11 +232,14 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   const fee = keepBtcChange ? feeWithChange : available;
   const finalVsize = vsizeFor(selectedFeeUtxos.length, keepBtcChange);
 
-  const recipientOutputIndex = plannedOutputs.findIndex((o) => o.kind === "recipient");
-  const runeChangeOutputIndex = plannedOutputs.findIndex((o) => o.kind === "rune-change");
-
-  const edict: RuneEdict = { block, txIndex, amount, outputIndex: recipientOutputIndex };
-  const runestoneScript = buildRunestoneScript({ edict, changeOutput: runeChangeOutputIndex });
+  // The plan must still place the recipient and the rune change at the indexes
+  // the Runestone names above, or the pointer would point at the wrong output.
+  if (
+    plannedOutputs[recipientOutputIndex]?.kind !== "recipient" ||
+    plannedOutputs[runeChangeOutputIndex]?.kind !== "rune-change"
+  ) {
+    throw new Error("Rune transfer output layout does not match the Runestone edict and pointer");
+  }
 
   // Outputs are added in the planned order, so the transaction indexes match the
   // plan's indexes and the pointer written above names the rune change output.
@@ -233,9 +252,7 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   }
 
   const pointerOutput =
-    runeChangeOutputIndex >= 0 && runeChangeOutputIndex < tx.outputsLength
-      ? tx.getOutput(runeChangeOutputIndex)
-      : undefined;
+    runeChangeOutputIndex < tx.outputsLength ? tx.getOutput(runeChangeOutputIndex) : undefined;
   if (!pointerOutput?.script || !sameScript(pointerOutput.script, taprootPayment.script)) {
     throw new Error(
       `Runestone pointer must target the sender's Taproot rune change output, but output ${runeChangeOutputIndex} is not it`

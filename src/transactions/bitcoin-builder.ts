@@ -99,6 +99,16 @@ export interface SignBtcTransactionResult {
 }
 
 /**
+ * Fee for a size estimate. The estimate is fractional (weight / 4) while a real
+ * transaction's vsize is a whole number that rounds up, so charge on the ceil:
+ * at 140.5 vB and 10 sat/vB the signed transaction is 141 vB and a fee of 1405
+ * is 9.96 sat/vB, under the rate the caller asked for.
+ */
+export function feeForEstimatedVsize(vsize: number, feeRate: number): number {
+  return Math.ceil(Math.ceil(vsize) * feeRate);
+}
+
+/**
  * Virtual size of one output that pays `address`: 8-byte value + 1-byte
  * scriptPubKey length + the script itself. Falls back to the P2WPKH size for
  * an address this build of @scure/btc-signer cannot encode.
@@ -222,11 +232,7 @@ export function buildBtcTransaction(
   // always the sender's P2WPKH.
   const recipientOutputVbytes = outputVbytes(recipient, network);
 
-  // Fee for a size estimate. vsize is fractional here (weight / 4) while a real
-  // transaction's is a whole number that rounds up, so charge on the ceil: at
-  // 140.5 vB and 10 sat/vB the signed transaction is 141 vB and a fee of 1405
-  // is 9.96 sat/vB, under the rate the caller asked for.
-  const feeForVsize = (vsize: number): number => Math.ceil(Math.ceil(vsize) * feeRate);
+  const feeForVsize = (vsize: number): number => feeForEstimatedVsize(vsize, feeRate);
 
   // Estimate transaction size with change output
   const estimatedVsize = estimateTxSize(sortedUtxos.length, 2, recipientOutputVbytes);
