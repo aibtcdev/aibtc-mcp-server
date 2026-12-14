@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.84.2](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.84.1...mcp-server-v1.84.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **deps:** bump the modelcontextprotocol group with 2 updates ([#888](https://github.com/aibtcdev/aibtc-mcp-server/issues/888)) ([1cc394e](https://github.com/aibtcdev/aibtc-mcp-server/commit/1cc394e37b69dc3494133af18c705a4c367406cb))
+* **l402:** identical concurrent calls pay one invoice; pay only on a 402 challenge ([#894](https://github.com/aibtcdev/aibtc-mcp-server/issues/894)) ([ee4e41c](https://github.com/aibtcdev/aibtc-mcp-server/commit/ee4e41c97a9de0c812da3c10780eac82be25f4e9))
+
 ## [1.84.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.84.0...mcp-server-v1.84.1) (2026-12-14)
 
 
