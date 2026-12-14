@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.84.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.84.0...mcp-server-v1.84.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* **runes:** size rune-transfer outputs from their real scripts ([#885](https://github.com/aibtcdev/aibtc-mcp-server/issues/885)) ([c022949](https://github.com/aibtcdev/aibtc-mcp-server/commit/c022949839cbe514b76d0e48dd896924afe7b1c9))
+
 ## [1.84.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.83.4...mcp-server-v1.84.0) (2026-12-12)
 
 
