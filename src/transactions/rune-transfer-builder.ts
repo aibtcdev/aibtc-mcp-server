@@ -22,7 +22,7 @@ import {
 } from "../config/bitcoin-constants.js";
 import type { UTXO } from "../services/mempool-api.js";
 import { buildRunestoneScript, parseRuneId, type RuneEdict } from "./runestone-builder.js";
-import { getBtcNetwork, outputVbytes } from "./bitcoin-builder.js";
+import { feeForEstimatedVsize, getBtcNetwork, outputVbytes } from "./bitcoin-builder.js";
 
 export interface RuneTransferOptions {
   runeId: string;
@@ -149,12 +149,10 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   const runeChangeOutputVbytes = outputVbytes(senderTaprootAddress, network);
   const btcChangeOutputVbytes = outputVbytes(senderAddress, network);
 
-  // Charge on the size the signed transaction will actually have. `vsizeFor`
-  // returns a fraction (weight / 4: TX_OVERHEAD_VBYTES 10.5 + 57.5 per input),
-  // while a real transaction's vsize is a whole number rounded up, so charging
-  // the fraction directly pays 0.5 vB x feeRate under the requested rate at an
-  // even input count (1.997 sat/vB at rate 2 with two rune inputs).
-  const feeForVsize = (vsize: number): number => Math.ceil(Math.ceil(vsize) * feeRate);
+  // `vsizeFor` is fractional (TX_OVERHEAD_VBYTES 10.5 + 57.5 per input), so an
+  // even input count leaves a .5; charging that fraction paid 1.997 sat/vB at
+  // rate 2 with two rune inputs. Charge on the rounded-up size instead.
+  const feeForVsize = (vsize: number): number => feeForEstimatedVsize(vsize, feeRate);
 
   const vsizeFor = (feeInputCount: number, withBtcChange: boolean) =>
     TX_OVERHEAD_VBYTES +
@@ -196,16 +194,10 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
     feeInputIndices.push(feeInputStartIdx + i);
   }
 
-  // The outputs are laid out before the Runestone is written, because its
-  // pointer field has to name an output index that actually exists:
-  //   0: OP_RETURN Runestone
-  //   1: Recipient (rune dust)
-  //   2: Rune change (sender Taproot)
-  //   3: BTC change (sender SegWit, only when it is at least dust)
-  // The pointer is taken from this layout instead of a hard-coded index: it must
-  // target the sender's Taproot rune change output, never the SegWit BTC change
-  // and never an index past the end (a missing pointer output, or runes on a
-  // P2WPKH output, is how runes get burned or lost).
+  // The outputs follow the layout the Runestone above was written for. Its
+  // pointer must target the sender's Taproot rune change output, never the
+  // SegWit BTC change and never an index past the end (a missing pointer
+  // output, or runes on a P2WPKH output, is how runes get burned or lost).
   type PlannedOutput =
     | { kind: "runestone" }
     | { kind: "recipient" | "rune-change" | "btc-change"; address: string; sats: number };
@@ -260,9 +252,7 @@ export function buildRuneTransfer(options: RuneTransferOptions): RuneTransferRes
   }
 
   const pointerOutput =
-    runeChangeOutputIndex >= 0 && runeChangeOutputIndex < tx.outputsLength
-      ? tx.getOutput(runeChangeOutputIndex)
-      : undefined;
+    runeChangeOutputIndex < tx.outputsLength ? tx.getOutput(runeChangeOutputIndex) : undefined;
   if (!pointerOutput?.script || !sameScript(pointerOutput.script, taprootPayment.script)) {
     throw new Error(
       `Runestone pointer must target the sender's Taproot rune change output, but output ${runeChangeOutputIndex} is not it`
