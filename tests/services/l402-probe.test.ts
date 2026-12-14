@@ -28,7 +28,7 @@ vi.mock("../../src/services/spend-limiter.js", () => ({
   getSpendLimiter: () => ({ reserve: mockReserve, release: mockRelease }),
 }));
 
-const { probeEndpoint, createApiClient, getL402Payment, L402_MAX_SATS_PER_INVOICE } =
+const { probeEndpoint, createApiClient, getL402Payment, L402_MAX_SATS_PER_INVOICE, L402_INFLIGHT_WAIT_MS } =
   await import("../../src/services/x402.service.js");
 const { clearL402Cache } = await import("../../src/utils/l402-protocol.js");
 const { X402_HEADERS } = await import("../../src/utils/x402-protocol.js");
@@ -346,16 +346,12 @@ describe("L402 interceptor reports the payment on the request config", () => {
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
-  it.each([402, 401])("pays a fresh invoice when a cached credential is rejected with %i", async (rejectStatus) => {
+  it("pays the server's fresh challenge when a cached credential is answered with 402", async () => {
     const client = await createApiClient("https://ln.example");
     const revoked = new Set<string>();
     client.defaults.adapter = async (config) => {
       const auth = config.headers?.["Authorization"] as string | undefined;
-      if (!auth) throw http402(config, { "www-authenticate": L402_HEADER }, "");
-      if (revoked.has(auth)) {
-        if (rejectStatus === 402) throw http402(config, { "www-authenticate": L402_HEADER }, "");
-        throw { response: { status: 401, headers: {}, data: "", config }, config };
-      }
+      if (!auth || revoked.has(auth)) throw http402(config, { "www-authenticate": L402_HEADER }, "");
       return { data: { ok: true }, status: 200, statusText: "OK", headers: {}, config };
     };
     const first = await client.get("/report");
@@ -367,6 +363,28 @@ describe("L402 interceptor reports the payment on the request config", () => {
     expect(second.status).toBe(200);
     expect(mockPayInvoice).toHaveBeenCalledTimes(2);
     expect(getL402Payment(second.config)).toEqual({ amountSats: 120, feesPaidSats: 3, reusedCachedCredential: false });
+  });
+
+  it.each([401, 403])("drops a cached credential answered with %i without paying", async (status) => {
+    const client = await createApiClient("https://ln.example");
+    let primed = false;
+    client.defaults.adapter = async (config) => {
+      const auth = config.headers?.["Authorization"] as string | undefined;
+      if (!auth) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+      if (!primed) {
+        primed = true;
+        return { data: { ok: true }, status: 200, statusText: "OK", headers: {}, config };
+      }
+      throw { response: { status, headers: {}, data: "", config }, config };
+    };
+    await client.get("/report");
+    mockPayInvoice.mockClear();
+
+    await expect(client.get("/report")).rejects.toMatchObject({ response: { status } });
+    expect(mockPayInvoice).not.toHaveBeenCalled();
+    // Dropped: the next call pays a fresh invoice instead of reusing it.
+    await client.get("/report").catch(() => undefined);
+    expect(mockPayInvoice).toHaveBeenCalledTimes(1);
   });
 
   it("does not pay twice in one call when the freshly paid credential is rejected too", async () => {
@@ -506,6 +524,130 @@ describe("L402 interceptor reports the payment on the request config", () => {
       expect(r2.status).toBe(200);
       expect(mockPayInvoice).toHaveBeenCalledTimes(2);
       expect(getL402Payment(r2.config)).toMatchObject({ amountSats: 120, feesPaidSats: 3, reusedCachedCredential: false });
+    });
+
+    it("both succeed with single-use credentials even when the payer's retry is slow", async () => {
+      const settle = holdPayment();
+      mockPayInvoice.mockResolvedValueOnce({ preimage: "1".repeat(64), feesPaid: 3 });
+      const used = new Set<string>();
+      const firstPreimageAuth = `L402 mac123:${"0".repeat(64)}`;
+      let delayed = false;
+      const [a, b] = await twoClients((async (config) => {
+        const auth = config.headers?.["Authorization"] as string | undefined;
+        // The first request to carry the new credential (the payer's own
+        // retry) is slower than any that follows it.
+        if (auth === firstPreimageAuth && !delayed) {
+          delayed = true;
+          await new Promise((r) => setTimeout(r, 30));
+        }
+        if (!auth || used.has(auth)) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+        used.add(auth);
+        return ok(config);
+      }) as Adapter);
+
+      const first = a.get("/single-use-slow");
+      const second = b.get("/single-use-slow");
+      await vi.waitFor(() => expect(mockPayInvoice).toHaveBeenCalledTimes(1));
+      settle().resolve({ preimage: "0".repeat(64), feesPaid: 1 });
+
+      const [r1, r2] = await Promise.all([first, second]);
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(getL402Payment(r1.config)).toMatchObject({ amountSats: 120, reusedCachedCredential: false });
+      expect(mockPayInvoice).toHaveBeenCalledTimes(2);
+    });
+
+    it("pay one fresh invoice when the cached credential they both reuse has expired", async () => {
+      const revoked = new Set<string>();
+      const [a, b] = await twoClients((async (config) => {
+        const auth = config.headers?.["Authorization"] as string | undefined;
+        if (!auth || revoked.has(auth)) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+        return ok(config);
+      }) as Adapter);
+      const primed = await a.get("/expired");
+      revoked.add(primed.config.headers?.["Authorization"] as string);
+      mockPayInvoice.mockClear();
+      const settle = holdPayment();
+
+      const first = a.get("/expired");
+      const second = b.get("/expired");
+      await vi.waitFor(() => expect(mockPayInvoice).toHaveBeenCalledTimes(1));
+      settle().resolve({ preimage: "1".repeat(64), feesPaid: 1 });
+
+      const [r1, r2] = await Promise.all([first, second]);
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+    });
+
+    it("do not pay a second invoice after an expired credential when the first payment's outcome is unknown", async () => {
+      const revoked = new Set<string>();
+      const [a, b] = await twoClients((async (config) => {
+        const auth = config.headers?.["Authorization"] as string | undefined;
+        if (!auth || revoked.has(auth)) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+        return ok(config);
+      }) as Adapter);
+      const primed = await a.get("/expired-unknown");
+      revoked.add(primed.config.headers?.["Authorization"] as string);
+      mockPayInvoice.mockClear();
+      const settle = holdPayment();
+
+      const first = a.get("/expired-unknown").catch((e: unknown) => e);
+      const second = b.get("/expired-unknown").catch((e: unknown) => e) as Promise<{ message: string }>;
+      await vi.waitFor(() => expect(mockPayInvoice).toHaveBeenCalledTimes(1));
+      settle().reject(new Error("spark timeout"));
+      await first;
+
+      expect((await second).message).toMatch(/outcome is unknown/);
+      expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+    });
+
+    it("stop waiting, without paying, when the other payment never returns", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        holdPayment();
+        const [a, b] = await twoClients((async (config) => {
+          throw http402(config, { "www-authenticate": L402_HEADER }, "");
+        }) as Adapter);
+
+        void a.get("/hung").catch(() => undefined);
+        const second = b.get("/hung").catch((e: unknown) => e) as Promise<{ message: string }>;
+        await vi.waitFor(() => expect(mockPayInvoice).toHaveBeenCalledTimes(1));
+        await vi.advanceTimersByTimeAsync(L402_INFLIGHT_WAIT_MS);
+
+        expect((await second).message).toMatch(/still paying/);
+        expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("wait out a slow but healthy paid retry and reuse its credential", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      try {
+        let slowFirst = true;
+        const [a, b] = await twoClients((async (config) => {
+          if (!config.headers?.["Authorization"]) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+          // The payer's paid retry takes longer than the payment wait limit.
+          if (slowFirst) {
+            slowFirst = false;
+            await new Promise((r) => setTimeout(r, L402_INFLIGHT_WAIT_MS + 10_000));
+          }
+          return ok(config);
+        }) as Adapter);
+
+        const first = a.get("/slow-endpoint");
+        const second = b.get("/slow-endpoint");
+        await vi.advanceTimersByTimeAsync(L402_INFLIGHT_WAIT_MS + 20_000);
+
+        const [r1, r2] = await Promise.all([first, second]);
+        expect(r1.status).toBe(200);
+        expect(r2.status).toBe(200);
+        expect(getL402Payment(r2.config)).toMatchObject({ reusedCachedCredential: true });
+        expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("pay their own invoice when the first payment provably sent nothing", async () => {

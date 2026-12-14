@@ -162,10 +162,61 @@ const l402Attempts: WeakMap<AxiosInstance, Map<string, number>> = new WeakMap();
  */
 type L402InFlightOutcome = "paid" | "unknown" | "unpaid";
 
+/**
+ * An L402 payment in progress. `payment` settles with how the payment ended;
+ * `done` once the payer's own retry with the new credential has finished too,
+ * so a waiter cannot spend a single-use credential before the call that paid.
+ */
+interface L402InFlight {
+  payment: Promise<L402InFlightOutcome>;
+  done: Promise<void>;
+}
+
 // L402 payments in progress, by `{method}:{url}` (the credential cache key).
-// An identical call waits for the payment to settle: it reuses the credential
-// when it was paid, and does not pay when the outcome is unknown.
-const l402PaymentsInFlight: Map<string, Promise<L402InFlightOutcome>> = new Map();
+// An identical call waits for it: it reuses the credential when it was paid,
+// and does not pay when the outcome is unknown.
+const l402PaymentsInFlight: Map<string, L402InFlight> = new Map();
+
+/**
+ * How long an identical call waits for another call's L402 payment
+ * (spend-limit reservation + payInvoice, which has no timeout of its own)
+ * before giving up without paying. The payer's paid retry after it is not
+ * timed here: axios bounds it.
+ */
+export const L402_INFLIGHT_WAIT_MS = 150_000;
+
+/** Wait for an in-flight L402 payment, or report "timeout" at the deadline. */
+async function waitForL402Payment(
+  paying: Promise<L402InFlightOutcome>
+): Promise<L402InFlightOutcome | "timeout"> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), L402_INFLIGHT_WAIT_MS);
+    // Only ends the wait early; must not hold the event loop open.
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([paying, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The Authorization header the cached L402 credential for `{method}:{url}` would send. */
+function cachedL402Header(method: string, url: string): string | null {
+  const cached = getCachedL402Auth(method, url);
+  return cached ? buildL402AuthHeader(cached.macaroon, cached.preimage) : null;
+}
+
+/**
+ * Drop the cached L402 credential if it is still the one `sent` carried: a
+ * concurrent call may have cached a newer one meanwhile, which stays.
+ */
+function dropCachedL402Auth(method: string, url: string, sent: unknown): void {
+  if (typeof sent === "string" && cachedL402Header(method, url) === sent) {
+    invalidateL402Auth(method, url);
+  }
+}
 
 /**
  * Look up the per-URL L402 attempt count for a client instance.
@@ -558,10 +609,10 @@ declare module "axios" {
     /** Set by the L402 interceptor on its retry; read with getL402Payment. */
     l402Payment?: L402PaymentInfo;
     /**
-     * Internal: the L402 credential this request reused was rejected, so it
-     * pays its own invoice without waiting on, or reusing, another's.
+     * Internal: the L402 Authorization this request reused and the server
+     * answered with 402. The request does not reuse it again.
      */
-    l402SkipReuse?: boolean;
+    l402RejectedAuth?: string;
   }
 }
 
@@ -752,21 +803,34 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         return Promise.reject(error);
       }
 
-      // A 402 on a request that already carried an L402 credential: settle it
-      // here, before any rail or provider check. Otherwise a wallet_unlock or
-      // lock mid-request could hand it to the x402 chain (paying twice) or
-      // lose the report of the invoice already paid.
+      // A 402 on a request that already carried an L402 credential it paid
+      // for: settle it here, before any rail or provider check. Otherwise a
+      // wallet_unlock or lock mid-request could hand it to the x402 chain
+      // (paying twice) or lose the report of the invoice already paid.
+      //
+      // A 402 on a reused credential (cached, or shared by an identical call)
+      // is the server asking for a fresh payment (expired, revoked or
+      // single-use credential): drop the credential and handle this 402 like
+      // any other below, so the call pays at most this one invoice.
       const sentL402 = error.config?.l402Payment as L402PaymentInfo | undefined;
       if (sentL402) {
         const method = (error.config?.method ?? "get").toUpperCase();
-        invalidateL402Auth(method, canonicalRequestUrl(error.config));
-        sentL402.credentialDropped = true;
-        const message = sentL402.reusedCachedCredential
-          ? "The reused L402 credential was rejected." // the reuse path pays a fresh invoice
-          : "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted.";
-        // Keep the request config (it carries l402Payment); not `response`,
-        // which the x402 interceptor below would treat as a new 402.
-        return Promise.reject(Object.assign(new Error(message), { config: error.config }));
+        const sentAuth = error.config.headers?.["Authorization"];
+        dropCachedL402Auth(method, canonicalRequestUrl(error.config), sentAuth);
+        if (!sentL402.reusedCachedCredential) {
+          sentL402.credentialDropped = true;
+          // Keep the request config (it carries l402Payment); not `response`,
+          // which the x402 interceptor below would treat as a new 402.
+          return Promise.reject(
+            Object.assign(
+              new Error("L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted."),
+              { config: error.config }
+            )
+          );
+        }
+        delete error.config.l402Payment;
+        delete error.config.headers["Authorization"];
+        if (typeof sentAuth === "string") error.config.l402RejectedAuth = sentAuth;
       }
 
       // Check for an L402 challenge FIRST. If there isn't one, there is
@@ -833,19 +897,23 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       const attemptKey = `${method}:${canonicalUrlKey}`;
 
       // An identical call may be paying this endpoint right now: wait for its
-      // payment to settle. Paid: reuse the credential it cached (below).
-      // Unknown: the invoice may have routed, so do not pay a second one.
-      // Unpaid: nothing was sent; go on as if there had been no other call.
-      // No await separates the end of this wait from registering our own
-      // payment further down, so two calls cannot both miss each other.
-      // A request whose reused credential was rejected pays its own invoice
-      // and neither waits nor reuses again.
+      // payment and its paid retry to settle. Paid: reuse the credential it
+      // cached (below). Unknown: the invoice may have routed, so do not pay a
+      // second one. Unpaid: nothing was sent; go on as if there had been no
+      // other call. No await separates the end of this wait from registering
+      // our own payment further down, so two calls cannot both miss each other.
       const inFlightKey = `${method}:${canonicalUrlKey}`;
-      const skipReuse = error.config?.l402SkipReuse === true;
-      let waitedOn: L402InFlightOutcome | undefined;
-      if (!skipReuse) {
-        for (let other = l402PaymentsInFlight.get(inFlightKey); other; other = l402PaymentsInFlight.get(inFlightKey)) {
-          waitedOn = await other;
+      let waitedOn: L402InFlightOutcome | "timeout" | undefined;
+      for (let other = l402PaymentsInFlight.get(inFlightKey); other; other = l402PaymentsInFlight.get(inFlightKey)) {
+        waitedOn = await waitForL402Payment(other.payment);
+        if (waitedOn !== "timeout") await other.done;
+        if (waitedOn === "timeout") {
+          return Promise.reject(
+            new Error(
+              "An identical L402 call to this endpoint is still paying an invoice, so this call did not pay a second one. " +
+                "Check lightning_status and retry once it has finished."
+            )
+          );
         }
       }
       if (waitedOn === "unknown") {
@@ -857,31 +925,22 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         );
       }
 
-      // Reuse a cached macaroon+preimage without paying. If the server rejects
-      // it (401 / 402 / 403: expired, revoked, or single-use), drop it and send
-      // the request again without it, to pay this call's own invoice. Many
-      // servers signal stale credentials with non-402 codes (401 for missing or
-      // expired auth, 403 for caveat violations), which carry no challenge.
-      const cached = skipReuse ? null : getCachedL402Auth(method, canonicalUrlKey);
-      if (cached) {
+      // Reuse the cached macaroon+preimage without paying, unless it is the one
+      // the server just answered with 402 (above). A 401 or 403 on it drops it
+      // and fails the call without paying: those codes carry no payment
+      // request, and may be about the request rather than the credential.
+      const cachedAuth = cachedL402Header(method, canonicalUrlKey);
+      if (cachedAuth && cachedAuth !== error.config?.l402RejectedAuth) {
         const originalRequest = error.config;
         originalRequest.headers = originalRequest.headers || {};
-        originalRequest.headers["Authorization"] = buildL402AuthHeader(
-          cached.macaroon,
-          cached.preimage
-        );
+        originalRequest.headers["Authorization"] = cachedAuth;
         originalRequest.l402Payment = { amountSats: 0, feesPaidSats: 0, reusedCachedCredential: true };
         return axiosInstance.request(originalRequest).catch((retryErr) => {
           const status = retryErr?.response?.status;
-          const rejected =
-            status === 401 || status === 403 || retryErr?.config?.l402Payment?.credentialDropped === true;
-          if (!rejected) return Promise.reject(retryErr);
-          invalidateL402Auth(method, canonicalUrlKey);
-          const headers = { ...originalRequest.headers };
-          delete headers["Authorization"];
-          const ownRequest: AxiosRequestConfig = { ...originalRequest, headers, l402SkipReuse: true };
-          delete ownRequest.l402Payment;
-          return axiosInstance.request(ownRequest);
+          if (status === 401 || status === 403) {
+            dropCachedL402Auth(method, canonicalUrlKey, cachedAuth);
+          }
+          return Promise.reject(retryErr);
         });
       }
 
@@ -931,15 +990,22 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // bucket when the STX wallet is locked (as lightning_pay_invoice does).
       // Kept even if the payment throws: that does not prove it did not route.
       //
-      // Registered synchronously after the wait above (see there), and settled
-      // with how the payment ended once it has.
+      // Registered synchronously after the wait above (see there). Settled once
+      // the payment and our own paid retry have finished, so the credential is
+      // used here before an identical call can reuse it (a single-use one
+      // would otherwise be spent by the waiter, failing the call that paid).
       let outcome: L402InFlightOutcome = "unpaid";
-      let settleInFlight!: (value: L402InFlightOutcome) => void;
-      const paying = new Promise<L402InFlightOutcome>((resolve) => {
-        settleInFlight = resolve;
-      });
-      l402PaymentsInFlight.set(inFlightKey, paying);
-      let payment: { preimage: string; feesPaid: number };
+      let settlePayment!: (value: L402InFlightOutcome) => void;
+      let settleDone!: () => void;
+      const inFlight: L402InFlight = {
+        payment: new Promise<L402InFlightOutcome>((resolve) => {
+          settlePayment = resolve;
+        }),
+        done: new Promise<void>((resolve) => {
+          settleDone = resolve;
+        }),
+      };
+      l402PaymentsInFlight.set(inFlightKey, inFlight);
       try {
         const l402Addr = getWalletManager().getActiveAccount()?.address ?? "__lightning__";
         const reservation = await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
@@ -951,6 +1017,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         }
 
         // Pay the Lightning invoice.
+        let payment: { preimage: string; feesPaid: number };
         try {
           payment = await payProvider.payInvoice(challenge.invoice);
         } catch (payErr) {
@@ -963,6 +1030,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
           // Otherwise it may have routed: carry that to the caller so it warns
           // and blocks an identical retry.
           outcome = "unknown";
+          settlePayment(outcome);
           return Promise.reject(
             Object.assign(new Error(message), {
               config: {
@@ -973,44 +1041,39 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
           );
         }
 
-        cacheL402Auth(
-          method,
-          canonicalUrlKey,
-          challenge.macaroon,
-          payment.preimage
-        );
+        cacheL402Auth(method, canonicalUrlKey, challenge.macaroon, payment.preimage);
         outcome = "paid";
+        settlePayment(outcome);
+
+        const paidAuth = buildL402AuthHeader(challenge.macaroon, payment.preimage);
+        const originalRequest = error.config;
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers["Authorization"] = paidAuth;
+        originalRequest.l402Payment = {
+          amountSats,
+          feesPaidSats: payment.feesPaid,
+          reusedCachedCredential: false,
+        };
+        // If the freshly paid retry is itself rejected with 401 / 402 / 403
+        // (macaroon caveat violation, IP binding, expired auth, ...), the
+        // credential just cached is dead: drop it so later calls pay again
+        // instead of looping on it. (A 402 is settled at the top of this
+        // interceptor, which drops it the same way.)
+        return await axiosInstance.request(originalRequest).catch((retryErr) => {
+          const status = retryErr?.response?.status;
+          if (status === 401 || status === 403) {
+            dropCachedL402Auth(method, canonicalUrlKey, paidAuth);
+            if (retryErr?.config?.l402Payment) retryErr.config.l402Payment.credentialDropped = true;
+          }
+          return Promise.reject(retryErr);
+        });
       } finally {
-        if (l402PaymentsInFlight.get(inFlightKey) === paying) {
+        if (l402PaymentsInFlight.get(inFlightKey) === inFlight) {
           l402PaymentsInFlight.delete(inFlightKey);
         }
-        settleInFlight(outcome);
+        settlePayment(outcome); // no-op when already settled above
+        settleDone();
       }
-
-      const originalRequest = error.config;
-      originalRequest.headers = originalRequest.headers || {};
-      originalRequest.headers["Authorization"] = buildL402AuthHeader(
-        challenge.macaroon,
-        payment.preimage
-      );
-      originalRequest.l402Payment = {
-        amountSats,
-        feesPaidSats: payment.feesPaid,
-        reusedCachedCredential: false,
-      };
-      // Mirror the cache-hit path: if the freshly-paid retry is itself
-      // rejected with 401 / 402 / 403 (e.g. the server rejected the preimage
-      // due to a macaroon caveat violation, IP binding, expired auth, etc.),
-      // the just-cached entry is dead — drop it so subsequent calls re-pay
-      // instead of looping on a poisoned cache entry.
-      return axiosInstance.request(originalRequest).catch((retryErr) => {
-        const status = retryErr?.response?.status;
-        if (status === 401 || status === 402 || status === 403) {
-          invalidateL402Auth(method, canonicalUrlKey);
-          if (retryErr?.config?.l402Payment) retryErr.config.l402Payment.credentialDropped = true;
-        }
-        return Promise.reject(retryErr);
-      });
     }
   );
 
