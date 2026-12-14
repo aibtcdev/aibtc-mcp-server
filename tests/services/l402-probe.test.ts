@@ -252,7 +252,7 @@ describe("probeEndpoint with L402 challenges", () => {
 
     await expect(
       probeEndpoint({ method: "GET", url: "https://v1.example/data" })
-    ).rejects.toThrow(/L402 invoice could not be decoded/);
+    ).rejects.toThrow(/BOLT-11 invoice could not be decoded/);
   });
 
   it("still reports a 402 with neither x402 terms nor an L402 challenge as invalid", async () => {
@@ -271,7 +271,7 @@ describe("probeEndpoint with L402 challenges", () => {
 
     await expect(
       probeEndpoint({ method: "GET", url: "https://ln.example/report" })
-    ).rejects.toThrow(/L402 invoice could not be decoded: bad checksum/);
+    ).rejects.toThrow(/BOLT-11 invoice could not be decoded: bad checksum/);
   });
 });
 
@@ -346,20 +346,46 @@ describe("L402 interceptor reports the payment on the request config", () => {
     expect(mockRelease).toHaveBeenCalledTimes(1);
   });
 
-  it("says no new payment was made when a cached credential is rejected", async () => {
+  it.each([402, 401])("pays a fresh invoice when a cached credential is rejected with %i", async (rejectStatus) => {
+    const client = await createApiClient("https://ln.example");
+    const revoked = new Set<string>();
+    client.defaults.adapter = async (config) => {
+      const auth = config.headers?.["Authorization"] as string | undefined;
+      if (!auth) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+      if (revoked.has(auth)) {
+        if (rejectStatus === 402) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+        throw { response: { status: 401, headers: {}, data: "", config }, config };
+      }
+      return { data: { ok: true }, status: 200, statusText: "OK", headers: {}, config };
+    };
+    const first = await client.get("/report");
+    revoked.add(first.config.headers?.["Authorization"] as string);
+    mockPayInvoice.mockResolvedValueOnce({ preimage: "1".repeat(64), feesPaid: 3 });
+
+    const second = await client.get("/report");
+
+    expect(second.status).toBe(200);
+    expect(mockPayInvoice).toHaveBeenCalledTimes(2);
+    expect(getL402Payment(second.config)).toEqual({ amountSats: 120, feesPaidSats: 3, reusedCachedCredential: false });
+  });
+
+  it("does not pay twice in one call when the freshly paid credential is rejected too", async () => {
     const client = await createApiClient("https://ln.example");
     let calls = 0;
     client.defaults.adapter = async (config) => {
       calls += 1;
-      // Pay once (402 → paid → 200), then the cached credential gets 402.
+      // Pay once (402 → paid → 200); after that every credential gets 402.
       if (calls === 2) return { data: { ok: true }, status: 200, statusText: "OK", headers: {}, config };
       throw http402(config, { "www-authenticate": L402_HEADER }, "");
     };
     await client.get("/report");
     mockPayInvoice.mockClear();
 
-    await expect(client.get("/report")).rejects.toThrow(/no new payment was made/);
-    expect(mockPayInvoice).not.toHaveBeenCalled();
+    const error = await client.get("/report").catch((e: unknown) => e) as { message: string; config?: unknown };
+
+    expect(error.message).toMatch(/retry limit exceeded/);
+    expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+    expect(getL402Payment(error.config as never)).toMatchObject({ amountSats: 120, credentialDropped: true });
   });
 
   it("rounds sub-sat invoice amounts up instead of calling them amountless", async () => {
@@ -398,6 +424,109 @@ describe("L402 interceptor reports the payment on the request config", () => {
     await expect(client.get("/race")).rejects.toThrow(/nothing was sent/);
     expect(mockPayInvoice).not.toHaveBeenCalled();
     expect(mockRelease).toHaveBeenCalledTimes(1);
+  });
+
+  describe("identical concurrent calls", () => {
+    type Adapter = NonNullable<typeof axios.defaults.adapter>;
+    const ok = (config: unknown) => ({ data: { ok: true }, status: 200, statusText: "OK", headers: {}, config });
+
+    /** Two separate clients, like two execute_x402_endpoint calls, on one adapter. */
+    async function twoClients(adapter: Adapter) {
+      const a = await createApiClient("https://ln.example");
+      const b = await createApiClient("https://ln.example");
+      a.defaults.adapter = adapter;
+      b.defaults.adapter = adapter;
+      return [a, b] as const;
+    }
+
+    /** payInvoice waits until the test settles it. */
+    function holdPayment() {
+      let settle!: { resolve: (v: unknown) => void; reject: (e: unknown) => void };
+      mockPayInvoice.mockImplementationOnce(
+        () => new Promise((resolve, reject) => { settle = { resolve, reject }; })
+      );
+      return () => settle;
+    }
+
+    it("pay one invoice: the second call reuses the first call's credential", async () => {
+      const settle = holdPayment();
+      const [a, b] = await twoClients((async (config) => {
+        if (!config.headers?.["Authorization"]) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+        return ok(config);
+      }) as Adapter);
+
+      const first = a.get("/concurrent");
+      const second = b.get("/concurrent");
+      await vi.waitFor(() => expect(mockPayInvoice).toHaveBeenCalledTimes(1));
+      settle().resolve({ preimage: "0".repeat(64), feesPaid: 1 });
+
+      const [r1, r2] = await Promise.all([first, second]);
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+      expect(getL402Payment(r1.config)).toMatchObject({ amountSats: 120, reusedCachedCredential: false });
+      expect(getL402Payment(r2.config)).toMatchObject({ amountSats: 0, reusedCachedCredential: true });
+    });
+
+    it("do not pay a second invoice when the first payment's outcome is unknown", async () => {
+      const settle = holdPayment();
+      const [a, b] = await twoClients((async (config) => {
+        throw http402(config, { "www-authenticate": L402_HEADER }, "");
+      }) as Adapter);
+
+      const first = a.get("/concurrent").catch((e: unknown) => e) as Promise<{ config?: unknown }>;
+      const second = b.get("/concurrent");
+      await vi.waitFor(() => expect(mockPayInvoice).toHaveBeenCalledTimes(1));
+      settle().reject(new Error("spark timeout"));
+
+      expect(getL402Payment((await first).config as never)).toMatchObject({ outcomeUnknown: true });
+      await expect(second).rejects.toThrow(/outcome is unknown, so this call did not pay a second one/);
+      expect(mockPayInvoice).toHaveBeenCalledTimes(1);
+      expect(mockReserve).toHaveBeenCalledTimes(1);
+    });
+
+    it("pay their own invoice when the shared credential is single-use", async () => {
+      const settle = holdPayment();
+      mockPayInvoice.mockResolvedValueOnce({ preimage: "1".repeat(64), feesPaid: 3 });
+      const used = new Set<string>();
+      const [a, b] = await twoClients((async (config) => {
+        const auth = config.headers?.["Authorization"] as string | undefined;
+        if (!auth || used.has(auth)) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+        used.add(auth);
+        return ok(config);
+      }) as Adapter);
+
+      const first = a.get("/single-use");
+      const second = b.get("/single-use");
+      await vi.waitFor(() => expect(mockPayInvoice).toHaveBeenCalledTimes(1));
+      settle().resolve({ preimage: "0".repeat(64), feesPaid: 1 });
+
+      const [r1, r2] = await Promise.all([first, second]);
+      expect(r1.status).toBe(200);
+      expect(r2.status).toBe(200);
+      expect(mockPayInvoice).toHaveBeenCalledTimes(2);
+      expect(getL402Payment(r2.config)).toMatchObject({ amountSats: 120, feesPaidSats: 3, reusedCachedCredential: false });
+    });
+
+    it("pay their own invoice when the first payment provably sent nothing", async () => {
+      const settle = holdPayment();
+      const [a, b] = await twoClients((async (config) => {
+        if (!config.headers?.["Authorization"]) throw http402(config, { "www-authenticate": L402_HEADER }, "");
+        return ok(config);
+      }) as Adapter);
+
+      const first = a.get("/closed");
+      const second = b.get("/closed");
+      await vi.waitFor(() => expect(mockPayInvoice).toHaveBeenCalledTimes(1));
+      const { LightningProviderClosedError } = await import("../../src/services/lightning/provider.js");
+      settle().reject(new LightningProviderClosedError());
+
+      await expect(first).rejects.toThrow(/L402 payment failed/);
+      const r2 = await second;
+      expect(r2.status).toBe(200);
+      expect(mockPayInvoice).toHaveBeenCalledTimes(2);
+      expect(getL402Payment(r2.config)).toMatchObject({ amountSats: 120, reusedCachedCredential: false });
+    });
   });
 
   it("tells the agent to run wallet_unlock when the Lightning wallet is locked", async () => {

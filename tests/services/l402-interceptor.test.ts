@@ -312,7 +312,7 @@ describe("L402 interceptor", () => {
     expect(mockPayInvoice).toHaveBeenCalledTimes(1);
   });
 
-  it("invalidates the cache when a cached-macaroon retry returns 401/402/403", async () => {
+  it("drops a cached macaroon the server rejects and pays a fresh invoice in the same call", async () => {
     // Prime the cache by completing a successful pay+retry cycle.
     let callCount = 0;
     const client = await createApiClient("https://lightning.test");
@@ -332,63 +332,31 @@ describe("L402 interceptor", () => {
     await client.get("/stale");
     expect(mockPayInvoice).toHaveBeenCalledTimes(1);
 
-    // Now: server returns 402 + L402 challenge. Interceptor should attach
-    // cached header → server returns 401 (stale) → cache MUST be invalidated.
-    // Subsequent retry-budget increment will block re-payment, but the cache
-    // entry should be gone for the *next* fresh client request.
-    let phase: "first" | "stale" | "after" = "first";
-    callCount = 0;
+    // Now the cached macaroon is stale: the server answers it with 401. The
+    // interceptor drops it, sends the request again without it, and pays the
+    // fresh challenge, all in this one call.
+    const seen: Array<"none" | "stale" | "fresh"> = [];
     client.defaults.adapter = async (config) => {
-      callCount += 1;
-      // First call after priming — 402 again. Interceptor attaches cached
-      // macaroon and retries.
-      if (phase === "first" && callCount === 1) {
-        phase = "stale";
-        throw l402ChallengeError({ ...config, invoice: "lnbc1stale" });
+      const auth = config.headers?.["Authorization"] as string | undefined;
+      if (!auth) {
+        seen.push("none");
+        throw l402ChallengeError({ ...config, invoice: "lnbc1fresh" });
       }
-      if (phase === "stale") {
-        // Cached header is on this request — the server rejects with 401.
-        phase = "after";
-        const auth = config.headers?.["Authorization"];
-        expect(auth).toBeDefined();
+      if (seen.length === 1) {
+        seen.push("stale");
         throw {
-          response: {
-            status: 401,
-            data: { error: "stale macaroon" },
-            headers: {},
-            config,
-          },
+          response: { status: 401, data: { error: "stale macaroon" }, headers: {}, config },
           config,
         };
       }
-      throw new Error(`unexpected adapter call in phase ${phase}`);
+      seen.push("fresh");
+      return { data: { fresh: true }, status: 200, statusText: "OK", headers: {}, config };
     };
 
-    await expect(client.get("/stale")).rejects.toMatchObject({
-      response: { status: 401 },
-    });
-
-    // Verify the cache was invalidated by checking that a fresh client (new
-    // attempt budget) issues a new payInvoice on the next 402 instead of
-    // reusing the (now-gone) cached preimage.
-    const freshClient = await createApiClient("https://lightning.test");
-    let freshCallCount = 0;
-    freshClient.defaults.adapter = async (config) => {
-      freshCallCount += 1;
-      if (freshCallCount === 1) {
-        throw l402ChallengeError({ ...config, invoice: "lnbc1fresh" });
-      }
-      return {
-        data: { fresh: true },
-        status: 200,
-        statusText: "OK",
-        headers: {},
-        config,
-      };
-    };
-    const r = await freshClient.get("/stale");
+    const r = await client.get("/stale");
     expect(r.status).toBe(200);
-    // Total payInvoice calls so far: 1 (priming) + 1 (re-pay after invalidation) = 2.
+    expect(seen).toEqual(["none", "stale", "none", "fresh"]);
+    // 1 (priming) + 1 (fresh invoice after the stale macaroon was dropped).
     expect(mockPayInvoice).toHaveBeenCalledTimes(2);
   });
 });

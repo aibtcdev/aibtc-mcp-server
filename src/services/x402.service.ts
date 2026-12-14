@@ -105,7 +105,7 @@ export function decodeL402Invoice(invoice: string): {
     decoded = decodeBolt11(invoice);
   } catch (decodeErr) {
     throw new Error(
-      `L402 invoice could not be decoded: ${decodeErr instanceof Error ? decodeErr.message : String(decodeErr)}`
+      `BOLT-11 invoice could not be decoded: ${decodeErr instanceof Error ? decodeErr.message : String(decodeErr)}`
     );
   }
   // light-bolt11-decoder reports the amount in millisats as a string on the
@@ -154,6 +154,18 @@ const rateLimitRetries: WeakMap<AxiosInstance, number> = new WeakMap();
 // Map<string, number>> is sufficient because the per-instance map is garbage
 // collected with the axios client.
 const l402Attempts: WeakMap<AxiosInstance, Map<string, number>> = new WeakMap();
+
+/**
+ * How an L402 payment in progress ended, as seen by an identical call that
+ * waited for it: `paid` (credential cached), `unknown` (payInvoice threw, the
+ * invoice may have routed) or `unpaid` (provably nothing was sent).
+ */
+type L402InFlightOutcome = "paid" | "unknown" | "unpaid";
+
+// L402 payments in progress, by `{method}:{url}` (the credential cache key).
+// An identical call waits for the payment to settle: it reuses the credential
+// when it was paid, and does not pay when the outcome is unknown.
+const l402PaymentsInFlight: Map<string, Promise<L402InFlightOutcome>> = new Map();
 
 /**
  * Look up the per-URL L402 attempt count for a client instance.
@@ -545,6 +557,11 @@ declare module "axios" {
     x402PaymentGas?: X402PaymentGas;
     /** Set by the L402 interceptor on its retry; read with getL402Payment. */
     l402Payment?: L402PaymentInfo;
+    /**
+     * Internal: the L402 credential this request reused was rejected, so it
+     * pays its own invoice without waiting on, or reusing, another's.
+     */
+    l402SkipReuse?: boolean;
   }
 }
 
@@ -745,7 +762,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         invalidateL402Auth(method, canonicalRequestUrl(error.config));
         sentL402.credentialDropped = true;
         const message = sentL402.reusedCachedCredential
-          ? "The cached L402 credential was rejected (expired or revoked); no new payment was made. The next call pays a fresh invoice."
+          ? "The reused L402 credential was rejected." // the reuse path pays a fresh invoice
           : "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted.";
         // Keep the request config (it carries l402Payment); not `response`,
         // which the x402 interceptor below would treat as a new 402.
@@ -815,26 +832,37 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       const canonicalUrlKey = canonicalRequestUrl(error.config);
       const attemptKey = `${method}:${canonicalUrlKey}`;
 
-      // Guard against L402 retry loops — counted per-URL so paying endpoint A
-      // doesn't poison endpoint B.
-      const attempts = getL402AttemptCount(axiosInstance, attemptKey);
-      if (attempts >= 1) {
-        // (A request that carried an L402 credential was settled above.)
+      // An identical call may be paying this endpoint right now: wait for its
+      // payment to settle. Paid: reuse the credential it cached (below).
+      // Unknown: the invoice may have routed, so do not pay a second one.
+      // Unpaid: nothing was sent; go on as if there had been no other call.
+      // No await separates the end of this wait from registering our own
+      // payment further down, so two calls cannot both miss each other.
+      // A request whose reused credential was rejected pays its own invoice
+      // and neither waits nor reuses again.
+      const inFlightKey = `${method}:${canonicalUrlKey}`;
+      const skipReuse = error.config?.l402SkipReuse === true;
+      let waitedOn: L402InFlightOutcome | undefined;
+      if (!skipReuse) {
+        for (let other = l402PaymentsInFlight.get(inFlightKey); other; other = l402PaymentsInFlight.get(inFlightKey)) {
+          waitedOn = await other;
+        }
+      }
+      if (waitedOn === "unknown") {
         return Promise.reject(
           new Error(
-            "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted."
+            "An identical L402 call to this endpoint was paying an invoice and its outcome is unknown, " +
+              "so this call did not pay a second one. Check lightning_status before retrying."
           )
         );
       }
-      incrementL402AttemptCount(axiosInstance, attemptKey);
 
-      // Cache hit: reuse the macaroon+preimage without paying. If the server
-      // rejects the retry with 401 / 402 / 403, the cached entry is stale —
-      // drop it so subsequent calls re-pay instead of looping on a dead
-      // macaroon. Many servers signal stale credentials with non-402 status
-      // codes (401 Unauthorized for missing/expired auth, 403 Forbidden for
-      // caveat violations).
-      const cached = getCachedL402Auth(method, canonicalUrlKey);
+      // Reuse a cached macaroon+preimage without paying. If the server rejects
+      // it (401 / 402 / 403: expired, revoked, or single-use), drop it and send
+      // the request again without it, to pay this call's own invoice. Many
+      // servers signal stale credentials with non-402 codes (401 for missing or
+      // expired auth, 403 for caveat violations), which carry no challenge.
+      const cached = skipReuse ? null : getCachedL402Auth(method, canonicalUrlKey);
       if (cached) {
         const originalRequest = error.config;
         originalRequest.headers = originalRequest.headers || {};
@@ -845,12 +873,31 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         originalRequest.l402Payment = { amountSats: 0, feesPaidSats: 0, reusedCachedCredential: true };
         return axiosInstance.request(originalRequest).catch((retryErr) => {
           const status = retryErr?.response?.status;
-          if (status === 401 || status === 402 || status === 403) {
-            invalidateL402Auth(method, canonicalUrlKey);
-          }
-          return Promise.reject(retryErr);
+          const rejected =
+            status === 401 || status === 403 || retryErr?.config?.l402Payment?.credentialDropped === true;
+          if (!rejected) return Promise.reject(retryErr);
+          invalidateL402Auth(method, canonicalUrlKey);
+          const headers = { ...originalRequest.headers };
+          delete headers["Authorization"];
+          const ownRequest: AxiosRequestConfig = { ...originalRequest, headers, l402SkipReuse: true };
+          delete ownRequest.l402Payment;
+          return axiosInstance.request(ownRequest);
         });
       }
+
+      // Guard against L402 payment loops on one client — counted per URL so
+      // paying endpoint A doesn't poison endpoint B, and only for payments
+      // (a reused credential is not one).
+      const attempts = getL402AttemptCount(axiosInstance, attemptKey);
+      if (attempts >= 1) {
+        // (A request that carried an L402 credential was settled above.)
+        return Promise.reject(
+          new Error(
+            "L402 retry limit exceeded (max 1 attempt). Server returned 402 again after preimage was submitted."
+          )
+        );
+      }
+      incrementL402AttemptCount(axiosInstance, attemptKey);
 
       // Validate the invoice amount BEFORE paying. A malicious server can
       // issue a BOLT-11 invoice for an arbitrary amount; Spark's maxFeeSats
@@ -883,44 +930,62 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       // spends (BTC L1, sBTC, L402) share one ledger, or the __lightning__
       // bucket when the STX wallet is locked (as lightning_pay_invoice does).
       // Kept even if the payment throws: that does not prove it did not route.
-      const l402Addr = getWalletManager().getActiveAccount()?.address ?? "__lightning__";
-      const reservation = await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
-      // reserve() can wait on a lease: pay with the session open now, not the one read before.
-      const payProvider = getLightningManager().getProvider();
-      if (!payProvider) {
-        await getSpendLimiter().release(reservation);
-        return Promise.reject(new Error("The Lightning wallet was locked before the L402 invoice was paid; nothing was sent."));
-      }
-
-      // Pay the Lightning invoice.
+      //
+      // Registered synchronously after the wait above (see there), and settled
+      // with how the payment ended once it has.
+      let outcome: L402InFlightOutcome = "unpaid";
+      let settleInFlight!: (value: L402InFlightOutcome) => void;
+      const paying = new Promise<L402InFlightOutcome>((resolve) => {
+        settleInFlight = resolve;
+      });
+      l402PaymentsInFlight.set(inFlightKey, paying);
       let payment: { preimage: string; feesPaid: number };
       try {
-        payment = await payProvider.payInvoice(challenge.invoice);
-      } catch (payErr) {
-        const message = `L402 payment failed: ${payErr instanceof Error ? payErr.message : String(payErr)}`;
-        // Refused before sending (wallet locked meanwhile): provably unspent.
-        if (payErr instanceof LightningProviderClosedError) {
+        const l402Addr = getWalletManager().getActiveAccount()?.address ?? "__lightning__";
+        const reservation = await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
+        // reserve() can wait on a lease: pay with the session open now, not the one read before.
+        const payProvider = getLightningManager().getProvider();
+        if (!payProvider) {
           await getSpendLimiter().release(reservation);
-          return Promise.reject(new Error(message));
+          return Promise.reject(new Error("The Lightning wallet was locked before the L402 invoice was paid; nothing was sent."));
         }
-        // Otherwise it may have routed: carry that to the caller so it warns
-        // and blocks an identical retry.
-        return Promise.reject(
-          Object.assign(new Error(message), {
-            config: {
-              ...error.config,
-              l402Payment: { amountSats, feesPaidSats: 0, reusedCachedCredential: false, outcomeUnknown: true },
-            },
-          })
-        );
-      }
 
-      cacheL402Auth(
-        method,
-        canonicalUrlKey,
-        challenge.macaroon,
-        payment.preimage
-      );
+        // Pay the Lightning invoice.
+        try {
+          payment = await payProvider.payInvoice(challenge.invoice);
+        } catch (payErr) {
+          const message = `L402 payment failed: ${payErr instanceof Error ? payErr.message : String(payErr)}`;
+          // Refused before sending (wallet locked meanwhile): provably unspent.
+          if (payErr instanceof LightningProviderClosedError) {
+            await getSpendLimiter().release(reservation);
+            return Promise.reject(new Error(message));
+          }
+          // Otherwise it may have routed: carry that to the caller so it warns
+          // and blocks an identical retry.
+          outcome = "unknown";
+          return Promise.reject(
+            Object.assign(new Error(message), {
+              config: {
+                ...error.config,
+                l402Payment: { amountSats, feesPaidSats: 0, reusedCachedCredential: false, outcomeUnknown: true },
+              },
+            })
+          );
+        }
+
+        cacheL402Auth(
+          method,
+          canonicalUrlKey,
+          challenge.macaroon,
+          payment.preimage
+        );
+        outcome = "paid";
+      } finally {
+        if (l402PaymentsInFlight.get(inFlightKey) === paying) {
+          l402PaymentsInFlight.delete(inFlightKey);
+        }
+        settleInFlight(outcome);
+      }
 
       const originalRequest = error.config;
       originalRequest.headers = originalRequest.headers || {};

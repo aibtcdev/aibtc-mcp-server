@@ -382,14 +382,7 @@ export function registerLightningTools(server: McpServer): void {
         // so without this a single invoice can pay out an unbounded amount.
         // decodeL402Invoice is the same decoder and the same round-up the L402
         // auto-pay path uses, so a tool pay and an auto-pay agree on the amount.
-        let amountSats: number;
-        try {
-          ({ amountSats } = decodeL402Invoice(bolt11));
-        } catch (decodeErr) {
-          throw new Error(
-            `BOLT-11 invoice could not be decoded: ${decodeErr instanceof Error ? decodeErr.message : String(decodeErr)}`
-          );
-        }
+        const { amountSats } = decodeL402Invoice(bolt11);
         if (amountSats === 0) {
           throw new Error(
             "Invoice has no amount; refusing to pay amountless invoices for safety (an unmeterable spend defeats the spending cap)."
