@@ -147,7 +147,7 @@ The server never reads a `.env` file: it would load the `.env` of whatever proje
 - `SPEND_LIMIT_ENABLED` - Wallet spending limit on/off (default: true)
 - `SPEND_LIMIT_DAILY_USTX` / `SPEND_LIMIT_SESSION_USTX` - STX spend cap per day / per unlock in micro-STX (default: 50000000 = 50 STX)
 - `SPEND_LIMIT_DAILY_SATS` / `SPEND_LIMIT_SESSION_SATS` - BTC spend cap per day / per unlock in sats (default: 50000)
-- `AIBTC_WALLET_PASSWORD_FILE` / `AIBTC_WALLET_PASSWORD` - Let `wallet_unlock` run without a `password` argument (file preferred; the inline variable is moved out of `process.env` at startup so child processes don't inherit it). The argument wins when non-empty. The file must be owned by the user and `chmod 600`. Without an argument, only the wallet active at server start unlocks (pinned in `main()`), and that unlock keeps the session spend ledger. On mainnet `wallet_unlock` (argument or configured password) also unlocks the Lightning wallet when it was derived from that wallet (same mnemonic, checked by Stacks address) and uses the same password, so a configured password lets the agent pay L402 invoices too (metered on the `sats` ledger); every main-wallet lock path (lock, idle timer, switch) locks a Lightning wallet it unlocked; one unlocked on its own with `lightning_unlock` stays open. The `bridge` strips both unless `--allow-env-unlock`
+- `AIBTC_WALLET_PASSWORD_FILE` / `AIBTC_WALLET_PASSWORD` - Let `wallet_unlock` run without a `password` argument (file preferred; the inline variable is moved out of `process.env` at startup so child processes don't inherit it). The argument wins when non-empty. The file must be owned by the user and `chmod 600`. Without an argument, only the wallet active at server start unlocks (pinned in `main()`), and that unlock keeps the session spend ledger. On mainnet `wallet_unlock` (argument or configured password) also unlocks the Lightning wallet when it was derived from that wallet (same mnemonic, checked by Stacks address) and uses the same password, so a configured password lets the agent pay L402 invoices too (metered on the `sats` ledger); every main-wallet lock path (lock, idle timer, switch) locks a Lightning wallet it unlocked; one unlocked on its own with `lightning_unlock` stays open. The `bridge` strips both, and `CLIENT_MNEMONIC`, unless `--allow-env-unlock`
 - `AIBTC_ALLOW_BLIND_SIGN` - `true` lets `schnorr_sign_digest` sign raw digests (off by default: a signed sighash spends outside the limit)
 
 ### Spending Limit
@@ -210,7 +210,7 @@ Safety flags (default exposes all tools; constrain with these):
 - `--read-only` — heuristic allowlist; never includes a transfer/swap/deploy/spend tool
 - `--allow a,b` / `--block a,b` — explicit overrides (`--block` wins)
 - `--max-spend-ustx <n>` / `--max-spend-sats <n>` — forwarded to the spawned server's `SPEND_LIMIT_SESSION_*` rail
-- `--allow-env-unlock` — pass `AIBTC_WALLET_PASSWORD(_FILE)` through to the spawned server (stripped by default, otherwise the model could unlock without the password)
+- `--allow-env-unlock` — pass `AIBTC_WALLET_PASSWORD(_FILE)` and `CLIENT_MNEMONIC` through to the spawned server (stripped by default, otherwise the model could use the wallet without the password)
 - `--list-tools` — preview exposed set, no API key needed
 - `--model` / `--network` / `--max-turns`
 

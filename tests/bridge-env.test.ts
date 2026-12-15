@@ -1,0 +1,30 @@
+import { describe, expect, it } from "vitest";
+import { bridgeServerEnv } from "../src/bridge/index.js";
+
+const ENV = {
+  PATH: "/usr/bin",
+  AIBTC_WALLET_PASSWORD: "pw",
+  AIBTC_WALLET_PASSWORD_FILE: "/tmp/pw",
+  CLIENT_MNEMONIC: "abandon abandon",
+  NETWORK: "testnet",
+};
+
+describe("bridgeServerEnv", () => {
+  it("keeps the wallet away from the remote model by default", () => {
+    const env = bridgeServerEnv(ENV, { network: "mainnet", allowEnvUnlock: false });
+    expect(env).toEqual({ PATH: "/usr/bin", NETWORK: "mainnet" });
+  });
+
+  it("passes the password and mnemonic through on --allow-env-unlock", () => {
+    const env = bridgeServerEnv(ENV, { network: "mainnet", allowEnvUnlock: true });
+    expect(env.AIBTC_WALLET_PASSWORD).toBe("pw");
+    expect(env.AIBTC_WALLET_PASSWORD_FILE).toBe("/tmp/pw");
+    expect(env.CLIENT_MNEMONIC).toBe("abandon abandon");
+  });
+
+  it("forwards the session spend caps", () => {
+    const env = bridgeServerEnv({}, { network: "mainnet", allowEnvUnlock: false, maxSpendUstx: "5", maxSpendSats: "7" });
+    expect(env.SPEND_LIMIT_SESSION_USTX).toBe("5");
+    expect(env.SPEND_LIMIT_SESSION_SATS).toBe("7");
+  });
+});
