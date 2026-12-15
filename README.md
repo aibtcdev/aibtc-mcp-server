@@ -52,11 +52,12 @@ Restart Claude Desktop after installing.
 This is a standard stdio MCP server, so it works with **any** MCP-compatible client. Claude Code is the default `--install` target; select another client with a flag:
 
 ```bash
-npx @aibtc/mcp-server@latest --install --cursor     # Cursor
-npx @aibtc/mcp-server@latest --install --windsurf   # Windsurf
-npx @aibtc/mcp-server@latest --install --gemini     # Gemini CLI
-npx @aibtc/mcp-server@latest --install --codex      # OpenAI Codex CLI
-npx @aibtc/mcp-server@latest --install --vscode     # VS Code (writes ./.vscode/mcp.json)
+npx @aibtc/mcp-server@latest --install --cursor       # Cursor
+npx @aibtc/mcp-server@latest --install --windsurf     # Windsurf
+npx @aibtc/mcp-server@latest --install --gemini       # Gemini CLI
+npx @aibtc/mcp-server@latest --install --antigravity  # Google Antigravity (alias: --agy)
+npx @aibtc/mcp-server@latest --install --codex        # OpenAI Codex CLI
+npx @aibtc/mcp-server@latest --install --vscode       # VS Code (writes ./.vscode/mcp.json)
 ```
 
 | Flag | Client | Config written |
@@ -66,6 +67,7 @@ npx @aibtc/mcp-server@latest --install --vscode     # VS Code (writes ./.vscode/
 | `--cursor` | Cursor | `~/.cursor/mcp.json` |
 | `--windsurf` | Windsurf | `~/.codeium/windsurf/mcp_config.json` |
 | `--gemini` | Gemini CLI | `~/.gemini/settings.json` |
+| `--antigravity` (`--agy`) | Google Antigravity | `~/.gemini/config/mcp_config.json` |
 | `--codex` | OpenAI Codex CLI | `~/.codex/config.toml` |
 | `--vscode` | VS Code (Copilot agent) | `./.vscode/mcp.json` (project-scoped) |
 
@@ -151,7 +153,7 @@ The server's instructions list the groups that are off, so the agent can tell yo
 
 If you prefer to configure manually, add the following to your client's config file. The `-y` flag stops npx from prompting for confirmation.
 
-**Claude Code / Claude Desktop / Cursor / Windsurf / Gemini CLI** — `mcpServers` JSON:
+**Claude Code / Claude Desktop / Cursor / Windsurf / Gemini CLI / Antigravity** — `mcpServers` JSON (for Antigravity workspace scope, use `.agents/mcp_config.json`; include `AIBTC_TOOLS: "core"` to load the 33-tool core instead of all 350+ tools):
 
 ```json
 {
@@ -160,7 +162,8 @@ If you prefer to configure manually, add the following to your client's config f
       "command": "npx",
       "args": ["-y", "@aibtc/mcp-server@latest"],
       "env": {
-        "NETWORK": "mainnet"
+        "NETWORK": "mainnet",
+        "AIBTC_TOOLS": "core"
       }
     }
   }

@@ -179,13 +179,14 @@ Managed wallets are stored encrypted in `~/.aibtc/`:
 This is a standard stdio MCP server, so it works with any MCP-compatible client. The `--install` helper writes the right config for a target; Claude Code is the default, others are selected with a flag. The install registry lives in `src/index.ts` (`INSTALL_TARGETS`).
 
 ```bash
-npx @aibtc/mcp-server@latest --install              # Claude Code (default)
-npx @aibtc/mcp-server@latest --install --desktop    # Claude Desktop (OS-detected path)
-npx @aibtc/mcp-server@latest --install --cursor     # Cursor
-npx @aibtc/mcp-server@latest --install --windsurf   # Windsurf
-npx @aibtc/mcp-server@latest --install --gemini     # Gemini CLI
-npx @aibtc/mcp-server@latest --install --codex      # OpenAI Codex CLI (TOML)
-npx @aibtc/mcp-server@latest --install --vscode     # VS Code (./.vscode/mcp.json)
+npx @aibtc/mcp-server@latest --install                # Claude Code (default)
+npx @aibtc/mcp-server@latest --install --desktop      # Claude Desktop (OS-detected path)
+npx @aibtc/mcp-server@latest --install --cursor       # Cursor
+npx @aibtc/mcp-server@latest --install --windsurf     # Windsurf
+npx @aibtc/mcp-server@latest --install --gemini       # Gemini CLI
+npx @aibtc/mcp-server@latest --install --antigravity  # Google Antigravity (alias: --agy)
+npx @aibtc/mcp-server@latest --install --codex        # OpenAI Codex CLI (TOML)
+npx @aibtc/mcp-server@latest --install --vscode       # VS Code (./.vscode/mcp.json)
 ```
 
 Each installer merges into the existing config rather than overwriting it. After writing the config, `--install` creates a wallet for the target network if none exists (`ensureInstallWallet` in `src/index.ts`): the generated password and mnemonic are printed once, the mnemonic is stored encrypted in `~/.aibtc/`, the password is never persisted. `--no-wallet` skips it. Zed and Cline are manual-config only (their schemas/paths vary by version) — see README for snippets. The `@latest` tag ensures users always get the newest features.
