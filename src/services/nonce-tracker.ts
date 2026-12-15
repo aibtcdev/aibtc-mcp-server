@@ -19,6 +19,8 @@
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
+import { randomBytes } from "crypto";
+import { withSharedStateLock } from "./state-lock.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -107,10 +109,21 @@ const MAX_ADDRESSES = 100;
 let _memoryState: NonceStateFile | null = null;
 
 /**
- * Serializes concurrent file writes within this process.
- * Cross-process safety is handled by atomic temp+rename writes.
+ * Serializes file writes within this process. Across processes (this server
+ * and the skills CLI share the file) each write takes the shared ~/.aibtc
+ * lease, re-reads the file and merges it in, so a write never drops what
+ * another process recorded since this one last read.
  */
 let _writeLock: Promise<void> = Promise.resolve();
+
+/**
+ * Resets not yet written to disk. A merge takes the higher nonce per address,
+ * which would bring a just-reset address straight back from the file, so the
+ * file's copy of these addresses is ignored until the reset has been written.
+ */
+let _resetGen = 0;
+const _pendingResets = new Map<string, number>();
+let _pendingResetAllGen = 0;
 
 // ---------------------------------------------------------------------------
 // File I/O (follows storage.ts patterns: atomic temp+rename, 0o600 perms)
@@ -128,6 +141,25 @@ async function readStateFile(): Promise<NonceStateFile> {
   } catch {
     return createDefaultState();
   }
+}
+
+/** The file's state without the addresses this process has reset but not yet written. */
+function withoutPendingResets(disk: NonceStateFile): NonceStateFile {
+  if (_pendingResetAllGen > 0) return createDefaultState();
+  if (_pendingResets.size === 0) return disk;
+  const addresses = { ...disk.addresses };
+  for (const address of _pendingResets.keys()) delete addresses[address];
+  return { version: disk.version, addresses };
+}
+
+/** Pull what other processes wrote to the file into memory. */
+async function mergeDiskIntoMemory(): Promise<NonceStateFile> {
+  const disk = withoutPendingResets(await readStateFile());
+  // Assign after the read: memory may have changed while it was in flight.
+  const memory = _memoryState ?? createDefaultState();
+  memory.addresses = mergeStates(disk, memory).addresses;
+  _memoryState = memory;
+  return memory;
 }
 
 /**
@@ -164,9 +196,44 @@ function mergeStates(disk: NonceStateFile, memory: NonceStateFile): NonceStateFi
 async function writeStateFile(state: NonceStateFile): Promise<void> {
   const dir = path.dirname(NONCE_STATE_FILE);
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-  const tempFile = `${NONCE_STATE_FILE}.tmp`;
-  await fs.writeFile(tempFile, JSON.stringify(state, null, 2), { mode: 0o600 });
-  await fs.rename(tempFile, NONCE_STATE_FILE);
+  // Unique per write: two processes sharing one ".tmp" name could rename each
+  // other's half-written file into place.
+  const tempFile = `${NONCE_STATE_FILE}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await fs.writeFile(tempFile, JSON.stringify(state, null, 2), { mode: 0o600 });
+    await fs.rename(tempFile, NONCE_STATE_FILE);
+  } catch (err) {
+    await fs.rm(tempFile, { force: true });
+    throw err;
+  }
+}
+
+/**
+ * Write memory to the file under the shared lease: re-read the file, merge
+ * what other processes recorded, then replace it. Without the lease nothing is
+ * written; the state stays in memory and goes out with the next write.
+ */
+async function persistMerged(): Promise<void> {
+  const stateFile = NONCE_STATE_FILE;
+  const run = await withSharedStateLock(stateFile, async () => {
+    const state = await mergeDiskIntoMemory();
+    evictOldestAddresses(state);
+    // Snapshot which resets are included in this write, but keep them active
+    // until writeStateFile finishes so concurrent reads cannot resurrect the
+    // pre-rename disk copy while the write is in flight.
+    const flushedResets = new Map(_pendingResets);
+    const flushedResetAllGen = _pendingResetAllGen;
+    await writeStateFile(state);
+    for (const [address, gen] of flushedResets) {
+      if (_pendingResets.get(address) === gen) _pendingResets.delete(address);
+    }
+    if (_pendingResetAllGen === flushedResetAllGen) {
+      _pendingResetAllGen = 0;
+    }
+  });
+  if (!run.held) {
+    console.error(`[nonce-tracker] Nonce state not written: ${run.unavailable}`);
+  }
 }
 
 function createDefaultState(): NonceStateFile {
@@ -188,9 +255,8 @@ async function ensureLoaded(): Promise<NonceStateFile> {
 /** Persist the in-memory state to disk (serialized to prevent interleaving). */
 function persistToDisk(): void {
   if (!_memoryState) return;
-  const stateSnapshot = _memoryState;
   _writeLock = _writeLock
-    .then(() => writeStateFile(stateSnapshot))
+    .then(() => persistMerged())
     .catch((err) => {
       console.error("[nonce-tracker] Failed to persist nonce state:", err);
     });
@@ -216,15 +282,17 @@ function evictOldestAddresses(state: NonceStateFile): void {
 /**
  * Get the next nonce to use for an address.
  *
- * This is the HOT PATH — no network calls. Returns the locally tracked
- * next nonce, or 0 if no state exists for the address (caller should then
- * fall back to chain query).
+ * This is the HOT PATH — no network calls, one file read. The file is merged
+ * in first, so a nonce another process (the skills CLI) recorded is not handed
+ * out again. Two processes that both read before either records can still
+ * pick the same nonce: nothing holds the file between assigning and
+ * broadcasting.
  *
  * @returns The next nonce to use, or `null` if no local state exists or the
  *          local state is stale (caller should query the chain).
  */
 export async function getTrackedNonce(address: string): Promise<number | null> {
-  const state = await ensureLoaded();
+  const state = await mergeDiskIntoMemory();
   const entry = state.addresses[address];
   if (!entry) return null;
 
@@ -337,6 +405,7 @@ export async function reconcileWithChain(
 export async function resetTrackedNonce(address: string): Promise<void> {
   const state = await ensureLoaded();
   delete state.addresses[address];
+  _pendingResets.set(address, ++_resetGen);
   persistToDisk();
 }
 
@@ -345,6 +414,7 @@ export async function resetTrackedNonce(address: string): Promise<void> {
  */
 export async function resetAllTrackedNonces(): Promise<void> {
   _memoryState = createDefaultState();
+  _pendingResetAllGen = ++_resetGen;
   persistToDisk();
 }
 
@@ -371,12 +441,7 @@ export async function getFullState(): Promise<NonceStateFile> {
  * without losing any in-memory nonce advancements.
  */
 export async function reloadFromDisk(): Promise<void> {
-  const diskState = await readStateFile();
-  if (_memoryState && Object.keys(_memoryState.addresses).length > 0) {
-    _memoryState = mergeStates(diskState, _memoryState);
-  } else {
-    _memoryState = diskState;
-  }
+  await mergeDiskIntoMemory();
 }
 
 // ---------------------------------------------------------------------------
@@ -401,6 +466,12 @@ export const _testing = {
   /** Clear in-memory state without touching disk. */
   clearMemory(): void {
     _memoryState = null;
+    _pendingResets.clear();
+    _pendingResetAllGen = 0;
+  },
+  /** Resolves once every write queued so far has finished. */
+  flush(): Promise<void> {
+    return _writeLock;
   },
   /** Get raw memory state ref for assertions. */
   getMemoryState(): NonceStateFile | null {
