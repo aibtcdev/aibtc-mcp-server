@@ -1,3 +1,8 @@
+import { describe, it, expect, vi } from "vitest";
+import { registerAllTools } from "../../src/tools/index.js";
+import { ALL_TOOLS } from "../../src/tools/profiles.js";
+import { McpServer } from "@modelcontextprotocol/server";
+
 /**
  * MCP tool registration smoke test.
  *
@@ -6,9 +11,6 @@
  * inputSchema. Catches wiring bugs (wrong export, undefined server method,
  * malformed schema) at CI time before deployment.
  */
-import { describe, it, expect, vi } from "vitest";
-import { registerAllTools } from "../../src/tools/index.js";
-import { ALL_TOOLS } from "../../src/tools/profiles.js";
 
 interface ToolRegistration {
   name: string;
@@ -128,5 +130,51 @@ describe("tool registration smoke test", () => {
 
     const unique = new Set(names);
     expect(names.length).toBe(unique.size);
+  });
+});
+
+// Formerly register-all.test.ts
+describe("register-all", () => {
+  /**
+   * Smoke test: verify all MCP tools register without errors.
+   *
+   * Catches duplicate tool names, missing imports, and registration-time
+   * exceptions before they reach production.
+   */
+
+
+  describe("registerAllTools", () => {
+    it("registers all tools without throwing", () => {
+      const server = new McpServer({
+        name: "test-server",
+        version: "0.0.0",
+      });
+
+      expect(() => registerAllTools(server, ALL_TOOLS)).not.toThrow();
+    });
+
+    it("registers no duplicate tool names", () => {
+      const registered: string[] = [];
+      const server = new McpServer({
+        name: "test-server",
+        version: "0.0.0",
+      });
+
+      // Replace registerTool with a stub that only records names.
+      // Calling the real method would throw on the first duplicate,
+      // hiding any subsequent collisions.
+      server.registerTool = ((name: string) => {
+        registered.push(name);
+      }) as typeof server.registerTool;
+
+      registerAllTools(server, ALL_TOOLS);
+
+      const duplicates = registered.filter(
+        (name, i) => registered.indexOf(name) !== i
+      );
+      expect(duplicates).toEqual([]);
+      // Sanity check: ensure we actually collected tool names
+      expect(registered.length).toBeGreaterThanOrEqual(50);
+    });
   });
 });

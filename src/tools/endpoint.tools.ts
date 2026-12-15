@@ -258,7 +258,6 @@ export function registerEndpointTools(server: McpServer): void {
       description: `List x402 API endpoints. x402.aibtc.com and stx402.com are read live from their OpenAPI specs; the stx402.com directory lists x402 endpoints registered by third parties.
 
 Sources:
-- x402.biwas.xyz: DeFi analytics, market data, wallet analysis, Zest/ALEX protocols
 - x402.aibtc.com: AI inference, Stacks utilities, hashing, storage (live)
 - stx402.com: x402 endpoint registry, agent registry (ERC-8004), links (live)
 - aibtc.com: Inbox messaging
@@ -267,7 +266,7 @@ Sources:
 Costs from live specs are tiers ("paid (standard)", "paid (dynamic)"); use probe_x402_endpoint for the exact price.`,
       inputSchema: z.object({
         source: z
-          .enum(["x402.biwas.xyz", "x402.aibtc.com", "stx402.com", "aibtc.com", "directory", "all"])
+          .enum(["x402.aibtc.com", "stx402.com", "aibtc.com", "directory", "all"])
           .optional()
           .default("all")
           .describe("Filter by API source"),
@@ -420,7 +419,6 @@ Rails: x402 pays in STX/sBTC from the Stacks wallet; L402 pays a Lightning invoi
 
 Supported sources:
 - x402.aibtc.com (mainnet) / x402.aibtc.dev (testnet), the default: Use path like "/inference/openrouter/chat"
-- x402.biwas.xyz: Use apiUrl="https://x402.biwas.xyz" with path like "/api/pools/trending"
 - stx402.com: Use apiUrl="https://stx402.com" with path like "/registry/list"
 - aibtc.com (mainnet) / aibtc.dev (testnet): Use apiUrl="https://aibtc.com" with path like "/api/inbox/{address}"
 - Any x402- or L402-compatible URL: Use url parameter with full endpoint URL
@@ -444,12 +442,12 @@ For aibtc.com inbox messages, use send_inbox_message_direct instead — it signs
         path: z
           .string()
           .optional()
-          .describe("API endpoint path (e.g., '/api/pools/trending'). Required if url is not provided."),
+          .describe("API endpoint path (e.g., '/hashing/sha256'). Required if url is not provided."),
         apiUrl: z
           .string()
           .url()
           .optional()
-          .describe("API base URL: https:// plus the source host from list_x402_endpoints (x402.aibtc.com, x402.biwas.xyz, stx402.com, aibtc.com). Defaults to x402.aibtc.com (testnet x402.aibtc.dev)."),
+          .describe("API base URL: https:// plus the source host from list_x402_endpoints (x402.aibtc.com, stx402.com, aibtc.com). Defaults to x402.aibtc.com (testnet x402.aibtc.dev)."),
         params: z
           .record(z.string(), z.string())
           .optional()
@@ -757,7 +755,6 @@ After probing a paid endpoint, use execute_x402_endpoint to actually execute and
 
 Supported sources:
 - x402.aibtc.com (mainnet) / x402.aibtc.dev (testnet), the default: Use path like "/inference/openrouter/chat"
-- x402.biwas.xyz: Use apiUrl="https://x402.biwas.xyz" with path like "/api/pools/trending"
 - stx402.com: Use apiUrl="https://stx402.com" with path like "/registry/list"
 - aibtc.com (mainnet) / aibtc.dev (testnet): Use apiUrl="https://aibtc.com" with path like "/api/inbox/{address}"
 - Any x402- or L402-compatible URL: Use url parameter with full endpoint URL`,
@@ -774,12 +771,12 @@ Supported sources:
         path: z
           .string()
           .optional()
-          .describe("API endpoint path (e.g., '/api/pools/trending'). Required if url is not provided."),
+          .describe("API endpoint path (e.g., '/hashing/sha256'). Required if url is not provided."),
         apiUrl: z
           .string()
           .url()
           .optional()
-          .describe("API base URL: https:// plus the source host from list_x402_endpoints (x402.aibtc.com, x402.biwas.xyz, stx402.com, aibtc.com). Defaults to x402.aibtc.com (testnet x402.aibtc.dev)."),
+          .describe("API base URL: https:// plus the source host from list_x402_endpoints (x402.aibtc.com, stx402.com, aibtc.com). Defaults to x402.aibtc.com (testnet x402.aibtc.dev)."),
         params: z
           .record(z.string(), z.string())
           .optional()

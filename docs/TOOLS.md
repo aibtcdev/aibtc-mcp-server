@@ -4,6 +4,9 @@ Detailed reference for the MCP tools exposed by aibtc-mcp-server. This file is t
 deep documentation that was previously inlined in `CLAUDE.md`; it is kept separate so
 `CLAUDE.md` stays small. The MCP server also exposes each tool's description at runtime.
 
+This file does not cover every tool. [TOOL_INDEX.md](TOOL_INDEX.md) lists all of them by
+profile group and is generated from the code (`npm run docs:tools`).
+
 ## Available Tools
 
 > **Spending limit:** Every STX, sBTC and BTC spend (transfers, contract calls, sponsored
@@ -373,27 +376,19 @@ Tools:
 
 ### DeFi - Zest Protocol (Mainnet Only)
 
-Uses the `pool-borrow-v2-3` contract with proper function signatures. Asset configuration in `src/config/contracts.ts` includes LP tokens and oracles for all 10 supported assets.
+Uses Zest v2: the market contract `SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-4-market` and one vault per asset. Asset configuration (token, vault, asset id, decimals) is `ZEST_ASSETS` in `src/config/contracts.ts`.
 
 **Supported Assets:**
-| Symbol | Token | Decimals |
-|--------|-------|----------|
-| sBTC | SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token | 8 |
-| aeUSDC | SP3Y2ZSH8P7D50B0VBTSX11S7XSG24M1VB9YFQA4K.token-aeusdc | 6 |
-| stSTX | SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG.ststx-token | 6 |
-| wSTX | SP2VCQJGH7PHP2DJK7Z0V48AGBHQAW3R3ZW1QF4N.wstx | 6 |
-| USDH | SPN5AKG35QZSK2M8GAMR4AFX45659RJHDW353HSG.usdh-token-v1 | 8 |
-| sUSDT | SP2XD7417HGPRTREMKF748VNEQPDRR0RMANB7X1NK.token-susdt | 6 |
-| USDA | SP2C2YFP12AJZB4MABJBAJ55XECVS7E4PMMZ89YZR.usda-token | 6 |
-| DIKO | SP2C2YFP12AJZB4MABJBAJ55XECVS7E4PMMZ89YZR.arkadiko-token | 6 |
-| ALEX | SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-alex | 8 |
-| stSTX-BTC | SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG.ststxbtc-token-v2 | 6 |
+| Symbol | Token | Vault | Decimals |
+|--------|-------|-------|----------|
+| wSTX | SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.wstx (native STX transfer) | v0-vault-stx | 6 |
+| sBTC | SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token | v0-vault-sbtc | 8 |
+| stSTX | SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG.ststx-token | v0-vault-ststx | 6 |
+| USDC | SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE.usdcx | v0-vault-usdc | 6 |
+| USDH | SPN5AKG35QZSK2M8GAMR4AFX45659RJHDW353HSG.usdh-token-v1 | v0-vault-usdh | 8 |
+| stSTXbtc | SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG.ststxbtc-token-v2 | v0-vault-ststxbtc | 6 |
 
-**Contract Function Signatures:**
-- `supply(lp, pool-reserve, asset, amount, owner)`
-- `withdraw(pool-reserve, asset, lp, oracle, assets-list, amount, owner)`
-- `borrow(pool-reserve, oracle, asset, lp, assets-list, amount, fee-calc, rate-mode, owner)`
-- `repay(asset, amount, on-behalf-of, payer)`
+**Market functions called:** `supply-collateral-add` (supply), `collateral-remove-redeem` (withdraw), `borrow`, `repay`, `collateral-add` (enable collateral).
 
 Tools:
 - `zest_list_assets` - **Start here!** Lists all supported assets with metadata
@@ -401,9 +396,10 @@ Tools:
 - `zest_supply` - Supply assets to earn interest
 - `zest_withdraw` - Withdraw supplied assets
 - `zest_borrow` - Borrow assets against collateral
+- `zest_enable_collateral` - Register zTokens deposited straight into a vault as collateral (`zest_supply` already does this)
 - `zest_repay` - Repay borrowed assets
 
-All Zest tools accept asset symbols (e.g., 'stSTX', 'aeUSDC') or full contract IDs.
+All Zest tools accept asset symbols (e.g., 'stSTX', 'USDC') or full contract IDs.
 
 ### DeFi - Bitflow DEX (Mainnet Only)
 
@@ -475,7 +471,7 @@ Pillar tools use a **handoff model**: the MCP server creates an operation intent
 **Environment Variables:**
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `PILLAR_API_URL` | No | Pillar API base URL (default: `https://pillarbtc.com`) |
+| `PILLAR_API_URL` | No | Pillar API base URL (default: `https://pillar-be.vercel.app`; the browser handoff opens `https://pillarbtc.com`) |
 | `PILLAR_API_KEY` | No | Bearer token for Pillar API authentication |
 | `PILLAR_POLL_TIMEOUT_MS` | No | Max polling wait in ms (default: `300000` / 5 min) |
 | `PILLAR_DEFAULT_REFERRAL` | No | Default referral address for new wallets (default: `SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.beta-v2-wallet`) |
@@ -524,12 +520,12 @@ When a user asks for something:
 | "Send 50000 sats to tb1q..." | `transfer_btc` with recipient, amount=50000 |
 | "Transfer 0.001 BTC with fast fees" | `transfer_btc` with amount=100000, feeRate="fast" |
 | "What's my BTC balance?" | `get_btc_balance` (uses wallet's btcAddress) |
-| "What are trending pools?" | `execute_x402_endpoint` with path="/api/pools/trending" |
+| "What are trending pools?" | `tenero_trending_pools` |
 | "What pools can I trade on ALEX?" | `alex_list_pools` to discover available pairs |
 | "Swap 0.1 STX for ALEX" | `alex_swap` with tokenX="STX", tokenY="ALEX" (SDK handles resolution) |
 | "How much ALEX for 10 STX?" | `alex_get_swap_quote` with simple symbols |
 | "Supply 1000 stSTX to Zest" | `zest_supply` with asset="stSTX" |
-| "Borrow 100 aeUSDC from Zest" | `zest_borrow` with asset="aeUSDC" |
+| "Borrow 100 USDC from Zest" | `zest_borrow` with asset="USDC" |
 | "Check my Zest position" | `zest_get_position` for supplied/borrowed |
 | "Get Bitflow market data" | `bitflow_get_ticker` (no API key required) |
 | "Swap tokens on Bitflow" | `bitflow_swap` with tokenX and tokenY contract IDs |
@@ -750,10 +746,6 @@ reviews and accepts a winner. These tools let an agent browse that market.
   worker before delegating work.
 
 ### Endpoint Categories
-
-**x402.biwas.xyz:**
-- News & Research, Security, Wallet Analysis
-- Market Data, Pools, Tokens
 
 **x402.aibtc.com:**
 - Inference (OpenRouter, Cloudflare Workers AI)

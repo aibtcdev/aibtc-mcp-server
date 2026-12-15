@@ -325,7 +325,9 @@ Claude: Done! Transaction broadcast: abc123...
 
 Both addresses are derived from the same recovery phrase, making it easy to manage both Layer 1 (Bitcoin) and Layer 2 (Stacks) assets.
 
-## Available Tools (350+ total)
+## Available Tools (390 total)
+
+The tables below cover the main tools. The complete list, generated from the code, is [docs/TOOL_INDEX.md](docs/TOOL_INDEX.md).
 
 ### Wallet Management
 | Tool | Description |
@@ -477,7 +479,7 @@ Uses the official `alex-sdk` for swap operations. Supports simple token symbols 
 
 ### DeFi - Zest Protocol (Mainnet)
 
-Supports 10 assets: sBTC, aeUSDC, stSTX, wSTX, USDH, sUSDT, USDA, DIKO, ALEX, stSTX-BTC
+Zest v2. Supports 6 assets: wSTX, sBTC, stSTX, USDC, USDH, stSTXbtc
 
 | Tool | Description |
 |------|-------------|
@@ -486,6 +488,7 @@ Supports 10 assets: sBTC, aeUSDC, stSTX, wSTX, USDH, sUSDT, USDA, DIKO, ALEX, st
 | `zest_supply` | Supply assets to earn interest |
 | `zest_withdraw` | Withdraw supplied assets |
 | `zest_borrow` | Borrow against collateral |
+| `zest_enable_collateral` | Register zTokens deposited straight into a vault as collateral |
 | `zest_repay` | Repay borrowed assets |
 
 ### DeFi - Bitflow DEX (Mainnet)
@@ -587,7 +590,7 @@ Read-only discovery of onchain agent work on [TaskMarket](https://taskmarket.dev
 > "Get a quote for 100 STX to ALEX"
 > "What assets can I lend on Zest?"
 > "Supply 100 stSTX to Zest"
-> "Borrow 50 aeUSDC from Zest"
+> "Borrow 50 USDC from Zest"
 > "Check my Zest position"
 
 **x402 endpoints:**
@@ -604,7 +607,7 @@ Well-known tokens can be referenced by symbol:
 
 **ALEX DEX tokens:** STX, ALEX, and any token from `alex_list_pools`
 
-**Zest Protocol assets:** sBTC, aeUSDC, stSTX, wSTX, USDH, sUSDT, USDA, DIKO, ALEX, stSTX-BTC
+**Zest Protocol assets:** wSTX, sBTC, stSTX, USDC, USDH, stSTXbtc
 
 Or use any SIP-010 token by contract ID: `SP2X...::token-name`
 
@@ -621,6 +624,21 @@ Or use any SIP-010 token by contract ID: `SP2X...::token-name`
 | `SPEND_LIMIT_DAILY_USTX` / `SPEND_LIMIT_SESSION_USTX` | STX spend cap per day / per unlock (micro-STX) | `50000000` (50 STX) |
 | `SPEND_LIMIT_DAILY_SATS` / `SPEND_LIMIT_SESSION_SATS` | BTC spend cap per day / per unlock (sats) | `50000` |
 | `AIBTC_ALLOW_BLIND_SIGN` | Allow `schnorr_sign_digest` to sign raw digests (a signed sighash spends outside the spending limit) | off |
+| `X402_MAX_USTX_PER_PAYMENT` / `X402_MAX_SATS_PER_PAYMENT` | Largest single x402 auto-payment in STX (micro-STX) / sBTC (sats) | `1000000` (1 STX) / `10000` |
+| `L402_MAX_SATS_PER_INVOICE` | Largest single L402 Lightning invoice auto-paid (sats) | `10000` |
+| `X402_DEDUP_TTL_SECONDS` | How long an identical paid x402 call is treated as a duplicate | `900` |
+| `X402_DEDUP_STATE_FILE` | Where the x402 duplicate-payment cache is stored | under `~/.aibtc/` |
+| `SPONSOR_API_KEY` | (Optional) Sponsor relay key for gasless transactions | - |
+| `SPONSOR_FALLBACK_ENABLED` | Set `false` so a refused sponsored transaction fails instead of retrying as a self-paid one | `true` |
+| `UNISAT_API_KEY` | (Optional) Unisat key for inscription/rune-aware UTXO classification | - |
+| `MAGIC_EDEN_API_KEY` | (Optional) Magic Eden key for the ordinals marketplace tools | - |
+| `PILLAR_API_URL` / `PILLAR_API_KEY` | Pillar API base URL / your own API key (a rate-limited public key is used when unset) | `https://pillar-be.vercel.app` / - |
+| `PILLAR_POLL_TIMEOUT_MS` | How long Pillar handoff tools wait for the browser step | `300000` |
+| `PILLAR_DEFAULT_REFERRAL` | Referral wallet used by `pillar_create_wallet` when none is given | built-in |
+| `JINGSWAP_API_URL` / `JINGSWAP_API_KEY` | Jingswap API base URL / key | built-in |
+| `BITFLOW_KEEPER_API_HOST` | Bitflow Keeper API host | `https://keeper.bitflowapis.finance` |
+| `TASKMARKET_API_URL` | TaskMarket API base URL | `https://api.taskmarket.dev` |
+| `ARC_CREDS_PASSWORD` / `ARC_CREDS_DIR` | Password for the `credentials_*` store / its directory | - / `~/.aibtc` |
 
 **Note on `NETWORK`:** The `--install` command writes `NETWORK=mainnet` by default (pass `--testnet` to use testnet). If you omit `NETWORK` from your config entirely, the runtime fallback is also `mainnet`.
 
@@ -709,12 +727,14 @@ The skill is automatically included when you install the MCP server. Find it at:
 ```
 skill/
 ├── SKILL.md                        # Bitcoin L1 core workflows
+├── README.md                       # Install and usage notes for the skill
 └── references/
     ├── at-stake.md                 # El Salvador prediction market & side legions
     ├── genesis-lifecycle.md        # Agent registration & check-in
     ├── inscription-workflow.md     # Bitcoin inscription guide
     ├── pillar-wallet.md            # Pillar smart wallet guide
     ├── stacks-defi.md              # Stacks L2 / DeFi operations
+    ├── taskmarket.md               # TaskMarket work marketplace (Base, read-only)
     ├── troubleshooting.md          # Common issues and solutions
     └── x402-inbox.md               # x402 inbox messaging
 ```

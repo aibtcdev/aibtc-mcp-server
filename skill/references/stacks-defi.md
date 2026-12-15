@@ -260,16 +260,12 @@ Lending and borrowing protocol for earning yield on assets.
 
 | Symbol | Description |
 |--------|-------------|
-| sBTC | Wrapped Bitcoin |
-| aeUSDC | Bridged USDC |
-| stSTX | Staked STX |
-| wSTX | Wrapped STX |
-| USDH | Stablecoin |
-| sUSDT | Bridged USDT |
-| USDA | Arkadiko stablecoin |
-| DIKO | Arkadiko governance token |
-| ALEX | ALEX token |
-| stSTX-BTC | Staked STX/BTC LP |
+| wSTX | Wrapped STX (paid in native STX) |
+| sBTC | Bitcoin on Stacks |
+| stSTX | Stacked STX |
+| USDC | USD Coin (USDCx) |
+| USDH | USDH stablecoin |
+| stSTXbtc | Stacked STX BTC |
 
 ### Check Position
 
@@ -296,7 +292,7 @@ Uses `zest_supply` - amounts in smallest units (check decimals per asset).
 Borrow against collateral:
 
 ```
-"Borrow 100 aeUSDC from Zest"
+"Borrow 100 USDC from Zest"
 ```
 
 Uses `zest_borrow` - ensure sufficient collateral first.
@@ -306,7 +302,7 @@ Uses `zest_borrow` - ensure sufficient collateral first.
 Repay borrowed assets:
 
 ```
-"Repay 50 aeUSDC on Zest"
+"Repay 50 USDC on Zest"
 ```
 
 Uses `zest_repay`.
@@ -330,6 +326,7 @@ Uses `zest_withdraw`.
 | `zest_supply` | Deposit assets |
 | `zest_withdraw` | Withdraw assets |
 | `zest_borrow` | Borrow assets |
+| `zest_enable_collateral` | Register vault zTokens as collateral |
 | `zest_repay` | Repay loan |
 
 ## x402 Protocol
@@ -365,19 +362,6 @@ Utility services for agents:
 | **Storage** | `/storage/kv/*`, `/storage/paste/*`, `/storage/db/*`, `/storage/memory/*` |
 
 [API Docs](https://x402.aibtc.com/docs) · [Staging](https://x402.aibtc.dev)
-
-#### x402 Biwas API (x402.biwas.xyz)
-
-DeFi analytics and market data:
-
-| Category | Endpoints |
-|----------|-----------|
-| **Pools** | `/api/pools/trending`, `/api/pools/all` |
-| **Market Data** | `/api/tokens/prices`, `/api/tokens/trending` |
-| **Wallet Analysis** | `/api/wallet/holdings`, `/api/wallet/history` |
-| **Security** | `/api/security/audit`, `/api/security/score` |
-
-[API Docs](https://x402.biwas.xyz/docs)
 
 ### Usage
 
@@ -475,7 +459,7 @@ Agents with 0 STX can execute transactions via the sponsor relay at x402-relay.a
 - [x402 Protocol](https://www.x402.org)
 - [STX402 Docs](https://stx402.com/docs)
 - [x402 AIBTC Docs](https://x402.aibtc.com/docs)
-- [CLAUDE.md DeFi Sections](../../CLAUDE.md#defi---alex-dex-mainnet-only)
+- [DeFi tool reference](../../docs/TOOLS.md#defi---alex-dex-mainnet-only)
 
 ---
 
