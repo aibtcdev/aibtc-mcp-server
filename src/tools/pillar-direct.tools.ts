@@ -19,9 +19,9 @@ import {
 import { getPillarApi, PillarApiError } from "../services/pillar-api.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { NETWORK } from "../config/networks.js";
-import { PILLAR_API_KEY } from "../config/pillar.js";
+import { PILLAR_USER_API_KEY } from "../config/pillar.js";
 import { currentPillarKeyPassword, unlockPillarKey } from "../services/pillar-key-password.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
 // ============================================================================
 // Token contract IDs (mainnet)
@@ -68,7 +68,7 @@ async function requireActiveKey() {
     let unlocked = false;
     for (const key of sortedKeys) {
       try {
-        await unlockPillarKey(key.id, PILLAR_API_KEY);
+        await unlockPillarKey(key.id, PILLAR_USER_API_KEY);
         unlocked = true;
         break;
       } catch {
@@ -153,7 +153,7 @@ export function registerPillarDirectTools(server: McpServer): void {
     async ({ smartWallet }) => {
       try {
         const keyService = getSigningKeyService();
-        const password = await currentPillarKeyPassword(PILLAR_API_KEY);
+        const password = await currentPillarKeyPassword(PILLAR_USER_API_KEY);
         const { keyId, pubkey } = await keyService.generateKey(
           password,
           smartWallet
@@ -198,7 +198,7 @@ export function registerPillarDirectTools(server: McpServer): void {
           targetKeyId = keys[0].id;
         }
 
-        await unlockPillarKey(targetKeyId, PILLAR_API_KEY);
+        await unlockPillarKey(targetKeyId, PILLAR_USER_API_KEY);
         const session = keyService.getActiveKey();
 
         return createJsonResponse({
@@ -880,7 +880,7 @@ export function registerPillarDirectTools(server: McpServer): void {
     async ({ walletName, referredBy }) => {
       try {
         const api = getPillarApi();
-        const password = await currentPillarKeyPassword(PILLAR_API_KEY);
+        const password = await currentPillarKeyPassword(PILLAR_USER_API_KEY);
 
         // Step 0: Check name availability before doing anything
         const nameCheck = await api.get<{
@@ -895,7 +895,7 @@ export function registerPillarDirectTools(server: McpServer): void {
         }>("/api/smart-wallet/check-name", { name: walletName });
 
         if (!nameCheck.data.available) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             error: nameCheck.data.message || `Wallet name "${walletName}" is not available.`,
             reason: nameCheck.data.reason,
@@ -1382,7 +1382,7 @@ export function registerPillarDirectTools(server: McpServer): void {
             data: { contractAddress: string; walletName: string } | null;
           }>(`/api/smart-wallet/${to}`);
           if (!walletLookup.data?.contractAddress) {
-            return createJsonResponse({
+            return createJsonErrorResponse({
               success: false,
               input: to,
               error: `Pillar wallet "${to}" not found.`,
@@ -1404,7 +1404,7 @@ export function registerPillarDirectTools(server: McpServer): void {
           data: { address: string; name: string } | null;
         }>("/api/bns/resolve", { name: bnsName });
         if (!bnsLookup.data?.address) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             input: to,
             bnsName,

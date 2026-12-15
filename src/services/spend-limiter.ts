@@ -326,13 +326,28 @@ class SpendLimiter {
     this.stateFile = file;
   }
 
+  /**
+   * Only a missing file is an empty ledger. An unreadable or corrupt one
+   * throws: reading it as empty would reset the day's spend to zero.
+   */
   private async readState(): Promise<PersistedState> {
+    let content: string;
     try {
-      const content = await fs.readFile(this.stateFile, "utf8");
-      return JSON.parse(content) as PersistedState;
-    } catch {
-      return {};
+      content = await fs.readFile(this.stateFile, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+      throw new Error(`Cannot read the spend ledger ${this.stateFile}: ${(error as Error).message}`);
     }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      throw new Error(`The spend ledger ${this.stateFile} is not valid JSON; refusing to treat it as empty.`);
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error(`The spend ledger ${this.stateFile} is not a JSON object; refusing to treat it as empty.`);
+    }
+    return parsed as PersistedState;
   }
 
   private async writeState(state: PersistedState): Promise<void> {

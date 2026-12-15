@@ -13,6 +13,10 @@ vi.mock("../../src/utils/fee.js", async (importOriginal) => {
   return { ...actual, resolveDefaultFee: async () => 3_000n };
 });
 
+// The nonce comes from the chain and is recorded in ~/.aibtc: neither belongs in a unit test.
+vi.mock("../../src/transactions/builder.js", () => ({ getNextNonce: async () => 7n }));
+vi.mock("../../src/services/nonce-tracker.js", () => ({ recordNonceUsed: async () => undefined }));
+
 // Throwaway key: deterministic, never funded.
 vi.mock("../../src/services/wallet-manager.js", () => ({
   getWalletManager: () => ({

@@ -9,7 +9,7 @@ import {
 } from "@stacks/transactions";
 import { getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -213,7 +213,7 @@ Note: Dual Stacking is only available on mainnet.`,
     async ({ cycle, address, rollback }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Dual Stacking is only available on mainnet",
             network: NETWORK,
           });

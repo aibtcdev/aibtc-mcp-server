@@ -12,7 +12,7 @@ import { getWalletManager } from "../services/wallet-manager.js";
 import { psbtOutflowSats } from "../services/btc-spend.js";
 import { getSpendLimiter } from "../services/spend-limiter.js";
 import { getBtcNetwork } from "../transactions/bitcoin-builder.js";
-import { createErrorResponse, createJsonResponse } from "../utils/index.js";
+import { createErrorResponse, createJsonErrorResponse, createJsonResponse } from "../utils/index.js";
 import {
   decodePsbtBase64,
   encodePsbtBase64,
@@ -352,7 +352,8 @@ export function registerPsbtTools(server: McpServer): void {
         const outflowSats = psbtOutflowSats(tx, signedInputs, account, NETWORK);
         await getSpendLimiter().reserve([{ unit: "sats", amount: outflowSats }], account.address);
 
-        return createJsonResponse({
+        // Nothing signed is a failed call: the PSBT comes back unchanged.
+        return (signedInputs.length > 0 ? createJsonResponse : createJsonErrorResponse)({
           success: signedInputs.length > 0,
           network: NETWORK,
           signedInputs,

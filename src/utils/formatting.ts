@@ -132,6 +132,19 @@ export function createJsonResponse(data: unknown): {
 }
 
 /**
+ * A failed tool call that still returns structured JSON (an `error` or
+ * `success: false` payload with hints the agent can act on). `isError` tells
+ * the MCP client the call failed; without it a refused swap or a cancelled
+ * transaction is reported as a successful call.
+ */
+export function createJsonErrorResponse(data: unknown): {
+  content: Array<{ type: "text"; text: string }>;
+  isError: true;
+} {
+  return { ...createJsonResponse(data), isError: true };
+}
+
+/**
  * Create success response for MCP tools
  */
 export function createSuccessResponse(

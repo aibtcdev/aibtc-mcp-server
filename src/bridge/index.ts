@@ -22,8 +22,8 @@
  *   --block a,b,c          force-remove these tool names (applied last, wins)
  *   --max-spend-ustx <n>   forward to the server's SPEND_LIMIT_SESSION_USTX rail
  *   --max-spend-sats <n>   forward to the server's SPEND_LIMIT_SESSION_SATS rail
- *   --allow-env-unlock     pass AIBTC_WALLET_PASSWORD(_FILE) to the spawned server so the
- *                          model can unlock the wallet without the password (off by default)
+ *   --allow-env-unlock     pass AIBTC_WALLET_PASSWORD(_FILE) and CLIENT_MNEMONIC to the spawned
+ *                          server so the model can use the wallet without the password (off by default)
  *   --list-tools           print the exposed tool set and exit (no API key needed)
  *   --model <id>           OpenRouter model (default anthropic/claude-3.5-haiku)
  *   --network <net>        mainnet|testnet for the spawned server (default mainnet)
@@ -33,6 +33,7 @@
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { Client } from "@modelcontextprotocol/client";
 import { STATIC_ENDPOINTS } from "../endpoints/registry.js";
+import { redactSensitive } from "../utils/redact.js";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "anthropic/claude-3.5-haiku";
@@ -215,23 +216,34 @@ async function callOpenRouter(
   return message;
 }
 
+/** Environment for the spawned server. */
+export function bridgeServerEnv(
+  env: NodeJS.ProcessEnv,
+  opts: Pick<BridgeOptions, "network" | "allowEnvUnlock" | "maxSpendUstx" | "maxSpendSats">
+): Record<string, string> {
+  const serverEnv: Record<string, string> = {
+    ...(env as Record<string, string>),
+    NETWORK: opts.network,
+  };
+  // A password in the server's environment lets wallet_unlock succeed with no
+  // argument, and CLIENT_MNEMONIC is a wallet that needs no unlock at all.
+  // Under the bridge either one hands the wallet to the remote model, so they
+  // are only passed through on explicit opt-in.
+  if (!opts.allowEnvUnlock) {
+    delete serverEnv.AIBTC_WALLET_PASSWORD;
+    delete serverEnv.AIBTC_WALLET_PASSWORD_FILE;
+    delete serverEnv.CLIENT_MNEMONIC;
+  }
+  if (opts.maxSpendUstx) serverEnv.SPEND_LIMIT_SESSION_USTX = opts.maxSpendUstx;
+  if (opts.maxSpendSats) serverEnv.SPEND_LIMIT_SESSION_SATS = opts.maxSpendSats;
+  return serverEnv;
+}
+
 export async function runBridge(argv: string[]): Promise<void> {
   const opts = parseArgs(argv);
 
   // Spawn this same binary in plain server mode (no extra args -> MCP server).
-  const serverEnv: Record<string, string> = {
-    ...(process.env as Record<string, string>),
-    NETWORK: opts.network,
-  };
-  // A password in the server's environment lets wallet_unlock succeed with no
-  // argument. Under the bridge that hands the unlock to the remote model, so it
-  // is only passed through on explicit opt-in.
-  if (!opts.allowEnvUnlock) {
-    delete serverEnv.AIBTC_WALLET_PASSWORD;
-    delete serverEnv.AIBTC_WALLET_PASSWORD_FILE;
-  }
-  if (opts.maxSpendUstx) serverEnv.SPEND_LIMIT_SESSION_USTX = opts.maxSpendUstx;
-  if (opts.maxSpendSats) serverEnv.SPEND_LIMIT_SESSION_SATS = opts.maxSpendSats;
+  const serverEnv = bridgeServerEnv(process.env, opts);
 
   const transport = new StdioClientTransport({
     command: process.execPath,
@@ -305,13 +317,22 @@ export async function runBridge(argv: string[]): Promise<void> {
           });
           continue;
         }
-        let args: Record<string, unknown> = {};
+        // Arguments can carry a wallet password or mnemonic: never log them raw.
+        console.error(`-> ${name}(${redactSensitive(call.function.arguments || "{}")})`);
+        let args: Record<string, unknown>;
         try {
           args = JSON.parse(call.function.arguments || "{}");
-        } catch {
-          /* malformed JSON -> empty args */
+        } catch (err) {
+          // Calling the tool with no arguments would run something the model
+          // did not ask for: report the bad JSON back instead.
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            name,
+            content: `Tool error: arguments are not valid JSON (${(err as Error).message}). Nothing was run.`,
+          });
+          continue;
         }
-        console.error(`-> ${name}(${call.function.arguments || "{}"})`);
 
         let content: string;
         try {

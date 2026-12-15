@@ -5,7 +5,7 @@ import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.
 import { getZestProtocolService } from "../services/defi.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { ZEST_ASSETS } from "../config/contracts.js";
-import { createJsonResponse, createErrorResponse, getSbtcBalance } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse, getSbtcBalance } from "../utils/index.js";
 
 // ============================================================================
 // Constants
@@ -391,14 +391,14 @@ Default settings:
     async ({ threshold, reserve, interval }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             error: "Yield hunting only available on mainnet (Zest Protocol)",
           });
         }
 
         if (state.running) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             error: "Yield hunter is already running",
             status: getStatusObject(),
@@ -409,7 +409,7 @@ Default settings:
         try {
           await getAccount();
         } catch {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             error:
               "Wallet not unlocked. Use wallet_unlock first to enable transactions.",
@@ -480,7 +480,7 @@ Your existing Zest positions remain untouched.`,
     async () => {
       try {
         if (!state.running) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             error: "Yield hunter is not running",
           });
@@ -590,7 +590,7 @@ Changes take effect on the next check cycle.`,
         }
 
         if (changes.length === 0) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             error: "No configuration changes specified",
             currentConfig: getConfigObject(),

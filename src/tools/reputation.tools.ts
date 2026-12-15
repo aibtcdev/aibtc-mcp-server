@@ -23,7 +23,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { Erc8004Service } from "../services/erc8004.service.js";
 import { resolveFeeSetting } from "../utils/fee.js";
@@ -105,7 +105,7 @@ export function registerReputationTools(server: McpServer): void {
         const feedback = await service.getFeedback(agentId, index, callerAddress);
 
         if (!feedback) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             agentId,
             index,

@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createJsonResponse } from "../utils/index.js";
+import { createJsonErrorResponse } from "../utils/index.js";
 
 // ============================================================================
 // send_inbox_message — DEPRECATED redirect
@@ -39,7 +39,7 @@ export function registerInboxTools(server: McpServer): void {
       }),
     },
     async () => {
-      return createJsonResponse({
+      return createJsonErrorResponse({
         success: false,
         deprecated: true,
         error:

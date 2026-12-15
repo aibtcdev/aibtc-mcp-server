@@ -9,7 +9,7 @@
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { NETWORK } from "../services/x402.service.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { getHiroApi } from "../services/hiro-api.js";
@@ -337,7 +337,7 @@ Requires the wallet to be unlocked. The fee is auto-estimated.`,
         const walletAccount = getWalletManager().getAccount();
 
         if (!walletAccount) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message:
               "Wallet must be unlocked to fill a nonce gap. Use wallet_unlock first.",
@@ -353,7 +353,7 @@ Requires the wallet to be unlocked. The fee is auto-estimated.`,
         );
 
         if (result.status === "failed") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             nonce,
             error: `Broadcast failed: ${result.error}`,
@@ -412,7 +412,7 @@ Returns structured JSON with pendingSlots, sponsorMissingNonces, and summary cou
         const address = inputAddress || walletAccount?.address;
 
         if (!address) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error:
               "No address provided and no wallet is unlocked. Provide an address or unlock a wallet first.",
             pendingSlots: [],
@@ -634,14 +634,14 @@ Returns:
         const address = inputAddress || walletAccount?.address;
 
         if (!address) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error:
               "No address provided and no wallet is unlocked. Provide an address or unlock a wallet first.",
           });
         }
 
         if (!dryRun && !walletAccount) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error:
               "Wallet must be unlocked to execute heal actions. Use wallet_unlock first, or set dryRun=true to preview.",
           });
@@ -650,7 +650,7 @@ Returns:
         // Every fill and bump is signed with the unlocked wallet's key, so in
         // execute mode the gaps and head must be that wallet's own nonces.
         if (!dryRun && address !== walletAccount!.address) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: `Execute mode only heals the unlocked wallet (${walletAccount!.address}); ${address} is a different address. Use dryRun=true to inspect it.`,
           });
         }

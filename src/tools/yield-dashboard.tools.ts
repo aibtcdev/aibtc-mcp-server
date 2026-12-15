@@ -27,7 +27,7 @@ import { NETWORK } from "../services/x402.service.js";
 import { getWalletAddress } from "../services/x402.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { getStackingService } from "../services/stacking.service.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
 // ============================================================================
 // Constants
@@ -317,7 +317,7 @@ Bitflow and Stacking report apyPct: null.`,
     async () => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "yield-dashboard is mainnet-only. Set NETWORK=mainnet to use this skill.",
             network: NETWORK,
           });
@@ -415,7 +415,7 @@ Known limitations:
     async () => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "yield-dashboard is mainnet-only. Set NETWORK=mainnet to use this skill.",
             network: NETWORK,
           });
@@ -544,7 +544,7 @@ Read-only. Mainnet-only. Requires an unlocked wallet for address context.`,
     async ({ riskTolerance }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "yield-dashboard is mainnet-only. Set NETWORK=mainnet to use this skill.",
             network: NETWORK,
           });

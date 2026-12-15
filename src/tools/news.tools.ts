@@ -8,7 +8,7 @@
  */
 
 import { McpServer } from "@modelcontextprotocol/server";
-import { createJsonResponse } from "../utils/index.js";
+import { createJsonErrorResponse } from "../utils/index.js";
 import { z } from "zod";
 
 const MIGRATION_NOTE =
@@ -101,7 +101,7 @@ export function registerNewsTools(server: McpServer): void {
         inputSchema: z.object({}),
       },
       async () =>
-        createJsonResponse({
+        createJsonErrorResponse({
           success: false,
           deprecated: true,
           error: `${name} has been removed. ${MIGRATION_NOTE}`,

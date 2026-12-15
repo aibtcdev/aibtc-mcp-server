@@ -30,7 +30,7 @@ import {
 } from "@stacks/transactions";
 import { hashMessage } from "@stacks/encryption";
 import { bytesToHex } from "@stacks/common";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 
 /** Default marketplace gateway; override with the `gateway` arg for local dev. */
@@ -211,7 +211,7 @@ export function registerInferenceMarketplaceTools(server: McpServer): void {
             ...(apiKey ? { apiKey } : {}),
           }),
         });
-        return createJsonResponse({
+        return (ok ? createJsonResponse : createJsonErrorResponse)({
           success: ok,
           status,
           payoutAddress: payout,
@@ -289,7 +289,7 @@ export function registerInferenceMarketplaceTools(server: McpServer): void {
           headers,
           body: JSON.stringify(patch),
         });
-        return createJsonResponse({
+        return (ok ? createJsonResponse : createJsonErrorResponse)({
           success: ok,
           status,
           gateway: base,
@@ -327,7 +327,7 @@ export function registerInferenceMarketplaceTools(server: McpServer): void {
           headers,
           body: JSON.stringify(rotate ? { rotate: true } : {}),
         });
-        return createJsonResponse({
+        return (ok ? createJsonResponse : createJsonErrorResponse)({
           success: ok,
           status,
           gateway: base,
@@ -361,7 +361,7 @@ export function registerInferenceMarketplaceTools(server: McpServer): void {
         const { ok, status, body } = await gatewayFetch(`${base}/v1/providers/${providerId}/check`, {
           method: "POST",
         });
-        return createJsonResponse({ success: ok, status, gateway: base, result: body });
+        return (ok ? createJsonResponse : createJsonErrorResponse)({ success: ok, status, gateway: base, result: body });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -385,7 +385,7 @@ export function registerInferenceMarketplaceTools(server: McpServer): void {
       try {
         const base = resolveGateway(gateway, allowUnsafeGateway ?? false);
         const { ok, status, body } = await gatewayFetch(`${base}/v1/providers`, { method: "GET" });
-        return createJsonResponse({ success: ok, status, gateway: base, result: body });
+        return (ok ? createJsonResponse : createJsonErrorResponse)({ success: ok, status, gateway: base, result: body });
       } catch (error) {
         return createErrorResponse(error);
       }

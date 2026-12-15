@@ -145,10 +145,11 @@ export async function unlock(password?: string): Promise<void> {
   const pw = password ?? process.env.ARC_CREDS_PASSWORD;
   if (!pw) throw new Error("Password required: pass arg or set ARC_CREDS_PASSWORD");
 
-  _password = pw;
   if (await fileExists(getStoreFile())) {
     _store = await load(pw);
+    _password = pw;
   } else {
+    _password = pw;
     _store = emptyStore();
     await save();
   }

@@ -83,4 +83,27 @@ describe("redactSensitive", () => {
     expect(output).toContain('"email":"test@example.com"');
     expect(output).toContain('"mnemonic":"[REDACTED]"');
   });
+
+  it.each(["oldPassword", "newPassword", "walletPassword", "apiKey", "x-api-key", "Authorization"])(
+    "should redact %s",
+    (key) => {
+      expect(redactSensitive(JSON.stringify({ [key]: "s3cret", keep: "me" }))).toBe(
+        `{"${key}":"[REDACTED]","keep":"me"}`
+      );
+    }
+  );
+
+  it("should redact a value containing an escaped quote in full", () => {
+    expect(redactSensitive('{"password":"a\\"b","x":1}')).toBe('{"password":"[REDACTED]","x":1}');
+  });
+
+  it("should redact a seed phrase under any field name", () => {
+    const phrase = Array(24).fill("abandon").join(" ");
+    expect(redactSensitive(JSON.stringify({ words: phrase }))).toBe('{"words":"[REDACTED]"}');
+  });
+
+  it("should leave ordinary prose alone", () => {
+    const text = "the wallet that was active when the server started could not be found here today again";
+    expect(redactSensitive(text)).toBe(text);
+  });
 });
