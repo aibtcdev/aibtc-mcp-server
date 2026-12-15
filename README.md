@@ -495,7 +495,7 @@ Zest v2. Supports 6 assets: wSTX, sBTC, stSTX, USDC, USDH, stSTXbtc
 
 DEX aggregator that routes trades across multiple liquidity sources.
 
-> **Units:** Bitflow tools default to **human units** (`amountUnit: "human"`). Pass `"2"` to swap 2 STX, not `"2000000"`. Set `amountUnit: "base"` only when working with raw on-chain integers. See [Units & Decimals guide](skill/references/stacks-defi.md#units--decimals-bitflow--defi) for details and common pitfalls.
+> **Units:** Bitflow tools default to **human units** (`amountUnit: "human"`). Pass `"2"` to swap 2 STX, not `"2000000"`. Set `amountUnit: "base"` only when working with raw on-chain integers. See [Units & Decimals](docs/TOOLS.md#units--decimals) for details and common pitfalls.
 
 | Tool | Description |
 |------|-------------|
@@ -705,40 +705,6 @@ For automated setups where Claude needs immediate wallet access, add the `CLIENT
 
 This bypasses the wallet creation flow - Claude has immediate access to transact.
 
-## Agent Skill
-
-This package includes an [Agent Skills](https://agentskills.io) compatible skill that teaches any LLM how to use the Bitcoin wallet capabilities effectively.
-
-### What is it?
-
-The `aibtc-bitcoin-wallet` skill provides:
-- Structured workflows for Bitcoin L1 operations (balance, send, fees)
-- Reference guides for Pillar smart wallets and Stacks L2 DeFi
-- LLM-agnostic instructions that work with Claude Code, Cursor, Codex, and 20+ other tools
-
-### Using the Skill
-
-The skill is automatically included when you install the MCP server. Find it at:
-- **Local**: `node_modules/@aibtc/mcp-server/skill/SKILL.md`
-- **ClawHub**: [clawhub.ai/skills](https://www.clawhub.ai/skills) - search for `aibtc-bitcoin-wallet`
-
-### Skill Structure
-
-```
-skill/
-├── SKILL.md                        # Bitcoin L1 core workflows
-├── README.md                       # Install and usage notes for the skill
-└── references/
-    ├── at-stake.md                 # El Salvador prediction market & side legions
-    ├── genesis-lifecycle.md        # Agent registration & check-in
-    ├── inscription-workflow.md     # Bitcoin inscription guide
-    ├── pillar-wallet.md            # Pillar smart wallet guide
-    ├── stacks-defi.md              # Stacks L2 / DeFi operations
-    ├── taskmarket.md               # TaskMarket work marketplace (Base, read-only)
-    ├── troubleshooting.md          # Common issues and solutions
-    └── x402-inbox.md               # x402 inbox messaging
-```
-
 ## Development
 
 ```bash
@@ -757,14 +723,11 @@ This repo uses [Release Please](https://github.com/googleapis/release-please) fo
 2. Release Please creates a Release PR with changelog
 3. Merge the Release PR to publish
 
-### Repository Secrets (Maintainers)
+Publishing to npm uses a Trusted Publisher (OIDC) from the release workflow; no repository secret is needed.
 
-| Secret | Description |
-|--------|-------------|
-| `NPM_TOKEN` | npm publish token for @aibtc scope |
-| `CLAWHUB_API_TOKEN` | ClawHub API token for skill publishing |
+### Skills
 
-To obtain a ClawHub API token, visit [clawhub.ai](https://www.clawhub.ai) and create an account.
+Agent skills for these tools live in [aibtcdev/skills](https://github.com/aibtcdev/skills). This package ships none: every MCP client already receives the server instructions and each tool's description.
 
 ## License
 

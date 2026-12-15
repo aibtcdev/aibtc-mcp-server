@@ -21,8 +21,7 @@
   "files": [
     "dist",
     "!dist/**/*.map",
-    "README.md",
-    "skill"
+    "README.md"
   ],
   "engines": {
     "node": ">=22"
@@ -38,9 +37,7 @@
     "blockchain",
     "crypto",
     "payments",
-    "aibtc",
-    "agent-skills",
-    "clawhub"
+    "aibtc"
   ],
   "author": "aibtcdev",
   "repository": {
