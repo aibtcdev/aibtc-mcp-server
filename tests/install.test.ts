@@ -110,6 +110,38 @@ describe("CLI --install for Antigravity", () => {
     });
   });
 
+  it("handles an empty 0-byte ~/.gemini/config/mcp_config.json (fresh Antigravity setup)", async () => {
+    const configPath = path.join(tmpHome, ".gemini", "config", "mcp_config.json");
+    await fs.mkdir(path.dirname(configPath), { recursive: true });
+    await fs.writeFile(configPath, "");
+
+    await runInstallCli(["--antigravity"], tmpHome);
+
+    const written = JSON.parse(await fs.readFile(configPath, "utf8"));
+    expect(written.mcpServers.aibtc).toEqual({
+      command: "npx",
+      args: ["-y", "@aibtc/mcp-server@latest"],
+      env: {
+        NETWORK: "mainnet",
+        AIBTC_TOOLS: "core",
+      },
+    });
+  });
+
+  it("keeps Claude Code (~/.claude.json) working independently alongside Antigravity", async () => {
+    await runInstallCli([], tmpHome);
+    await runInstallCli(["--antigravity"], tmpHome);
+
+    const claudeConfig = JSON.parse(
+      await fs.readFile(path.join(tmpHome, ".claude.json"), "utf8")
+    );
+    const agyConfig = JSON.parse(
+      await fs.readFile(path.join(tmpHome, ".gemini", "config", "mcp_config.json"), "utf8")
+    );
+
+    expect(claudeConfig.mcpServers.aibtc).toEqual(agyConfig.mcpServers.aibtc);
+  });
+
   it("refuses to overwrite invalid JSON in ~/.gemini/config/mcp_config.json", async () => {
     const configPath = path.join(tmpHome, ".gemini", "config", "mcp_config.json");
     await fs.mkdir(path.dirname(configPath), { recursive: true });

@@ -56,6 +56,9 @@ async function readJsonConfig(filePath: string): Promise<Record<string, unknown>
     }
     throw error;
   }
+  if (!content.trim()) {
+    return {}; // Empty file (e.g. Antigravity initializes a 0-byte mcp_config.json)
+  }
   try {
     return JSON.parse(content);
   } catch {
