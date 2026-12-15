@@ -26,6 +26,9 @@ afterAll(async () => {
 });
 
 const legacy = () => mod.derivePillarKeyPassword("pillar-direct-default");
+// What every default install used after #776: the public API key from src/config/pillar.ts.
+const PUBLIC_API_KEY = "jc_b058d7f2e0976bd4ee34be3e5c7ba7ebe45289c55d3f5e45f666ebc14b7ebfd0";
+const publicKeyPassword = () => mod.derivePillarKeyPassword(PUBLIC_API_KEY);
 
 describe("Pillar signing-key password", () => {
   it("without PILLAR_API_KEY uses a stable, owner-only per-machine secret, not the public default", async () => {
@@ -53,6 +56,31 @@ describe("Pillar signing-key password", () => {
     await keys.exportKey(keyId, await mod.currentPillarKeyPassword(""));
     expect(await mod.unlockPillarKey(keyId, "")).toEqual({ migrated: false });
     keys.lock();
+  });
+
+  it("the public default API key is not a secret: it is never the current password", async () => {
+    const config = await import("../../src/config/pillar.js");
+    expect(config.PILLAR_PUBLIC_API_KEY).toBe(PUBLIC_API_KEY);
+    expect(config.PILLAR_API_KEY).toBe(PUBLIC_API_KEY);
+    // What the tools pass in when the variable is unset.
+    expect(config.PILLAR_USER_API_KEY).toBe("");
+    expect(await mod.currentPillarKeyPassword(config.PILLAR_USER_API_KEY)).not.toBe(publicKeyPassword());
+    expect(await mod.currentPillarKeyPassword(PUBLIC_API_KEY)).toBe(await mod.currentPillarKeyPassword(""));
+  });
+
+  it("re-encrypts a key stored under the public default API key", async () => {
+    const { keyId } = await keys.generateKey(publicKeyPassword(), "pending");
+    keys.lock();
+    expect(await mod.unlockPillarKey(keyId, "")).toEqual({ migrated: true });
+    keys.lock();
+    await expect(keys.exportKey(keyId, publicKeyPassword())).rejects.toThrow(/Invalid password/);
+    await keys.exportKey(keyId, await mod.currentPillarKeyPassword(""));
+  });
+
+  it("the tools derive the key password from PILLAR_USER_API_KEY", async () => {
+    const source = await readFile(path.resolve("src/tools/pillar-direct.tools.ts"), "utf8");
+    expect(source).not.toMatch(/PillarKey(Password)?\([^)]*\bPILLAR_API_KEY\b/);
+    expect(source.match(/PILLAR_USER_API_KEY\)/g)?.length).toBe(4);
   });
 
   it("still unlocks a key created before PILLAR_API_KEY was set", async () => {

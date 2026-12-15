@@ -8,10 +8,12 @@
  * password (see utils/encryption.ts).
  *
  * Older releases (and aibtcdev/skills, which shares ~/.aibtc/signing-keys)
- * used the public constant "pillar-direct-default" when PILLAR_API_KEY was not
- * set, so anyone holding a copy of the keystore could decrypt it. Keys still
- * encrypted that way are re-encrypted under the current password the first
- * time they are unlocked.
+ * derived the password from a public constant when PILLAR_API_KEY was not set:
+ * first "pillar-direct-default", later the public default Pillar API key (the
+ * config's fallback was passed in as if it were the user's key). Anyone holding
+ * a copy of such a keystore could decrypt it. Keys still encrypted that way are
+ * re-encrypted under the current password the first time they are unlocked.
+ * Callers pass PILLAR_USER_API_KEY ("" when the variable is unset).
  *
  * Keep this in sync with aibtcdev/skills' copy (src/lib/services/pillar-key-password.ts):
  * both tools must derive the same password from the same secret file.
@@ -20,9 +22,11 @@ import crypto from "crypto";
 import { promises as fs } from "fs";
 import os from "os";
 import path from "path";
+import { PILLAR_PUBLIC_API_KEY } from "../config/pillar.js";
 import { getSigningKeyService } from "./signing-key.service.js";
 
-const LEGACY_DEFAULT_SECRET = "pillar-direct-default";
+/** Public constants older releases derived the password from. */
+const LEGACY_PUBLIC_SECRETS = ["pillar-direct-default", PILLAR_PUBLIC_API_KEY];
 
 function secretFilePath(): string {
   return path.join(os.homedir(), ".aibtc", "pillar-signing-secret");
@@ -64,19 +68,21 @@ async function readOrCreateMachineSecret(): Promise<string> {
 
 /** The password new Pillar keys are stored under. */
 export async function currentPillarKeyPassword(apiKey: string): Promise<string> {
-  return derivePillarKeyPassword(apiKey || (await readOrCreateMachineSecret()));
+  // A public constant is never a secret, whoever passes it in.
+  const secret = LEGACY_PUBLIC_SECRETS.includes(apiKey) ? "" : apiKey;
+  return derivePillarKeyPassword(secret || (await readOrCreateMachineSecret()));
 }
 
 /**
  * Passwords to try when unlocking, current first. Includes the per-machine
  * secret even when PILLAR_API_KEY is set (a key created before the key was
- * configured), and the legacy public default.
+ * configured), and the legacy public defaults.
  */
-async function candidatePasswords(apiKey: string): Promise<{ current: string; legacy: string; all: string[] }> {
+async function candidatePasswords(apiKey: string): Promise<{ current: string; legacy: string[]; all: string[] }> {
   const current = await currentPillarKeyPassword(apiKey);
   const machine = apiKey ? await readMachineSecret() : null;
-  const legacy = derivePillarKeyPassword(LEGACY_DEFAULT_SECRET);
-  const all = [current, ...(machine ? [derivePillarKeyPassword(machine)] : []), legacy];
+  const legacy = LEGACY_PUBLIC_SECRETS.map(derivePillarKeyPassword);
+  const all = [current, ...(machine ? [derivePillarKeyPassword(machine)] : []), ...legacy];
   return { current, legacy, all: [...new Set(all)] };
 }
 
@@ -94,8 +100,8 @@ export async function unlockPillarKey(keyId: string, apiKey: string): Promise<{ 
     } catch {
       continue;
     }
-    if (password === legacy && current !== legacy) {
-      await keyService.changePassword(keyId, legacy, current);
+    if (password !== current && legacy.includes(password)) {
+      await keyService.changePassword(keyId, password, current);
       return { migrated: true };
     }
     return { migrated: false };
