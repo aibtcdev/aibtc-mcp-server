@@ -3,10 +3,17 @@ import {
   wrapAxiosWithPayment,
   decodePaymentRequired,
   decodePaymentResponse,
+  networkFromCAIP2,
   X402_HEADERS,
   type StacksAccount,
 } from "x402-stacks";
-import { createApiClient, getAccount, isSponsoredRequirement, NETWORK } from "./x402.service.js";
+import {
+  createApiClient,
+  detectTokenType,
+  getAccount,
+  isSponsoredRequirement,
+  NETWORK,
+} from "./x402.service.js";
 import { getSpendLimiter } from "./spend-limiter.js";
 import { X402_SENSITIVE_HEADERS } from "../utils/x402-protocol.js";
 
@@ -31,15 +38,55 @@ export type X402PostResult =
  * (the interceptor's "402 after payment was sent").
  */
 export function paymentWasSent(error: unknown): boolean {
-  const carried = (e: unknown): boolean => {
-    const headers = (e as { config?: { headers?: unknown } } | undefined)?.config?.headers;
-    if (!headers || typeof headers !== "object") return false;
-    const wanted = X402_HEADERS.PAYMENT_SIGNATURE.toLowerCase();
-    return Object.entries(headers).some(
-      ([name, value]) => name.toLowerCase() === wanted && value != null
+  return carriedPayment(error) || carriedPayment((error as { cause?: unknown } | undefined)?.cause);
+}
+
+/** True when the request behind this error held the payment-signature header. */
+function carriedPayment(error: unknown): boolean {
+  const headers = (error as { config?: { headers?: unknown } } | undefined)?.config?.headers;
+  if (!headers || typeof headers !== "object") return false;
+  const wanted = X402_HEADERS.PAYMENT_SIGNATURE.toLowerCase();
+  return Object.entries(headers).some(
+    ([name, value]) => name.toLowerCase() === wanted && value != null
+  );
+}
+
+/**
+ * The option the x402-stacks interceptor signs: the first one on this Stacks
+ * network (its `selectPaymentOption`). The probe must pick by the same rule,
+ * or the amount checked and booked is not the amount signed.
+ */
+function sdkPaymentOption(accepts: X402Accept[]): X402Accept | undefined {
+  return accepts.find((option) => {
+    if (typeof option?.network !== "string" || !option.network.startsWith("stacks:")) return false;
+    try {
+      return networkFromCAIP2(option.network) === NETWORK;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Throws unless a 402 the interceptor is about to sign asks for exactly what
+ * the probe quoted. The interceptor reads its own, second 402 and signs that
+ * one, so without this an endpoint could quote 1 sat to the probe and any
+ * amount, asset or recipient to the paying request.
+ */
+export function assertSameRequirement(probed: X402Accept, offered: X402Accept | undefined): void {
+  if (!offered) {
+    throw new Error("x402 payment refused: the payment request no longer offers this network.");
+  }
+  const changed: string[] = (["amount", "asset", "payTo", "network"] as const).filter(
+    (field) => String(offered[field]) !== String(probed[field])
+  );
+  if (offered.extra?.feePayer !== probed.extra?.feePayer) changed.push("extra.feePayer");
+  if (changed.length > 0) {
+    throw new Error(
+      `x402 payment refused: the endpoint changed its payment request between the quote and the payment ` +
+        `(${changed.join(", ")}). Nothing was signed.`
     );
-  };
-  return carried(error) || carried((error as { cause?: unknown } | undefined)?.cause);
+  }
 }
 
 /**
@@ -90,7 +137,7 @@ export async function postWithX402Payment(options: {
   if (!paymentRequired?.accepts?.length) {
     throw new Error("402 response missing or empty payment-required header");
   }
-  const accept = paymentRequired.accepts[0];
+  const accept = sdkPaymentOption(paymentRequired.accepts) ?? paymentRequired.accepts[0];
 
   const sponsored = isSponsoredRequirement(accept.extra);
 
@@ -100,6 +147,10 @@ export async function postWithX402Payment(options: {
   // The SDK signs a sponsored (fee 0) transfer only when the requirement names
   // a fee payer; `sponsored: true` without one is signed by createApiClient.
   if (sponsored && typeof accept.extra?.feePayer === "string") {
+    // This path books the amount in the sats ledger, so it must be sBTC.
+    if (detectTokenType(accept.asset) !== "sBTC") {
+      throw new Error(`Sponsored x402 payment refused: asset ${accept.asset} is not sBTC.`);
+    }
     const account = await getAccount();
     // The amount is a signed sBTC spend: book it before signing.
     const spendLimiter = getSpendLimiter();
@@ -115,8 +166,24 @@ export async function postWithX402Payment(options: {
     };
     // x402-stacks is CJS, so its AxiosInstance comes from axios' .d.cts
     // types; ours comes from .d.ts. Same runtime object, different type.
+    const instance = axios.create({ timeout: timeoutMs, sensitiveHeaders: X402_SENSITIVE_HEADERS });
+    // Registered before the SDK's interceptor, so it sees each 402 first and
+    // the SDK only ever signs a requirement equal to the one checked and booked.
+    instance.interceptors.response.use(undefined, (error: unknown) => {
+      const response = (error as { response?: AxiosResponse }).response;
+      // A 402 to the request that already carried the payment is the SDK's to
+      // report ("payment failed"); nothing more gets signed after it.
+      if (response?.status === 402 && !carriedPayment(error)) {
+        const header = response.headers[X402_HEADERS.PAYMENT_REQUIRED];
+        const offered =
+          decodePaymentRequired(typeof header === "string" ? header : null) ??
+          (response.data as { accepts?: X402Accept[] } | undefined);
+        assertSameRequirement(accept, sdkPaymentOption(offered?.accepts ?? []));
+      }
+      return Promise.reject(error);
+    });
     const api = wrapAxiosWithPayment(
-      axios.create({ timeout: timeoutMs, sensitiveHeaders: X402_SENSITIVE_HEADERS }) as unknown as Parameters<typeof wrapAxiosWithPayment>[0],
+      instance as unknown as Parameters<typeof wrapAxiosWithPayment>[0],
       stacksAccount
     );
     try {
