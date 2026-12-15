@@ -56,6 +56,9 @@ async function readJsonConfig(filePath: string): Promise<Record<string, unknown>
     }
     throw error;
   }
+  if (!content.trim()) {
+    return {}; // Empty file (e.g. Antigravity initializes a 0-byte mcp_config.json)
+  }
   try {
     return JSON.parse(content);
   } catch {
@@ -84,8 +87,8 @@ function serverEntry(env: Record<string, string>): Record<string, unknown> {
   };
 }
 
-// Most clients (Claude Code, Claude Desktop, Cursor, Windsurf, Gemini CLI) use
-// the same `{ "mcpServers": { "aibtc": {...} } }` JSON shape.
+// Most clients (Claude Code, Claude Desktop, Cursor, Windsurf, Gemini CLI,
+// Antigravity) use the same `{ "mcpServers": { "aibtc": {...} } }` JSON shape.
 async function writeMcpServersJson(configPath: string, env: Record<string, string>): Promise<void> {
   const config = await readJsonConfig(configPath);
   const servers = (config.mcpServers ??= {}) as Record<string, unknown>;
@@ -146,6 +149,7 @@ async function writeCodexToml(configPath: string, env: Record<string, string>): 
 
 interface InstallTarget {
   flag: string | null; // null = default target (Claude Code)
+  aliases?: readonly string[];
   label: string;
   configPath: () => string;
   write: (configPath: string, env: Record<string, string>) => Promise<void>;
@@ -182,6 +186,14 @@ const INSTALL_TARGETS: InstallTarget[] = [
     restart: "Restart the Gemini CLI",
   },
   {
+    flag: "--antigravity",
+    aliases: ["--agy"],
+    label: "Antigravity",
+    configPath: () => path.join(os.homedir(), ".gemini", "config", "mcp_config.json"),
+    write: writeMcpServersJson,
+    restart: "Restart Antigravity (or run /mcp in the CLI to verify)",
+  },
+  {
     flag: "--vscode",
     label: "VS Code",
     configPath: () => path.join(process.cwd(), ".vscode", "mcp.json"),
@@ -204,8 +216,13 @@ const INSTALL_TARGETS: InstallTarget[] = [
   },
 ];
 
+function matchesInstallTarget(target: InstallTarget, argv: readonly string[]): boolean {
+  if (!target.flag) return false;
+  return argv.includes(target.flag) || (target.aliases?.some((alias) => argv.includes(alias)) ?? false);
+}
+
 function resolveInstallTarget(): InstallTarget {
-  const matched = INSTALL_TARGETS.filter((t) => t.flag && process.argv.includes(t.flag));
+  const matched = INSTALL_TARGETS.filter((t) => matchesInstallTarget(t, process.argv));
   if (matched.length > 1) {
     console.warn(
       `⚠️  Multiple client flags passed (${matched.map((t) => t.flag).join(", ")}); using ${matched[0].label}.`,
