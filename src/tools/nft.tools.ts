@@ -125,14 +125,16 @@ export function registerNftTools(server: McpServer): void {
     async ({ contractId, tokenId }) => {
       try {
         const nftService = getNftService(NETWORK);
-        const walletAddress = await getWalletAddress();
-        const owner = await nftService.getOwner(contractId, tokenId, walletAddress);
+        // A read-only call only needs some principal as sender: the deployer
+        // does, so this works without a wallet.
+        const owner = await nftService.getOwner(contractId, tokenId, contractId.split(".")[0]);
 
         return createJsonResponse({
           contractId,
           tokenId,
           network: NETWORK,
-          owner: owner || "Unknown",
+          // null: the token does not exist or has no owner.
+          owner,
         });
       } catch (error) {
         return createErrorResponse(error);
