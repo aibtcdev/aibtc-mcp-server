@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getAlexDexService, getZestProtocolService } from "../services/defi.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
 export function registerDefiTools(server: McpServer): void {
   // ==========================================================================
@@ -29,7 +29,7 @@ Note: ALEX DEX is only available on mainnet.`,
     async ({ tokenX, tokenY, amountIn }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "ALEX DEX is only available on mainnet",
             network: NETWORK,
           });
@@ -84,7 +84,7 @@ Note: ALEX DEX is only available on mainnet.`,
     async ({ tokenX, tokenY, amountIn, minAmountOut }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "ALEX DEX is only available on mainnet",
             network: NETWORK,
           });
@@ -135,7 +135,7 @@ Note: ALEX DEX is only available on mainnet.`,
     async ({ tokenX, tokenY }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "ALEX DEX is only available on mainnet",
             network: NETWORK,
           });
@@ -146,7 +146,7 @@ Note: ALEX DEX is only available on mainnet.`,
         const poolInfo = await alexService.getPoolInfo(tokenX, tokenY, walletAddress);
 
         if (!poolInfo) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Pool not found or no liquidity",
             tokenX,
             tokenY,
@@ -186,7 +186,7 @@ Note: ALEX DEX is only available on mainnet.`,
     async ({ limit }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "ALEX DEX is only available on mainnet",
             network: NETWORK,
           });
@@ -234,7 +234,7 @@ Note: Zest Protocol is only available on mainnet.`,
     async () => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Zest Protocol is only available on mainnet",
             network: NETWORK,
           });
@@ -282,7 +282,7 @@ Note: Zest Protocol is only available on mainnet.`,
     async ({ asset, address }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Zest Protocol is only available on mainnet",
             network: NETWORK,
           });
@@ -335,7 +335,7 @@ Note: Zest Protocol is only available on mainnet.`,
     async ({ asset, amount }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Zest Protocol is only available on mainnet",
             network: NETWORK,
           });
@@ -383,7 +383,7 @@ Note: Amount is in zToken shares. Zest Protocol is only available on mainnet.`,
     async ({ asset, amount }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Zest Protocol is only available on mainnet",
             network: NETWORK,
           });
@@ -430,7 +430,7 @@ Note: Zest Protocol is only available on mainnet.`,
     async ({ asset, amount }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Zest Protocol is only available on mainnet",
             network: NETWORK,
           });
@@ -477,7 +477,7 @@ Mainnet only.`,
     async ({ asset, amount }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Zest Protocol is only available on mainnet",
             network: NETWORK,
           });
@@ -525,7 +525,7 @@ Note: Zest Protocol is only available on mainnet.`,
     async ({ asset, amount, onBehalfOf }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Zest Protocol is only available on mainnet",
             network: NETWORK,
           });

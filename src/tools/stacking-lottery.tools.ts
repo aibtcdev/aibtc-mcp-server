@@ -12,7 +12,7 @@ import { getAccount, NETWORK } from "../services/x402.service.js";
 import { getHiroApi, isNotFoundError } from "../services/hiro-api.js";
 import { callContract } from "../transactions/builder.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
 // ---------------------------------------------------------------------------
 // Constants — mirrored from the stackspot skill
@@ -131,7 +131,7 @@ Note: Stackspot is only available on mainnet.`,
     async () => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stackspot is only available on mainnet",
             network: NETWORK,
           });
@@ -203,7 +203,7 @@ Note: Stackspot is only available on mainnet.`,
     async ({ contractName }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stackspot is only available on mainnet",
             network: NETWORK,
           });
@@ -274,7 +274,7 @@ Note: Stackspot is only available on mainnet.`,
     async ({ contractName, amount }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stackspot is only available on mainnet",
             network: NETWORK,
           });
@@ -284,12 +284,12 @@ Note: Stackspot is only available on mainnet.`,
         try {
           amountBigInt = BigInt(amount);
         } catch {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: `Invalid amount "${amount}": must be a whole number in micro-STX (e.g., "1000000" for 1 STX)`,
           });
         }
         if (amountBigInt <= 0n) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "amount must be a positive integer in micro-STX",
           });
         }
@@ -303,7 +303,7 @@ Note: Stackspot is only available on mainnet.`,
         if (knownPot) {
           const minUstx = BigInt(knownPot.minAmountStx) * 1_000_000n;
           if (amountBigInt < minUstx) {
-            return createJsonResponse({
+            return createJsonErrorResponse({
               error: `amount ${amount} is below the minimum for ${parsed.contractName}: ${minUstx} micro-STX (${knownPot.minAmountStx} STX)`,
               minimumUstx: minUstx.toString(),
               minimumStx: knownPot.minAmountStx,
@@ -368,7 +368,7 @@ Note: Stackspot is only available on mainnet.`,
     async ({ contractName }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stackspot is only available on mainnet",
             network: NETWORK,
           });
@@ -433,7 +433,7 @@ Note: Stackspot is only available on mainnet.`,
     async ({ contractName }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stackspot is only available on mainnet",
             network: NETWORK,
           });
@@ -499,7 +499,7 @@ Note: Stackspot is only available on mainnet.`,
     async ({ contractName }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stackspot is only available on mainnet",
             network: NETWORK,
           });

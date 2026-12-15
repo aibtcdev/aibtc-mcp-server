@@ -6,7 +6,7 @@
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { checkRelayHealth, formatRelayHealthStatus, attemptRbf, attemptFillGaps } from "../utils/relay-health.js";
 import { NETWORK } from "../services/x402.service.js";
 import { getWalletManager } from "../services/wallet-manager.js";
@@ -91,7 +91,7 @@ share the txids and nonces from check_relay_health with the AIBTC team.`,
         // Local nonce resync — no relay call needed.
         if (action === "resync-local-nonce") {
           if (!walletAccount) {
-            return createJsonResponse({
+            return createJsonErrorResponse({
               action,
               success: false,
               message: "Wallet must be unlocked to resync the local nonce counter. Use wallet_unlock first.",

@@ -4,7 +4,7 @@ import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.
 import { getBitflowService, type BitflowService } from "../services/bitflow.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 
 const HIGH_IMPACT_THRESHOLD = 0.05; // 5%
 
@@ -258,7 +258,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ baseCurrency, targetCurrency }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -269,7 +269,7 @@ Note: Bitflow is only available on mainnet.`,
         if (baseCurrency && targetCurrency) {
           const ticker = await bitflowService.getTickerByPair(baseCurrency, targetCurrency);
           if (!ticker) {
-            return createJsonResponse({
+            return createJsonErrorResponse({
               error: "Trading pair not found",
               baseCurrency,
               targetCurrency,
@@ -314,7 +314,7 @@ Note: Bitflow is only available on mainnet.`,
     async () => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -351,7 +351,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ tokenId }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -396,7 +396,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ tokenX, tokenY, amountIn, amountUnit }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -458,7 +458,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ tokenX, tokenY }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -523,7 +523,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ tokenX, tokenY, amountIn, amountUnit, slippageTolerance, fee, confirmHighImpact }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -542,7 +542,7 @@ Note: Bitflow is only available on mainnet.`,
         const quote = await bitflowService.getSwapQuote(tokenX, tokenY, normalizedAmountIn);
         const impact = quote.priceImpact;
         if (impact && impact.combinedImpact > HIGH_IMPACT_THRESHOLD && !confirmHighImpact) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "High price impact swap requires explicit confirmation",
             message: `This swap has ${impact.combinedImpactPct} price impact (${impact.severity}). Set confirmHighImpact=true to proceed.`,
             amountMetadata,
@@ -609,7 +609,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ stacksAddress }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -663,7 +663,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ contractIdentifier, actionType, fundingTokens, actionAmount, minReceivedAmount, autoAdjust }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -718,7 +718,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ orderId }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -755,7 +755,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ orderId }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });
@@ -796,7 +796,7 @@ Note: Bitflow is only available on mainnet.`,
     async ({ stacksAddress }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Bitflow is only available on mainnet",
             network: NETWORK,
           });

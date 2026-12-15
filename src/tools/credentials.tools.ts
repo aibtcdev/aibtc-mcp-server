@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import credentials from "../services/credentials.js";
 
 /**
@@ -140,7 +140,7 @@ export function registerCredentialsTools(server: McpServer): void {
         await ensureUnlocked();
         const deleted = await credentials.del(service, key);
 
-        return createJsonResponse({
+        return (deleted ? createJsonResponse : createJsonErrorResponse)({
           success: deleted,
           service,
           key,

@@ -21,7 +21,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { getAccount, getWalletAddress } from "../services/x402.service.js";
 import { callContract } from "../transactions/builder.js";
 import {
@@ -146,7 +146,7 @@ Note: Stacks Market is only available on mainnet.`,
     async ({ limit, status, category, featured }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -191,7 +191,7 @@ Note: Stacks Market is only available on mainnet.`,
     async ({ query, limit }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -231,7 +231,7 @@ Note: Stacks Market is only available on mainnet.`,
     async ({ market_id }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -275,7 +275,7 @@ Note: Stacks Market is only available on mainnet.`,
     async ({ market_id, shares, side }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -332,7 +332,7 @@ Note: Stacks Market is only available on mainnet.`,
     async ({ market_id, shares, side }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -394,7 +394,7 @@ Requires an unlocked wallet. Only available on mainnet.`,
     async ({ market_id, shares, target_cap_ustx, max_cost_ustx }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -467,7 +467,7 @@ Requires an unlocked wallet. Only available on mainnet.`,
     async ({ market_id, shares, target_cap_ustx, max_cost_ustx }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -535,7 +535,7 @@ Requires an unlocked wallet. Only available on mainnet.`,
     async ({ market_id, shares, min_proceeds_ustx }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -602,7 +602,7 @@ Requires an unlocked wallet. Only available on mainnet.`,
     async ({ market_id, shares, min_proceeds_ustx }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -660,7 +660,7 @@ Requires an unlocked wallet. Only available on mainnet.`,
     async ({ market_id }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });
@@ -719,7 +719,7 @@ Note: Stacks Market is only available on mainnet.`,
     async ({ market_id, address }) => {
       try {
         if (NETWORK !== "mainnet") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Stacks Market is only available on mainnet",
             network: NETWORK,
           });

@@ -4,7 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 // MCP creates intent → Opens frontend → Frontend handles signing → MCP polls for result
 import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { MAINNET_CONTRACTS } from "../config/contracts.js";
@@ -161,21 +161,21 @@ export function registerPillarTools(server: McpServer): void {
         }
 
         if (result.status === "failed") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: result.error || "Failed to connect. Make sure you're logged into Pillar.",
           });
         }
 
         if (result.status === "cancelled") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Connection cancelled.",
           });
         }
 
         // Timeout
-        return createJsonResponse({
+        return createJsonErrorResponse({
           success: false,
           message: "Timed out waiting for connection. Please try again.",
         });
@@ -247,7 +247,7 @@ export function registerPillarTools(server: McpServer): void {
         // Get wallet address from session
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -286,21 +286,21 @@ export function registerPillarTools(server: McpServer): void {
         }
 
         if (result.status === "cancelled") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Transaction was cancelled by user.",
           });
         }
 
         if (result.status === "failed") {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: `Transaction failed: ${result.error || "Unknown error"}`,
           });
         }
 
         // Timeout
-        return createJsonResponse({
+        return createJsonErrorResponse({
           success: false,
           message: "Timed out waiting for transaction. Check the frontend to see if it completed.",
           opId,
@@ -332,7 +332,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -364,14 +364,14 @@ export function registerPillarTools(server: McpServer): void {
         }
 
         if (result.status === "cancelled") {
-          return createJsonResponse({ success: false, message: "Deposit cancelled." });
+          return createJsonErrorResponse({ success: false, message: "Deposit cancelled." });
         }
 
         if (result.status === "failed") {
-          return createJsonResponse({ success: false, message: `Deposit failed: ${result.error || "Unknown error"}` });
+          return createJsonErrorResponse({ success: false, message: `Deposit failed: ${result.error || "Unknown error"}` });
         }
 
-        return createJsonResponse({ success: false, message: "Timed out waiting for deposit.", opId });
+        return createJsonErrorResponse({ success: false, message: "Timed out waiting for deposit.", opId });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -393,7 +393,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -420,14 +420,14 @@ export function registerPillarTools(server: McpServer): void {
         }
 
         if (result.status === "cancelled") {
-          return createJsonResponse({ success: false, message: "Add admin cancelled." });
+          return createJsonErrorResponse({ success: false, message: "Add admin cancelled." });
         }
 
         if (result.status === "failed") {
-          return createJsonResponse({ success: false, message: `Add admin failed: ${result.error || "Unknown error"}` });
+          return createJsonErrorResponse({ success: false, message: `Add admin failed: ${result.error || "Unknown error"}` });
         }
 
-        return createJsonResponse({ success: false, message: "Timed out waiting for add admin.", opId });
+        return createJsonErrorResponse({ success: false, message: "Timed out waiting for add admin.", opId });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -450,7 +450,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -477,14 +477,14 @@ export function registerPillarTools(server: McpServer): void {
         }
 
         if (result.status === "cancelled") {
-          return createJsonResponse({ success: false, message: "Supply cancelled." });
+          return createJsonErrorResponse({ success: false, message: "Supply cancelled." });
         }
 
         if (result.status === "failed") {
-          return createJsonResponse({ success: false, message: `Supply failed: ${result.error || "Unknown error"}` });
+          return createJsonErrorResponse({ success: false, message: `Supply failed: ${result.error || "Unknown error"}` });
         }
 
-        return createJsonResponse({ success: false, message: "Timed out waiting for supply.", opId });
+        return createJsonErrorResponse({ success: false, message: "Timed out waiting for supply.", opId });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -507,7 +507,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -532,14 +532,14 @@ export function registerPillarTools(server: McpServer): void {
         }
 
         if (result.status === "cancelled") {
-          return createJsonResponse({ success: false, message: "Auto-compound setup cancelled." });
+          return createJsonErrorResponse({ success: false, message: "Auto-compound setup cancelled." });
         }
 
         if (result.status === "failed") {
-          return createJsonResponse({ success: false, message: `Auto-compound setup failed: ${result.error || "Unknown error"}` });
+          return createJsonErrorResponse({ success: false, message: `Auto-compound setup failed: ${result.error || "Unknown error"}` });
         }
 
-        return createJsonResponse({ success: false, message: "Timed out waiting for auto-compound setup.", opId });
+        return createJsonErrorResponse({ success: false, message: "Timed out waiting for auto-compound setup.", opId });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -561,7 +561,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -588,14 +588,14 @@ export function registerPillarTools(server: McpServer): void {
         }
 
         if (result.status === "cancelled") {
-          return createJsonResponse({ success: false, message: "Unwind cancelled." });
+          return createJsonErrorResponse({ success: false, message: "Unwind cancelled." });
         }
 
         if (result.status === "failed") {
-          return createJsonResponse({ success: false, message: `Unwind failed: ${result.error || "Unknown error"}` });
+          return createJsonErrorResponse({ success: false, message: `Unwind failed: ${result.error || "Unknown error"}` });
         }
 
-        return createJsonResponse({ success: false, message: "Timed out waiting for unwind.", opId });
+        return createJsonErrorResponse({ success: false, message: "Timed out waiting for unwind.", opId });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -621,7 +621,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -648,14 +648,14 @@ export function registerPillarTools(server: McpServer): void {
         }
 
         if (result.status === "cancelled") {
-          return createJsonResponse({ success: false, message: "Boost cancelled." });
+          return createJsonErrorResponse({ success: false, message: "Boost cancelled." });
         }
 
         if (result.status === "failed") {
-          return createJsonResponse({ success: false, message: `Boost failed: ${result.error || "Unknown error"}` });
+          return createJsonErrorResponse({ success: false, message: `Boost failed: ${result.error || "Unknown error"}` });
         }
 
-        return createJsonResponse({ success: false, message: "Timed out waiting for boost.", opId });
+        return createJsonErrorResponse({ success: false, message: "Timed out waiting for boost.", opId });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -675,7 +675,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -760,7 +760,7 @@ export function registerPillarTools(server: McpServer): void {
         // Check if already connected
         const existingSession = await loadSession();
         if (existingSession) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: `Already connected to wallet ${existingSession.walletName || existingSession.walletAddress}. Use pillar_disconnect first if you want to create a new wallet.`,
           });
@@ -802,14 +802,14 @@ export function registerPillarTools(server: McpServer): void {
         }
 
         if (result.status === "cancelled") {
-          return createJsonResponse({ success: false, message: "Wallet creation cancelled." });
+          return createJsonErrorResponse({ success: false, message: "Wallet creation cancelled." });
         }
 
         if (result.status === "failed") {
-          return createJsonResponse({ success: false, message: `Wallet creation failed: ${result.error || "Unknown error"}` });
+          return createJsonErrorResponse({ success: false, message: `Wallet creation failed: ${result.error || "Unknown error"}` });
         }
 
-        return createJsonResponse({ success: false, message: "Timed out waiting for wallet creation.", opId });
+        return createJsonErrorResponse({ success: false, message: "Timed out waiting for wallet creation.", opId });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -828,7 +828,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -863,7 +863,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -908,7 +908,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -975,7 +975,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });
@@ -1036,7 +1036,7 @@ export function registerPillarTools(server: McpServer): void {
       try {
         const session = await loadSession();
         if (!session) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             success: false,
             message: "Not connected to Pillar. Please use pillar_connect first.",
           });

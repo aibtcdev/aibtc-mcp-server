@@ -8,7 +8,7 @@ import {
   type EndpointConfig,
   type AIEndpointConfig,
 } from "../services/scaffold.service.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletAddress } from "../services/x402.service.js";
 
 /**
@@ -40,14 +40,14 @@ async function checkProjectConflict(
 
   const isX402 = await isExistingX402Project(projectPath);
   if (isX402) {
-    return createJsonResponse({
+    return createJsonErrorResponse({
       success: false,
       error: "Project already exists",
       message: `A project already exists at ${projectPath}. Adding endpoints to existing projects is not yet supported. Please choose a different project name or delete the existing project.`,
       projectPath,
     });
   }
-  return createJsonResponse({
+  return createJsonErrorResponse({
     success: false,
     error: "Directory already exists",
     message: `A directory already exists at ${projectPath}. Please choose a different project name.`,

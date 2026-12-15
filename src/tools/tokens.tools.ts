@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getTokensService } from "../services/tokens.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
+import { createJsonResponse, createJsonErrorResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 
 export function registerTokenTools(server: McpServer): void {
   // Get token balance
@@ -106,7 +106,7 @@ Or use the full contract ID.`,
         const info = await tokensService.getTokenInfo(token);
 
         if (!info) {
-          return createJsonResponse({
+          return createJsonErrorResponse({
             error: "Token metadata not found",
             token,
           });
