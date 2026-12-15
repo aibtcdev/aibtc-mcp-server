@@ -43,5 +43,9 @@ globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeo
 }) as typeof fetch;
 
 afterAll(() => {
-  rmSync(home, { recursive: true, force: true });
+  try {
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  } catch {
+    // Best-effort cleanup if a background write races worker exit
+  }
 });

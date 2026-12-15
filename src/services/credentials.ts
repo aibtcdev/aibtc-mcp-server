@@ -1,15 +1,16 @@
 /**
  * Credential store service for aibtc-mcp-server.
  *
- * Compatible implementation of Arc's credential store (AES-256-GCM + scrypt KDF).
+ * Compatible implementation of Arc's credential store (AES-256-GCM + scrypt KDF,
+ * the same file format as the wallet keystores: utils/encryption.ts).
  * Storage: ~/.aibtc/credentials.enc
  * Password: ARC_CREDS_PASSWORD env var
  */
 
-import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
+import { decrypt, encrypt, type EncryptedData } from "../utils/encryption.js";
 
 function getStoreDir(): string {
   return process.env.ARC_CREDS_DIR ?? path.join(os.homedir(), ".aibtc");
@@ -19,7 +20,6 @@ function getStoreFile(): string {
   return path.join(getStoreDir(), "credentials.enc");
 }
 
-const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1, keyLen: 32 } as const;
 const VERSION = 1;
 
 interface Credential {
@@ -36,15 +36,6 @@ interface CredentialStore {
   updatedAt: string;
 }
 
-interface EncryptedData {
-  ciphertext: string;
-  iv: string;
-  authTag: string;
-  salt: string;
-  scryptParams: typeof SCRYPT_PARAMS;
-  version: number;
-}
-
 interface EncryptedFile {
   version: number;
   encrypted: EncryptedData;
@@ -56,55 +47,6 @@ let _password: string | null = null;
 function requireStore(): CredentialStore {
   if (!_store) throw new Error("Credential store not unlocked. Set ARC_CREDS_PASSWORD env var.");
   return _store;
-}
-
-async function deriveKey(password: string, salt: Buffer): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    crypto.scrypt(
-      password,
-      salt,
-      SCRYPT_PARAMS.keyLen,
-      { N: SCRYPT_PARAMS.N, r: SCRYPT_PARAMS.r, p: SCRYPT_PARAMS.p },
-      (err, key) => {
-        if (err) reject(err);
-        else resolve(key);
-      }
-    );
-  });
-}
-
-async function encrypt(data: string, password: string): Promise<EncryptedData> {
-  const salt = crypto.randomBytes(32);
-  const iv = crypto.randomBytes(12);
-  const key = await deriveKey(password, salt);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-  key.fill(0); // cipher holds its own copy
-  const encrypted = Buffer.concat([cipher.update(data, "utf8"), cipher.final()]);
-  const authTag = cipher.getAuthTag();
-  return {
-    ciphertext: encrypted.toString("base64"),
-    iv: iv.toString("base64"),
-    authTag: authTag.toString("base64"),
-    salt: salt.toString("base64"),
-    scryptParams: SCRYPT_PARAMS,
-    version: VERSION,
-  };
-}
-
-async function decrypt(encrypted: EncryptedData, password: string): Promise<string> {
-  const key = await deriveKey(password, Buffer.from(encrypted.salt, "base64"));
-  const decipher = crypto.createDecipheriv(
-    "aes-256-gcm",
-    key,
-    Buffer.from(encrypted.iv, "base64")
-  );
-  key.fill(0); // decipher holds its own copy
-  decipher.setAuthTag(Buffer.from(encrypted.authTag, "base64"));
-  const decrypted = Buffer.concat([
-    decipher.update(Buffer.from(encrypted.ciphertext, "base64")),
-    decipher.final(),
-  ]);
-  return decrypted.toString("utf8");
 }
 
 function emptyStore(): CredentialStore {

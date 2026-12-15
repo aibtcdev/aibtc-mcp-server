@@ -108,7 +108,6 @@ aibtc-mcp-server MCP Server (src/index.ts)
 - `src/services/at-stake.service.ts` - At Stake chain reads, network-pinned account, conclude-outcome prediction
 - `src/config/at-stake.ts` - At Stake contract ids, side mapping (BONDED=yes, IDLE=no), contract error codes
 - `src/tools/profiles.ts` - Tool profiles: the lean `CORE_TOOLS` set, `TOOL_GROUPS`, and `AIBTC_TOOLS` / `--profile` resolution (groups are assigned per module in `src/tools/index.ts`)
-- `src/tools/competition.tools.ts` - AIBTC Trading Competition (concluded; **not registered** — module kept for the `computeCampaignStats` P&L reference, exposes no MCP tools)
 - `src/tools/psbt.tools.ts` - PSBT create/sign/broadcast/decode (used by ordinals marketplace, P2P and taproot multisig flows)
 - `src/tools/settings.tools.ts` - Hiro API key, custom Stacks API URL, server version
 - `src/tools/pillar.tools.ts` - Pillar smart wallet tools (handoff model)
@@ -144,7 +143,7 @@ The server never reads a `.env` file: it would load the `.env` of whatever proje
 - `SPEND_LIMIT_ENABLED` - Wallet spending limit on/off (default: true)
 - `SPEND_LIMIT_DAILY_USTX` / `SPEND_LIMIT_SESSION_USTX` - STX spend cap per day / per unlock in micro-STX (default: 50000000 = 50 STX)
 - `SPEND_LIMIT_DAILY_SATS` / `SPEND_LIMIT_SESSION_SATS` - BTC spend cap per day / per unlock in sats (default: 50000)
-- `AIBTC_WALLET_PASSWORD_FILE` / `AIBTC_WALLET_PASSWORD` - Let `wallet_unlock` run without a `password` argument (file preferred; the inline variable is moved out of `process.env` at startup so child processes don't inherit it). The argument wins when non-empty. The file must be owned by the user and `chmod 600`. Without an argument, only the wallet active at server start unlocks (pinned in `main()`), and that unlock keeps the session spend ledger. On mainnet `wallet_unlock` (argument or configured password) also unlocks the Lightning wallet when it was derived from that wallet (same mnemonic, checked by Stacks address) and uses the same password, so a configured password lets the agent pay L402 invoices too (metered on the `sats` ledger); every main-wallet lock path (lock, idle timer, switch) locks a Lightning wallet it unlocked; one unlocked on its own with `lightning_unlock` stays open. The `bridge` strips both, and `CLIENT_MNEMONIC`, unless `--allow-env-unlock`
+- `AIBTC_WALLET_PASSWORD_FILE` / `AIBTC_WALLET_PASSWORD` - Let `wallet_unlock` run without a `password` argument (file preferred; the inline variable is moved out of `process.env` at startup so child processes don't inherit it). The argument wins when non-empty. The file must be owned by the user and `chmod 600`. Without an argument, only the wallet active at server start unlocks (pinned in `main()`), and that unlock keeps the session spend ledger. On mainnet `wallet_unlock` (argument or configured password) also unlocks the Lightning wallet when it was derived from that wallet (same mnemonic, checked by Stacks address) and uses the same password, so a configured password lets the agent pay L402 invoices too (metered on the `sats` ledger); every main-wallet lock path (lock, idle timer, switch) locks a Lightning wallet it unlocked; one unlocked on its own with `lightning_unlock` stays open. The `bridge` strips both, `CLIENT_MNEMONIC` and `ARC_CREDS_PASSWORD`, unless `--allow-env-unlock`
 - `AIBTC_ALLOW_BLIND_SIGN` - `true` lets `schnorr_sign_digest` sign raw digests (off by default: a signed sighash spends outside the limit)
 
 ### Spending Limit
@@ -207,7 +206,7 @@ Safety flags (default exposes all tools; constrain with these):
 - `--read-only` — heuristic allowlist; never includes a transfer/swap/deploy/spend tool
 - `--allow a,b` / `--block a,b` — explicit overrides (`--block` wins)
 - `--max-spend-ustx <n>` / `--max-spend-sats <n>` — forwarded to the spawned server's `SPEND_LIMIT_SESSION_*` rail
-- `--allow-env-unlock` — pass `AIBTC_WALLET_PASSWORD(_FILE)` and `CLIENT_MNEMONIC` through to the spawned server (stripped by default, otherwise the model could use the wallet without the password)
+- `--allow-env-unlock` — pass `AIBTC_WALLET_PASSWORD(_FILE)`, `CLIENT_MNEMONIC` and `ARC_CREDS_PASSWORD` through to the spawned server (stripped by default, otherwise the model could use the wallet without the password). `SPEND_LIMIT_ENABLED` and `AIBTC_ALLOW_BLIND_SIGN` are never passed: the spawned server always has the limit on and blind signing off
 - `--list-tools` — preview exposed set, no API key needed
 - `--model` / `--network` / `--max-turns`
 
@@ -218,7 +217,7 @@ The allowlist is re-enforced at `tools/call` time, so the model can't reach a to
 > **Profiles:** new installs get `AIBTC_TOOLS=core`, which registers only the 33-tool lean core in `src/tools/profiles.ts`; everything else loads by group (`AIBTC_TOOLS=core,defi`) or with `all`. An unset `AIBTC_TOOLS` (configs from before profiles) registers everything. A new tool goes in its module's group automatically; add it to `CORE_TOOLS` only if a fresh install needs it.
 
 > **Full tool reference:** [`docs/TOOLS.md`](docs/TOOLS.md) — per-tool parameters,
-> examples, contract addresses, asset tables, and P&L methodology. The MCP server also exposes each tool's description at runtime, so the
+> examples, contract addresses, and asset tables. The MCP server also exposes each tool's description at runtime, so the
 > table below is just a discovery map. Read the reference doc before working on a tool's
 > behavior. [`docs/TOOL_INDEX.md`](docs/TOOL_INDEX.md) lists every tool by group; it is generated
 > (`npm run docs:tools`) and a test fails when it is stale, so regenerate it after adding or renaming a tool.

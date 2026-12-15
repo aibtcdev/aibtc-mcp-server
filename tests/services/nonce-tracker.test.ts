@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import fs from "fs/promises";
+import path from "path";
 import {
   getTrackedNonce,
   recordNonceUsed,
@@ -228,5 +230,69 @@ describe("error handling", () => {
 
     const result = await getTrackedNonce(addr());
     expect(result).toBeNull();
+  });
+});
+
+// Another process (the skills CLI) shares the state file. It is played here by
+// writing the file directly between this process's own writes.
+describe("sharing the state file with another process", () => {
+  const { NONCE_STATE_FILE } = _testing;
+  const readFile = async () =>
+    JSON.parse(await fs.readFile(NONCE_STATE_FILE, "utf8")) as {
+      version: number;
+      addresses: Record<string, { lastUsedNonce: number; lastUpdated: string; pending: unknown[] }>;
+    };
+  const otherProcessRecords = async (address: string, nonce: number) => {
+    const file = await readFile();
+    file.addresses[address] = { lastUsedNonce: nonce, lastUpdated: new Date().toISOString(), pending: [] };
+    await fs.writeFile(NONCE_STATE_FILE, JSON.stringify(file));
+  };
+
+  it("keeps an address the other process wrote when this one writes next", async () => {
+    const mine = addr("mine");
+    const theirs = addr("theirs");
+    await recordNonceUsed(mine, 1, "tx_1");
+    await _testing.flush();
+
+    await otherProcessRecords(theirs, 40);
+    await recordNonceUsed(mine, 2, "tx_2");
+    await _testing.flush();
+
+    const file = await readFile();
+    expect(file.addresses[theirs].lastUsedNonce).toBe(40);
+    expect(file.addresses[mine].lastUsedNonce).toBe(2);
+  });
+
+  it("does not hand out a nonce the other process already used", async () => {
+    const a = addr();
+    await recordNonceUsed(a, 5, "tx_5");
+    await _testing.flush();
+
+    await otherProcessRecords(a, 6);
+    expect(await getTrackedNonce(a)).toBe(7);
+
+    // ...and this process's next write does not regress the file.
+    await recordNonceUsed(a, 7, "tx_7");
+    await _testing.flush();
+    expect((await readFile()).addresses[a].lastUsedNonce).toBe(7);
+  });
+
+  it("a reset is not undone by the copy still in the file", async () => {
+    const a = addr();
+    await recordNonceUsed(a, 9, "tx_9");
+    await _testing.flush();
+
+    await resetTrackedNonce(a);
+    expect(await getTrackedNonce(a)).toBeNull();
+    await _testing.flush();
+    expect((await readFile()).addresses[a]).toBeUndefined();
+    expect(await getTrackedNonce(a)).toBeNull();
+  });
+
+  it("leaves no temp file behind", async () => {
+    await recordNonceUsed(addr(), 1, "tx_1");
+    await _testing.flush();
+    const dir = path.dirname(NONCE_STATE_FILE);
+    expect((await fs.readdir(dir)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 });

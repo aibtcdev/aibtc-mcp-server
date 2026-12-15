@@ -440,24 +440,7 @@ All Bitflow endpoints are public; no API key is needed (500 requests/min per IP)
 - `SWAP_XYK_STABLESWAP_SWAP_HELPER` - Combined XYK + StableSwap
 - `SWAP_STABLESWAP_SWAP_HELPER` - StableSwap only
 
-### Trading Competition (retired — no tools exposed)
-
-**The competition has concluded and its tools are no longer registered.** Trade
-submission and the contract allowlist were deleted outright; the two read-only tools
-(`competition_status`, `competition_list_trades`) still exist in
-`src/tools/competition.tools.ts` but `registerCompetitionTools` is intentionally not
-called from `src/tools/index.ts`, so the MCP server exposes nothing from this domain.
-
-The module is retained because `computeCampaignStats` is the reference implementation of
-the mark-to-current P&L math (`Σ(amount_out × price_out − amount_in × price_in)` over
-successful swaps, priced via Tenero, mirroring
-[`lib/competition/pnl.ts`](https://github.com/aibtcdev/landing-page/blob/main/lib/competition/pnl.ts)).
-Re-expose by restoring the import and call in `src/tools/index.ts`.
-
-**No allowlist constrains trading.** All DEX tools (`bitflow_*`, `alex_*`, `jingswap_*`,
-`styx_*`, `stacks_market_*`) and lending tools (`zest_*`) are unaffected and trade freely.
-
-**Bitflow attribution:** Every Bitflow swap through this MCP is still tagged with the AIBTC provider address (`SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B`) via the SDK's `provider` Clarity arg on XYK swap-helper routes. This is intentionally not env-configurable — it's baked into the MCP's identity.
+**Bitflow attribution:** Every Bitflow swap through this MCP is tagged with the AIBTC provider address (`SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B`) via the SDK's `provider` Clarity arg on XYK swap-helper routes. This is intentionally not env-configurable — it's baked into the MCP's identity.
 
 ### Pillar Smart Wallet
 
