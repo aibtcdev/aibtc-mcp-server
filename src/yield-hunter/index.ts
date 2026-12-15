@@ -196,9 +196,6 @@ async function startDaemon(config: YieldHunterConfig): Promise<void> {
   // Prompt for password
   const password = await promptPassword();
 
-  // Disable auto-lock for daemon mode BEFORE unlocking
-  await walletManager.setAutoLockTimeout(0);
-
   let account: Account;
   try {
     account = await walletManager.unlock(activeWalletId, password);
@@ -208,13 +205,10 @@ async function startDaemon(config: YieldHunterConfig): Promise<void> {
     process.exit(1);
   }
 
-  // Defensive verification: ensure auto-lock is actually disabled
-  const sessionInfo = walletManager.getSessionInfo();
-  if (sessionInfo?.expiresAt !== null) {
-    log("WARNING: Auto-lock still active after disabling, forcing null expiry");
-    await walletManager.setAutoLockTimeout(0);
-  }
-  log("Auto-lock disabled for daemon mode (session never expires)");
+  // The daemon holds the wallet open for its own lifetime only. The saved
+  // auto-lock timeout is left alone: it guards every other session.
+  walletManager.disableAutoLockForSession();
+  log("Auto-lock disabled for this daemon (the saved auto-lock setting is unchanged)");
 
   // Load state
   const state = await loadState();

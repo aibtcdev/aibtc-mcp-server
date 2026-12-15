@@ -60,6 +60,20 @@ afterEach(async () => {
   await fs.rm(`${stateFile}.tmp`, { force: true });
 });
 
+describe("unreadable ledger", () => {
+  it("refuses to spend when the ledger is corrupt, instead of starting the day at zero", async () => {
+    await reserve("ustx", 45_000_000n, addr());
+    await fs.writeFile(stateFile, '{"SP_TRUNCATED":{"2026-');
+    await expect(reserve("ustx", 1n, addr())).rejects.toThrow(/not valid JSON/);
+    expect(await fs.readFile(stateFile, "utf8")).toBe('{"SP_TRUNCATED":{"2026-');
+  });
+
+  it("refuses a ledger that is not an object", async () => {
+    await fs.writeFile(stateFile, "[]");
+    await expect(reserve("ustx", 1n, addr())).rejects.toThrow(/not a JSON object/);
+  });
+});
+
 describe("default caps (Conservative)", () => {
   it("allows a spend under the default 50 STX cap", async () => {
     await expect(

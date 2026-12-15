@@ -678,6 +678,17 @@ class WalletManager {
   }
 
   /**
+   * Keep the current session unlocked until this process exits or locks it.
+   * Unlike setAutoLockTimeout(0) this is not persisted, so other processes
+   * and later sessions keep the configured auto-lock.
+   */
+  disableAutoLockForSession(): void {
+    if (!this.session) throw new Error("Wallet is not unlocked");
+    this.session.expiresAt = null;
+    this.clearAutoLockTimer();
+  }
+
+  /**
    * Start auto-lock timer
    */
   private startAutoLockTimer(minutes: number): void {

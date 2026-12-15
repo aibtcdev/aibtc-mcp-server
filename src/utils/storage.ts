@@ -147,14 +147,22 @@ export async function initializeStorage(): Promise<void> {
  * Read wallet index
  */
 export async function readWalletIndex(): Promise<WalletIndex> {
+  // Only a missing file is an empty index. A corrupt or unreadable one must
+  // surface: the next write would otherwise replace it with an empty list.
+  let content: string;
   try {
-    const content = await fs.readFile(WALLET_INDEX_FILE, "utf8");
-    return JSON.parse(content) as WalletIndex;
-  } catch {
+    content = await fs.readFile(WALLET_INDEX_FILE, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return {
       version: CURRENT_INDEX_VERSION,
       wallets: [],
     };
+  }
+  try {
+    return JSON.parse(content) as WalletIndex;
+  } catch {
+    throw new Error(`${WALLET_INDEX_FILE} is not valid JSON. Fix or restore it; it was not overwritten.`);
   }
 }
 
@@ -173,15 +181,22 @@ export async function writeWalletIndex(index: WalletIndex): Promise<void> {
  * Read app config
  */
 export async function readAppConfig(): Promise<AppConfig> {
+  // As readWalletIndex: a corrupt config holds the active wallet and API keys.
+  let content: string;
   try {
-    const content = await fs.readFile(CONFIG_FILE, "utf8");
-    return JSON.parse(content) as AppConfig;
-  } catch {
+    content = await fs.readFile(CONFIG_FILE, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return {
       version: CURRENT_CONFIG_VERSION,
       activeWalletId: null,
       autoLockTimeout: 15,
     };
+  }
+  try {
+    return JSON.parse(content) as AppConfig;
+  } catch {
+    throw new Error(`${CONFIG_FILE} is not valid JSON. Fix or restore it; it was not overwritten.`);
   }
 }
 
@@ -197,10 +212,21 @@ export async function writeAppConfig(config: AppConfig): Promise<void> {
 }
 
 /**
+ * Directory of one wallet. The id can come from tool input and this path is
+ * read, written and recursively deleted, so it must be a single path segment.
+ */
+function getWalletDir(walletId: string): string {
+  if (!/^[A-Za-z0-9_-]+$/.test(walletId)) {
+    throw new Error(`Invalid wallet id: ${JSON.stringify(walletId)}`);
+  }
+  return path.join(WALLETS_DIR, walletId);
+}
+
+/**
  * Get keystore file path for a wallet
  */
 export function getKeystorePath(walletId: string): string {
-  return path.join(WALLETS_DIR, walletId, "keystore.json");
+  return path.join(getWalletDir(walletId), "keystore.json");
 }
 
 /**
@@ -219,7 +245,7 @@ export async function writeKeystore(
   walletId: string,
   keystore: KeystoreFile
 ): Promise<void> {
-  const walletDir = path.join(WALLETS_DIR, walletId);
+  const walletDir = getWalletDir(walletId);
   await fs.mkdir(walletDir, { recursive: true, mode: 0o700 });
 
   const keystorePath = getKeystorePath(walletId);
@@ -234,7 +260,7 @@ export async function writeKeystore(
  * Delete a wallet directory and its contents
  */
 export async function deleteWalletStorage(walletId: string): Promise<void> {
-  const walletDir = path.join(WALLETS_DIR, walletId);
+  const walletDir = getWalletDir(walletId);
   await fs.rm(walletDir, { recursive: true, force: true });
 }
 
