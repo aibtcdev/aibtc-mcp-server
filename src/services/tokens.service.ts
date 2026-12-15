@@ -71,8 +71,8 @@ export class TokensService {
     const balance = await this.hiro.getTokenBalance(address, contractId);
     const metadata = await this.hiro.getTokenMetadata(contractId);
 
-    const decimals = metadata?.decimals || 6;
-    const divisor = BigInt(10 ** decimals);
+    const decimals = metadata?.decimals ?? 6;
+    const divisor = 10n ** BigInt(decimals);
     const balanceBigInt = BigInt(balance);
     const wholePart = balanceBigInt / divisor;
     const fractionalPart = balanceBigInt % divisor;

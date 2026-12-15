@@ -1,4 +1,4 @@
-import { ClarityValue, uintCV, principalCV } from "@stacks/transactions";
+import { ClarityType, ClarityValue, cvToString, hexToCV, uintCV, principalCV } from "@stacks/transactions";
 import { HiroApiService, getHiroApi, HiroApiError, NftHolding } from "./hiro-api.js";
 import { parseContractId, type Network } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
@@ -88,15 +88,16 @@ export class NftService {
         senderAddress
       );
 
-      if (result.okay && result.result) {
-        // Parse the result - it returns (optional principal)
-        // This is a simplified parsing - actual implementation may need more robust parsing
-        const match = result.result.match(/\(some\s+([^\)]+)\)/);
-        if (match) {
-          return match[1];
-        }
+      if (!result.okay || !result.result) return null;
+      // call-read returns the value hex-serialized: (response (optional principal) uint).
+      let cv = hexToCV(result.result);
+      if (cv.type === ClarityType.ResponseOk) cv = cv.value;
+      if (cv.type !== ClarityType.OptionalSome) return null;
+      const owner = cv.value;
+      if (owner.type !== ClarityType.PrincipalStandard && owner.type !== ClarityType.PrincipalContract) {
+        return null;
       }
-      return null;
+      return cvToString(owner);
     } catch (error) {
       // 400/404 means the contract doesn't implement get-owner (or rejects the
       // call) — that is "no owner". Auth (401/403, e.g. a rejected Hiro key),
@@ -129,9 +130,10 @@ export class NftService {
         contractId.split(".")[0]
       );
       if (lastTokenResult.okay && lastTokenResult.result) {
-        const match = lastTokenResult.result.match(/\(ok\s+u(\d+)\)/);
-        if (match) {
-          totalSupply = parseInt(match[1], 10);
+        // Hex-serialized (response uint uint).
+        const cv = hexToCV(lastTokenResult.result);
+        if (cv.type === ClarityType.ResponseOk && cv.value.type === ClarityType.UInt) {
+          totalSupply = Number(cv.value.value);
         }
       }
     } catch (error) {
