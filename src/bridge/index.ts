@@ -22,7 +22,7 @@
  *   --block a,b,c          force-remove these tool names (applied last, wins)
  *   --max-spend-ustx <n>   forward to the server's SPEND_LIMIT_SESSION_USTX rail
  *   --max-spend-sats <n>   forward to the server's SPEND_LIMIT_SESSION_SATS rail
- *   --allow-env-unlock     pass AIBTC_WALLET_PASSWORD(_FILE) and CLIENT_MNEMONIC to the spawned
+ *   --allow-env-unlock     pass AIBTC_WALLET_PASSWORD(_FILE), CLIENT_MNEMONIC and ARC_CREDS_PASSWORD to the spawned
  *                          server so the model can use the wallet without the password (off by default)
  *   --list-tools           print the exposed tool set and exit (no API key needed)
  *   --model <id>           OpenRouter model (default anthropic/claude-3.5-haiku)
@@ -229,11 +229,18 @@ export function bridgeServerEnv(
   // argument, and CLIENT_MNEMONIC is a wallet that needs no unlock at all.
   // Under the bridge either one hands the wallet to the remote model, so they
   // are only passed through on explicit opt-in.
+  // ARC_CREDS_PASSWORD does the same for the credential store.
   if (!opts.allowEnvUnlock) {
     delete serverEnv.AIBTC_WALLET_PASSWORD;
     delete serverEnv.AIBTC_WALLET_PASSWORD_FILE;
     delete serverEnv.CLIENT_MNEMONIC;
+    delete serverEnv.ARC_CREDS_PASSWORD;
   }
+  // The spawned server always runs with the spending limit on and blind
+  // signing off, whatever the parent shell has set: both switches take the
+  // meter away from a model the user is not watching. No flag passes them.
+  delete serverEnv.SPEND_LIMIT_ENABLED;
+  delete serverEnv.AIBTC_ALLOW_BLIND_SIGN;
   if (opts.maxSpendUstx) serverEnv.SPEND_LIMIT_SESSION_USTX = opts.maxSpendUstx;
   if (opts.maxSpendSats) serverEnv.SPEND_LIMIT_SESSION_SATS = opts.maxSpendSats;
   return serverEnv;

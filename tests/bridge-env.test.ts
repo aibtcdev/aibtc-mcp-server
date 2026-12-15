@@ -6,6 +6,9 @@ const ENV = {
   AIBTC_WALLET_PASSWORD: "pw",
   AIBTC_WALLET_PASSWORD_FILE: "/tmp/pw",
   CLIENT_MNEMONIC: "abandon abandon",
+  ARC_CREDS_PASSWORD: "creds",
+  SPEND_LIMIT_ENABLED: "false",
+  AIBTC_ALLOW_BLIND_SIGN: "true",
   NETWORK: "testnet",
 };
 
@@ -20,6 +23,13 @@ describe("bridgeServerEnv", () => {
     expect(env.AIBTC_WALLET_PASSWORD).toBe("pw");
     expect(env.AIBTC_WALLET_PASSWORD_FILE).toBe("/tmp/pw");
     expect(env.CLIENT_MNEMONIC).toBe("abandon abandon");
+    expect(env.ARC_CREDS_PASSWORD).toBe("creds");
+  });
+
+  it("never passes the switches that turn the spending limit off or blind signing on", () => {
+    const env = bridgeServerEnv(ENV, { network: "mainnet", allowEnvUnlock: true });
+    expect(env.SPEND_LIMIT_ENABLED).toBeUndefined();
+    expect(env.AIBTC_ALLOW_BLIND_SIGN).toBeUndefined();
   });
 
   it("forwards the session spend caps", () => {
