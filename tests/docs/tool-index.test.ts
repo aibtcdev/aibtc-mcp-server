@@ -27,7 +27,7 @@ function summary(description: string): string {
   const firstLine = description.split("\n").find((line) => line.trim() !== "") ?? "";
   const sentence = firstLine.trim().match(/^.*?[.!?](?=\s|$)/)?.[0] ?? firstLine.trim();
   const cut = sentence.length > 160 ? `${sentence.slice(0, 157).trimEnd()}...` : sentence;
-  return cut.replace(/\|/g, "\\|");
+  return cut.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 }
 
 function render(): string {
