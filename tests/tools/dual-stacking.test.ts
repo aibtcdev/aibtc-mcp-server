@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Read-path tests for the ended Dual Stacking tools: status (#828) and the
-// historical reward lookup (#611).
+// Read-path and end-of-program guard tests for Dual Stacking (#611, #828).
 
 const ADDR = "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1";
 
@@ -11,13 +10,20 @@ const ADDR = "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1";
 const CV_OVERVIEW_TUPLE =
   "0c00000003086379636c652d696401000000000000000000000000000000070e736e617073686f742d696e646578010000000000000000000000000000000d13736e617073686f74732d7065722d6379636c65010000000000000000000000000000000e";
 
+const mockCallContract = vi.fn();
+vi.mock("../../src/transactions/builder.js", () => ({
+  callContract: (...args: unknown[]) => mockCallContract(...args),
+}));
+
 const mockCallReadOnly = vi.fn();
 vi.mock("../../src/services/hiro-api.js", () => ({
   getHiroApi: () => ({ callReadOnlyFunction: mockCallReadOnly }),
 }));
 
+const mockGetAccount = vi.fn(() => ({ address: ADDR }));
 vi.mock("../../src/services/x402.service.js", () => ({
   getWalletAddress: async () => ADDR,
+  getAccount: () => mockGetAccount(),
   NETWORK: "mainnet",
 }));
 
@@ -41,7 +47,8 @@ function createTrackingServer() {
       }
     ),
   };
-  return { server, tools };
+  registerDualStackingTools(server as never);
+  return tools;
 }
 
 // Dual Stacking ended (#828): status reads only the last cycle id, from the
@@ -51,9 +58,7 @@ describe("dual_stacking_status after the program ended (#828)", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    const { server, tools } = createTrackingServer();
-    registerDualStackingTools(server as never);
-    statusTool = tools.get("dual_stacking_status")!;
+    statusTool = createTrackingServer().get("dual_stacking_status")!;
   });
 
   it("returns the ended record and the last cycle id, and no APR or enrollment fields", async () => {
@@ -89,24 +94,16 @@ describe("dual_stacking_status after the program ended (#828)", () => {
 });
 
 describe("dual_stacking_get_rewards optional decoding (#611)", () => {
-  let rewardsTool: RegisteredTool;
-
   // (some u45385) — the contract returns `(optional uint)`, so the payload sits
   // one envelope deeper than a bare uint.
   const CV_SOME_45385 = "0a010000000000000000000000000000b149";
   const CV_NONE = "09";
 
-  function mount() {
-    const { server, tools } = createTrackingServer();
-    registerDualStackingTools(server as never);
-    rewardsTool = tools.get("dual_stacking_get_rewards")!;
-  }
-
   beforeEach(() => vi.clearAllMocks());
 
   it("unwraps (some uint) instead of yielding NaN", async () => {
     mockCallReadOnly.mockResolvedValue({ okay: true, result: `0x${CV_SOME_45385}` });
-    mount();
+    const rewardsTool = createTrackingServer().get("dual_stacking_get_rewards")!;
     const body = JSON.parse((await rewardsTool.handler({ cycle: 7 })).content[0].text);
     expect(body.rewardSats).toBe(45385);
     expect(body.rewardBtc).toBeCloseTo(0.00045385, 10);
@@ -114,9 +111,29 @@ describe("dual_stacking_get_rewards optional decoding (#611)", () => {
 
   it("reports none as null rather than a zero reward", async () => {
     mockCallReadOnly.mockResolvedValue({ okay: true, result: `0x${CV_NONE}` });
-    mount();
+    const rewardsTool = createTrackingServer().get("dual_stacking_get_rewards")!;
     const body = JSON.parse((await rewardsTool.handler({ cycle: 7 })).content[0].text);
     expect(body.rewardSats).toBeNull();
     expect(body.rewardBtc).toBeNull();
+  });
+});
+
+describe("dual stacking ended (#828)", () => {
+  it.each([
+    ["dual_stacking_enroll", {}],
+    ["dual_stacking_enroll", { force: true, rewardAddress: ADDR }],
+    ["dual_stacking_opt_out", {}],
+    ["dual_stacking_opt_out", { force: true }],
+  ])("%s %j refuses and sends nothing", async (name, args) => {
+    mockCallContract.mockClear();
+    mockGetAccount.mockClear();
+    const res = await createTrackingServer().get(name as string)!.handler(args as Record<string, unknown>);
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/Dual Stacking has ended/);
+    expect(res.content[0].text).toMatch(/966,350/);
+    expect(res.content[0].text).toMatch(/nothing was sent/);
+    expect(res.content[0].text).not.toMatch(/force/);
+    expect(mockGetAccount).not.toHaveBeenCalled();
+    expect(mockCallContract).not.toHaveBeenCalled();
   });
 });

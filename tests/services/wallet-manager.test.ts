@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type {
   WalletMetadata,
   WalletIndex,
@@ -19,6 +19,7 @@ let inMemoryAppConfig: AppConfig = {
 };
 
 let inMemoryKeystores: Map<string, KeystoreFile> = new Map();
+const writeAppConfigFailure: { error: Error | null } = { error: null };
 
 // Mock the entire storage module
 vi.mock("../../src/utils/storage.js", () => ({
@@ -34,6 +35,8 @@ vi.mock("../../src/utils/storage.js", () => ({
       autoLockTimeout: 15,
     };
     inMemoryKeystores.clear();
+    writeAppConfigFailure.error = null;
+    (getLightningManager() as unknown as { session: unknown }).session = null;
   }),
   readWalletIndex: vi.fn(async () => {
     return { ...inMemoryWalletIndex, wallets: [...inMemoryWalletIndex.wallets] };
@@ -45,6 +48,7 @@ vi.mock("../../src/utils/storage.js", () => ({
     return { ...inMemoryAppConfig };
   }),
   writeAppConfig: vi.fn(async (config: AppConfig) => {
+    if (writeAppConfigFailure.error) throw writeAppConfigFailure.error;
     inMemoryAppConfig = { ...config };
   }),
   readKeystore: vi.fn(async (walletId: string) => {
@@ -101,9 +105,18 @@ vi.mock("../../src/utils/storage.js", () => ({
   }),
 }));
 
+vi.mock("../../src/transactions/builder.js", () => ({
+  resetPendingNonce: vi.fn(async () => {}),
+}));
+
+vi.mock("../../src/services/lightning/spark-provider.js", () => ({
+  SparkLightningProvider: { initialize: vi.fn() },
+}));
+
 // Import after mocking
 const { getWalletManager } = await import("../../src/services/wallet-manager.js");
 const { getSpendLimiter } = await import("../../src/services/spend-limiter.js");
+const { getLightningManager } = await import("../../src/services/lightning-manager.js");
 
 describe("WalletManager", () => {
   let walletManager: Awaited<ReturnType<typeof getWalletManager>>;
@@ -120,6 +133,8 @@ describe("WalletManager", () => {
       autoLockTimeout: 15,
     };
     inMemoryKeystores.clear();
+    writeAppConfigFailure.error = null;
+    (getLightningManager() as unknown as { session: unknown }).session = null;
 
     // Get fresh wallet manager instance
     walletManager = await getWalletManager();
@@ -184,6 +199,8 @@ describe("WalletManager", () => {
       // Reset storage
       inMemoryWalletIndex.wallets = [];
       inMemoryKeystores.clear();
+    writeAppConfigFailure.error = null;
+    (getLightningManager() as unknown as { session: unknown }).session = null;
 
       // Import with the same mnemonic
       const result = await walletManager.importWallet(
@@ -537,6 +554,8 @@ describe("WalletManager", () => {
       // Step 4: Reset storage and import same wallet
       inMemoryWalletIndex.wallets = [];
       inMemoryKeystores.clear();
+    writeAppConfigFailure.error = null;
+    (getLightningManager() as unknown as { session: unknown }).session = null;
 
       const imported = await walletManager.importWallet(
         "imported-lifecycle",
@@ -560,6 +579,110 @@ describe("WalletManager", () => {
       // Final verification: All Bitcoin addresses match across entire lifecycle
       expect(btcAddressFromCreate).toBe(btcAddressFromImport);
       expect(account.btcAddress).toBe(importedAccount.btcAddress);
+    });
+  });
+
+  describe("WalletManager.lock (Lightning coordination)", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("locks the Lightning wallet it unlocked alongside on every lock path (wallet_lock, idle timer, switch)", async () => {
+      const lockSpy = vi.spyOn(getLightningManager(), "lockAlongsideMain").mockResolvedValue(undefined);
+      await walletManager.lock();
+
+      expect(lockSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("scopes the Lightning lock to the wallet being locked", async () => {
+      const lockSpy = vi.spyOn(getLightningManager(), "lockAlongsideMain").mockResolvedValue(undefined);
+      (walletManager as unknown as { session: unknown }).session = {
+        account: { address: "SP000000000000000000002Q6VF78" },
+      };
+
+      await walletManager.lock();
+
+      expect(lockSpy).toHaveBeenCalledWith("SP000000000000000000002Q6VF78");
+    });
+
+    it("still clears the main session when the Lightning step fails, and surfaces the error", async () => {
+      const btcPrivateKey = new Uint8Array([1, 2, 3]);
+      (walletManager as unknown as { session: unknown }).session = {
+        account: { address: "SP000000000000000000002Q6VF78", btcPrivateKey },
+      };
+      vi.spyOn(getLightningManager(), "lockAlongsideMain").mockImplementationOnce(() => {
+        throw new Error("spark sdk failed to load");
+      });
+
+      await expect(walletManager.lock()).rejects.toThrow(/spark sdk failed to load/);
+      // lock() clears the session synchronously before awaiting Lightning cleanup.
+      expect((walletManager as unknown as { session: unknown }).session).toBeNull();
+      expect([...btcPrivateKey]).toEqual([0, 0, 0]);
+    });
+  });
+
+  describe("WalletManager.unlock with a Lightning session alongside", () => {
+    function openLightning(mainAddress: string) {
+      const close = vi.fn(async () => {});
+      (getLightningManager() as unknown as { session: unknown }).session = {
+        walletId: "ln-wallet",
+        name: "ln",
+        network: "mainnet",
+        provider: { close },
+        mainAddress,
+      };
+      return close;
+    }
+
+    it("closes the previous wallet's Lightning session even when the new unlock fails afterwards", async () => {
+      await walletManager.setAutoLockTimeout(0);
+      const a = await walletManager.createWallet("a", "password-a");
+      const b = await walletManager.createWallet("b", "password-b");
+
+      const accountA = await walletManager.unlock(a.walletId, "password-a", { resetSpendSession: false });
+      const close = openLightning(accountA.address);
+
+      writeAppConfigFailure.error = new Error("disk full");
+      await expect(
+        walletManager.unlock(b.walletId, "password-b", { resetSpendSession: false })
+      ).rejects.toThrow(/disk full/);
+
+      // wallet_unlock never reaches unlockLightningAlongside, and later locks are
+      // scoped to B, so A's Lightning had to be closed at the swap.
+      expect(getLightningManager().isUnlocked()).toBe(false);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(accountA.btcPrivateKey?.every((byte) => byte === 0)).toBe(true);
+    });
+
+    it("keeps a Lightning session tagged to the wallet being unlocked, and closes it when that wallet is replaced", async () => {
+      await walletManager.setAutoLockTimeout(0);
+      const a = await walletManager.createWallet("a", "password-a");
+      const b = await walletManager.createWallet("b", "password-b");
+
+      await walletManager.unlock(a.walletId, "password-a", { resetSpendSession: false });
+      const close = openLightning(b.address);
+
+      await walletManager.unlock(b.walletId, "password-b", { resetSpendSession: false });
+      expect(getLightningManager().unlockedByMain()).toBe(b.address);
+
+      await walletManager.unlock(a.walletId, "password-a", { resetSpendSession: false });
+      expect(getLightningManager().unlockedByMain()).toBe(null);
+      expect(close).toHaveBeenCalledTimes(1);
+    });
+
+    it("wallet_lock of A leaves the Lightning session tagged to B open", async () => {
+      await walletManager.setAutoLockTimeout(0);
+      const a = await walletManager.createWallet("a", "password-a");
+      const b = await walletManager.createWallet("b", "password-b");
+
+      await walletManager.unlock(a.walletId, "password-a", { resetSpendSession: false });
+      const close = openLightning(b.address);
+
+      await walletManager.lock();
+
+      expect(getLightningManager().isUnlocked()).toBe(true);
+      expect(getLightningManager().unlockedByMain()).toBe(b.address);
+      expect(close).not.toHaveBeenCalled();
     });
   });
 });

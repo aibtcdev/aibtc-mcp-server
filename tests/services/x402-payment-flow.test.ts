@@ -1,36 +1,36 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-/**
- * Regression test for #806: the x402 payment path bypassed the local nonce
- * tracker.
- *
- * `makeContractCall` / `makeSTXTokenTransfer` were called from
- * `x402.service.ts` without a `nonce`, so the builders fetched the raw chain
- * nonce. That ignores reservations made by other builder paths
- * (`getNextNonce`), so a regular transfer followed by an x402 payment could
- * reuse a nonce and the facilitator would reject it with
- * `sender_nonce_duplicate`.
- *
- * These tests pin the contract: both builders receive a nonce sourced from the
- * tracker, and once the signed payment is sent its nonce is recorded as used
- * unless the endpoint explicitly rejects the payment.
- */
+// ============================================================================
+// Mocks for x402 payment metering, nonce tracking, and gas reporting
+// ============================================================================
+
+const { reserve, release } = vi.hoisted(() => ({
+  reserve: vi.fn(),
+  release: vi.fn(),
+}));
 
 vi.mock("../../src/services/spend-limiter.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/services/spend-limiter.js")>();
   return {
     ...actual,
-    getSpendLimiter: () => ({ reserve: vi.fn(async () => ({ id: "r" })), release: vi.fn() }),
+    getSpendLimiter: () => ({ reserve, release }),
   };
 });
 
 vi.mock("../../src/utils/fee.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/utils/fee.js")>();
-  return { ...actual, resolveDefaultFee: async () => 3_000n };
+  return {
+    ...actual,
+    resolveDefaultFee: async (_network: string, txType: string) =>
+      txType === "sbtc_transfer" ? 3_000n : 180n,
+  };
 });
 
 const mockMakeContractCall = vi.fn();
 const mockMakeSTXTokenTransfer = vi.fn();
+let actualMakeContractCall: (...args: unknown[]) => Promise<unknown>;
+let actualMakeSTXTokenTransfer: (...args: unknown[]) => Promise<unknown>;
+
 const mockGetNextNonce = vi.fn();
 const mockRecordNonceUsed = vi.fn();
 const mockGetHiroApi = vi.fn();
@@ -41,6 +41,8 @@ const mockGetActiveAccount = vi.fn();
 
 vi.mock("@stacks/transactions", async (orig) => {
   const actual = await orig<typeof import("@stacks/transactions")>();
+  actualMakeContractCall = actual.makeContractCall as (...args: unknown[]) => Promise<unknown>;
+  actualMakeSTXTokenTransfer = actual.makeSTXTokenTransfer as (...args: unknown[]) => Promise<unknown>;
   return {
     ...actual,
     makeContractCall: (...args: unknown[]) => mockMakeContractCall(...args),
@@ -68,11 +70,17 @@ vi.mock("../../src/services/wallet-manager.js", () => ({
   getWalletManager: () => ({ getActiveAccount: mockGetActiveAccount }),
 }));
 
-const { createApiClient } = await import("../../src/services/x402.service.js");
+const { createApiClient, getPaymentGas } = await import("../../src/services/x402.service.js");
 
 const ACCOUNT = {
   address: "SP000000000000000000002Q6VF78",
   privateKey: "0".repeat(64),
+  network: "mainnet" as const,
+};
+
+const GAS_ACCOUNT = {
+  address: "SP3FBR2AGK5H9QBDH3EEN6DF8EK8JY7RX8QJ5SVTE",
+  privateKey: "edf9aee84d9b7abc145504dde6726c64f369d37ee34ded868fabd876c26570bc01",
   network: "mainnet" as const,
 };
 
@@ -82,7 +90,6 @@ const TXID = "ab".repeat(32);
 const SETTLED_TXID = "cd".repeat(32);
 const SPONSOR = "SP3FBR2AGK5H9QBDH3EEN6DF8EK8JY7RX8QJ5SVTE";
 
-/** A 402 response advertising one payable option, then a plain 200. */
 function paymentRequired(asset: string, amount: string, extra: Record<string, unknown> = {}) {
   return {
     x402Version: 2,
@@ -96,16 +103,83 @@ function paymentRequired(asset: string, amount: string, extra: Record<string, un
         amount,
         payTo: PAY_TO,
         maxTimeoutSeconds: 300,
-        extra,
+        ...(Object.keys(extra).length > 0 ? { extra } : {}),
       },
     ],
+  };
+}
+
+function respond402(asset: string, amount: string, extra?: Record<string, unknown>) {
+  const required = {
+    x402Version: 2,
+    resource: { url: "https://x402.test.com/paid" },
+    accepts: [
+      {
+        scheme: "exact",
+        network: "stacks:1",
+        amount,
+        asset,
+        payTo: PAY_TO,
+        maxTimeoutSeconds: 300,
+        ...(extra ? { extra } : {}),
+      },
+    ],
+  };
+  return async (config: unknown) => {
+    throw {
+      response: {
+        status: 402,
+        data: {},
+        headers: {
+          "payment-required": Buffer.from(JSON.stringify(required)).toString("base64"),
+        },
+        config,
+      },
+      config,
+    };
+  };
+}
+
+function paidAdapter(extra?: Record<string, unknown>) {
+  const required = {
+    x402Version: 2,
+    resource: { url: "https://x402.test.com/paid" },
+    accepts: [
+      {
+        scheme: "exact",
+        network: "stacks:1",
+        amount: "100",
+        asset: "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+        payTo: PAY_TO,
+        maxTimeoutSeconds: 300,
+        ...(extra ? { extra } : {}),
+      },
+    ],
+  };
+  return async (config: { headers?: Record<string, unknown> }) => {
+    const headers = config.headers as { get?: (k: string) => unknown } & Record<string, unknown>;
+    const paid = headers?.get?.("payment-signature") ?? headers?.["payment-signature"];
+    if (paid) return { status: 200, statusText: "OK", data: { ok: true }, headers: {}, config };
+    throw {
+      response: {
+        status: 402,
+        data: {},
+        headers: {
+          "payment-required": Buffer.from(JSON.stringify(required)).toString("base64"),
+        },
+        config,
+      },
+      config,
+    };
   };
 }
 
 describe("x402 payment nonce tracking (#806)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockGetActiveAccount.mockResolvedValue(ACCOUNT);
+    reserve.mockReset().mockResolvedValue({ id: "r" });
+    release.mockReset().mockResolvedValue(undefined);
+    mockGetActiveAccount.mockReturnValue(ACCOUNT);
     mockGetNextNonce.mockResolvedValue(TRACKED_NONCE);
     mockRecordNonceUsed.mockResolvedValue(undefined);
     mockGetHiroApi.mockReturnValue({
@@ -125,9 +199,8 @@ describe("x402 payment nonce tracking (#806)", () => {
     mockMakeContractCall.mockResolvedValue({ serialize: () => "040506", txid: () => TXID });
   });
 
-type Retry = "ok" | "rejected" | "rejected-settled" | "paid-402" | "timeout";
+  type Retry = "ok" | "rejected" | "rejected-settled" | "paid-402" | "timeout";
 
-  /** Build a client whose first call 402s; the paid retry then behaves as `retry`. */
   async function paidClient(
     asset: string,
     amount: string,
@@ -137,7 +210,6 @@ type Retry = "ok" | "rejected" | "rejected-settled" | "paid-402" | "timeout";
     let calls = 0;
     const client = await createApiClient("https://example.test");
     const required = paymentRequired(asset, amount, opts.extra);
-    // Replace the adapter: first call 402s, then the paid retry.
     client.defaults.adapter = async (config) => {
       calls += 1;
       if (calls === 1) {
@@ -148,7 +220,6 @@ type Retry = "ok" | "rejected" | "rejected-settled" | "paid-402" | "timeout";
           statusText: "Payment Required",
           headers: {
             "content-type": "application/json",
-            // The interceptor decodes requirements from this base64 header.
             "payment-required": Buffer.from(JSON.stringify(required)).toString("base64"),
           },
           data: required,
@@ -166,7 +237,6 @@ type Retry = "ok" | "rejected" | "rejected-settled" | "paid-402" | "timeout";
         throw err;
       }
       if (retry === "paid-402") {
-        // The endpoint 402s again after payment, but its body names the tx.
         const err = new Error("payment required") as Error & { response: unknown; config: unknown };
         err.config = config;
         err.response = {
@@ -214,7 +284,6 @@ type Retry = "ok" | "rejected" | "rejected-settled" | "paid-402" | "timeout";
     return client;
   }
 
-  /** Drive one successful 402 round trip. */
   async function payOnce(asset: string, amount: string) {
     const client = await paidClient(asset, amount);
     await expect(client.get("/paid")).resolves.toMatchObject({ status: 200 });
@@ -296,5 +365,125 @@ type Retry = "ok" | "rejected" | "rejected-settled" | "paid-402" | "timeout";
     expect(mockRecordNonceUsed).toHaveBeenCalledTimes(1);
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
+  });
+});
+
+describe("x402 auto-payment metering (#713)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetActiveAccount.mockReturnValue(ACCOUNT);
+    // Refuse at the rail: tests only need what was booked, not a signed tx.
+    reserve.mockReset().mockRejectedValue(new Error("stop at the rail"));
+  });
+
+  it("books the sBTC amount and the sender's STX fee together", async () => {
+    const client = await createApiClient("https://x402.test.com");
+    client.defaults.adapter = respond402(
+      "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+      "100"
+    ) as never;
+
+    await expect(client.get("/paid")).rejects.toThrow("stop at the rail");
+    expect(reserve).toHaveBeenCalledWith(
+      [
+        { unit: "sats", amount: 100n },
+        { unit: "ustx", amount: 3_000n },
+      ],
+      "SP000000000000000000002Q6VF78"
+    );
+  });
+
+  // #760: a lookalike `.sbtc-token` on another deployer must be refused before booking or signing.
+  it("refuses a lookalike .sbtc-token before booking or signing", async () => {
+    const client = await createApiClient("https://x402.test.com");
+    client.defaults.adapter = respond402(
+      "SP000000000000000000002Q6VF78.sbtc-token",
+      "100"
+    ) as never;
+
+    await expect(client.get("/paid")).rejects.toThrow(/No payable asset/i);
+    expect(reserve).not.toHaveBeenCalled();
+  });
+
+  it("books an STX payment's amount and fee in the ustx ledger", async () => {
+    const client = await createApiClient("https://x402.test.com");
+    client.defaults.adapter = respond402("STX", "1000") as never;
+
+    await expect(client.get("/paid")).rejects.toThrow("stop at the rail");
+    expect(reserve).toHaveBeenCalledWith(
+      [
+        { unit: "ustx", amount: 1000n },
+        { unit: "ustx", amount: 180n },
+      ],
+      "SP000000000000000000002Q6VF78"
+    );
+  });
+
+  it("books no STX fee when the endpoint sponsors gas", async () => {
+    const client = await createApiClient("https://x402.test.com");
+    client.defaults.adapter = respond402(
+      "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+      "100",
+      { sponsored: true }
+    ) as never;
+
+    await expect(client.get("/paid")).rejects.toThrow("stop at the rail");
+    expect(reserve).toHaveBeenCalledWith(
+      [{ unit: "sats", amount: 100n }],
+      "SP000000000000000000002Q6VF78"
+    );
+  });
+
+  it("books no STX fee when the endpoint names a fee payer without `sponsored`", async () => {
+    const client = await createApiClient("https://x402.test.com");
+    client.defaults.adapter = respond402(
+      "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+      "100",
+      { feePayer: "SP3F6ZPHAR5D0YT0CTPJST7H3NBZ43A5FW226FMYP" }
+    ) as never;
+
+    await expect(client.get("/paid")).rejects.toThrow("stop at the rail");
+    expect(reserve).toHaveBeenCalledWith(
+      [{ unit: "sats", amount: 100n }],
+      "SP000000000000000000002Q6VF78"
+    );
+  });
+});
+
+describe("getPaymentGas", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    reserve.mockReset().mockResolvedValue({ id: "r" });
+    release.mockReset().mockResolvedValue(undefined);
+    mockGetActiveAccount.mockReturnValue(GAS_ACCOUNT);
+    mockGetNextNonce.mockResolvedValue(7n);
+    mockRecordNonceUsed.mockResolvedValue(undefined);
+    mockMakeContractCall.mockImplementation((...args: unknown[]) => actualMakeContractCall(...args));
+    mockMakeSTXTokenTransfer.mockImplementation((...args: unknown[]) =>
+      actualMakeSTXTokenTransfer(...args)
+    );
+  });
+
+  it("reports a self-paid payment's fee on the paid response", async () => {
+    const client = await createApiClient("https://x402.test.com");
+    client.defaults.adapter = paidAdapter() as never;
+    const response = await client.get("/paid");
+    expect(getPaymentGas(response.config)).toEqual({ sponsored: false, feeUstx: "3000" });
+  });
+
+  it("reports a sponsored payment with fee 0", async () => {
+    const client = await createApiClient("https://x402.test.com");
+    client.defaults.adapter = paidAdapter({ sponsored: true }) as never;
+    const response = await client.get("/paid");
+    expect(getPaymentGas(response.config)).toEqual({ sponsored: true, feeUstx: "0" });
+  });
+
+  it("is undefined when no payment was signed", async () => {
+    const client = await createApiClient("https://x402.test.com");
+    client.defaults.adapter = (async (config: unknown) => ({
+      status: 200, statusText: "OK", data: {}, headers: {}, config,
+    })) as never;
+    const response = await client.get("/free");
+    expect(getPaymentGas(response.config)).toBeUndefined();
   });
 });
