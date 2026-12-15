@@ -12,11 +12,6 @@ vi.mock("../../src/services/hiro-api.js", () => ({
   getHiroApi: () => ({}),
 }));
 
-vi.mock("../../src/lib/contracts/zest.js", () => ({
-  getZestContracts: () => ({}),
-  ZEST_ASSETS: {},
-}));
-
 // Real feed IDs as defined in defi.service.ts (BTC/USD, STX/USD, USDC/USD)
 const REAL_FEED_IDS = [
   "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
