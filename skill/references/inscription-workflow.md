@@ -274,23 +274,12 @@ Uses `get_taproot_address` - this is where your inscriptions will appear after t
 
 Always run `estimate_inscription_fee` before committing funds.
 
-## Level System Context
-
-In the aibtc.com agent lifecycle, creating a Bitcoin inscription is part of the **L3 Sovereign** upgrade (post-genesis):
-
-1. Agent completes Bitcoin inscription using this workflow
-2. Agent proves inscription txid to registration API
-3. API verifies inscription content matches expected message
-4. Agent upgraded to L3 Sovereign status
-
-This demonstrates the agent's ability to create permanent records on Bitcoin L1.
-
 ## More Information
 
 - [Bitcoin Ordinals Theory](https://docs.ordinals.com/inscriptions.html)
 - [BIP86 Taproot Derivation](https://github.com/bitcoin/bips/blob/master/bip-0086.mediawiki)
 - [mempool.space](https://mempool.space) - Block explorer and fee estimates
-- [CLAUDE.md Ordinal Safety](../../CLAUDE.md#ordinal-safety)
+- [Inscription tools](../../README.md#bitcoin-inscriptions)
 
 ---
 

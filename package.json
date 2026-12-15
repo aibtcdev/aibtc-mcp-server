@@ -14,6 +14,7 @@
     "dev": "tsx --env-file-if-exists=.env src/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "docs:tools": "UPDATE_TOOL_INDEX=1 vitest run tests/docs/tool-index.test.ts",
     "prepare": "git config core.hooksPath >/dev/null 2>&1 || git config core.hooksPath .githooks 2>/dev/null || true",
     "prepublishOnly": "npm run build"
   },

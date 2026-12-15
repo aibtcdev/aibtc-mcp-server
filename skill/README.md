@@ -55,9 +55,14 @@ skill/
 ├── SKILL.md                    # Main skill - Bitcoin L1 core workflows
 ├── README.md                   # This file
 └── references/
+    ├── at-stake.md             # El Salvador prediction market and side legions
+    ├── genesis-lifecycle.md    # Agent registration and check-in
+    ├── inscription-workflow.md # Bitcoin inscription guide
     ├── pillar-wallet.md        # Pillar smart wallet (passkey auth, DeFi)
     ├── stacks-defi.md          # Stacks L2 (ALEX DEX, Zest, x402)
-    └── troubleshooting.md      # Common issues and solutions
+    ├── taskmarket.md           # TaskMarket work marketplace (Base, read-only)
+    ├── troubleshooting.md      # Common issues and solutions
+    └── x402-inbox.md           # x402 paid endpoints and inbox messaging
 ```
 
 ### Content Hierarchy

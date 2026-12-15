@@ -199,7 +199,7 @@ Uses `pillar_unwind` - repays borrowed sBTC and withdraws collateral.
 
 | Variable | Description |
 |----------|-------------|
-| `PILLAR_API_URL` | API base URL (default: https://pillarbtc.com) |
+| `PILLAR_API_URL` | API base URL (default: https://pillar-be.vercel.app) |
 | `PILLAR_API_KEY` | Bearer token for auth |
 
 ## More Information

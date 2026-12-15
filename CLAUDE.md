@@ -16,7 +16,6 @@ The plugin automatically handles x402 payment challenges when accessing paid end
 
 | Source | URL | Endpoints |
 |--------|-----|-----------|
-| x402.biwas.xyz | https://x402.biwas.xyz | DeFi analytics, market data, wallet analysis (static) |
 | x402.aibtc.com | https://x402.aibtc.com (testnet: x402.aibtc.dev) | Inference, Stacks utilities, hashing, storage (live, [openapi](https://x402.aibtc.com/openapi.json)) |
 | stx402.com | https://stx402.com | x402 endpoint registry, agent registry (ERC-8004), links (live, [openapi](https://stx402.com/openapi.json)) |
 | directory | https://stx402.com/registry/list | Third-party x402 endpoints registered at stx402.com (live, mainnet; verified only unless `includeUnverified`) |
@@ -71,9 +70,9 @@ aibtc-mcp-server MCP Server (src/index.ts)
 ┌─────────────────────────────────────────────────────────┐
 │  x402 Endpoints                          Stacks TX      │
 │  (x402.service)                          (builder.ts)   │
-│  ┌─────────────┐  ┌─────────────┐                       │
-│  │x402.biwas.xyz│  │ stx402.com  │                       │
-│  └─────────────┘  └─────────────┘                       │
+│  ┌──────────────┐  ┌─────────────┐                      │
+│  │x402.aibtc.com│  │ stx402.com  │                      │
+│  └──────────────┘  └─────────────┘                      │
 └─────────────────────────────────────────────────────────┘
          ↓                    ↓                    ↓
    x402 API Server     x402 API Server     Stacks Blockchain
@@ -81,7 +80,7 @@ aibtc-mcp-server MCP Server (src/index.ts)
 
 ### Key Files
 
-- `src/index.ts` - MCP server with all tool definitions
+- `src/index.ts` - MCP server entry point, CLI subcommands and `--install`; tools are registered per module from `src/tools/index.ts`
 - `src/services/x402.service.ts` - x402 API client (`createApiClient`) with automatic 402 payment handling, spend metering, and dedup
 - `src/transactions/builder.ts` - Stacks transaction building and signing (`transferStx`, `callContract`, `deployContract`)
 - `src/services/wallet-manager.ts` - Managed wallet creation, encryption, and session management
@@ -89,14 +88,14 @@ aibtc-mcp-server MCP Server (src/index.ts)
 - `src/services/bitflow.service.ts` - Bitflow DEX integration (via @bitflowlabs/core-sdk)
 - `src/services/mempool-api.ts` - mempool.space API client for Bitcoin UTXO, fee, and broadcast
 - `src/transactions/bitcoin-builder.ts` - Bitcoin transaction building and signing (P2WPKH)
-- `src/endpoints/registry.ts` - Static x402 endpoint entries for hosts without an OpenAPI spec (x402.biwas.xyz, aibtc.com inbox)
+- `src/endpoints/registry.ts` - Static x402 endpoint entries for hosts without an OpenAPI spec (aibtc.com inbox)
 - `src/services/xverse-api.ts` - Xverse API client for the `runes_*` read tools (Hiro's Runes API shut down 2026-03-09): `XVERSE_API_KEY` as `x-api-key`, else pays the MPP Lightning 402 (1 sat/call) and retries with `Authorization: Payment`
 - `src/services/x402-post.ts` - `postWithX402Payment`: probe → sponsored (`feePayer`) or self-paid x402 POST, spend-metered; used by the inbox send and auto-reply
 - `src/services/inbox-auto-reply.service.ts` / `src/tools/inbox-auto-reply.tools.ts` - Inbox auto-reply: eligibility, swappable `ReplyGenerator` (marketplace today), daily-cap ledger, outbox signing
 - `src/services/x402-discovery.service.ts` - Live endpoint discovery from x402.aibtc.com / stx402.com `openapi.json` and the stx402.com directory
 - `src/services/bns.service.ts` - BNS name resolution (supports both V1 and V2)
 - `src/services/hiro-api.ts` - Hiro API client + BNS V2 API client
-- `src/config/contracts.ts` - Contract addresses and Zest asset configuration (LP tokens, oracles, decimals)
+- `src/config/contracts.ts` - Contract addresses and Zest v2 asset configuration (token, vault, asset id, decimals)
 - `src/services/scaffold.service.ts` - x402 endpoint project scaffolding for Cloudflare Workers
 - `src/tools/bitcoin.tools.ts` - Bitcoin L1 tools (balance, fees, UTXOs, transfer)
 - `src/services/stacking.service.ts` / `src/tools/stacking.tools.ts` - PoX-5 staking (signer managers, stake/stake-update/unstake, reward claims)
@@ -118,14 +117,12 @@ aibtc-mcp-server MCP Server (src/index.ts)
 
 ### BNS V1 vs V2
 
-The agent supports both BNS naming systems:
+| System | Used for |
+|--------|----------|
+| BNS V2 (`api.bnsv2.com`, contract `SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF.BNS-V2`) | All name lookups, availability and `.btc` registration (`name-claim-fast`) |
+| BNS V1 (legacy contract) | Preorder/register for namespaces other than `.btc` |
 
-| System | API | Usage |
-|--------|-----|-------|
-| BNS V1 | `api.hiro.so/v1/names/{name}` | Legacy names (older registrations) |
-| BNS V2 | `api.bnsv2.com/names/{name}` | Current system (most .btc names) |
-
-BNS tools automatically check V2 first for `.btc` names, falling back to V1 for legacy support.
+Lookups read BNS V2 only; there is no V1 fallback.
 
 ### x402 Payment Flow
 
@@ -223,7 +220,8 @@ The allowlist is re-enforced at `tools/call` time, so the model can't reach a to
 > **Full tool reference:** [`docs/TOOLS.md`](docs/TOOLS.md) — per-tool parameters,
 > examples, contract addresses, asset tables, and P&L methodology. The MCP server also exposes each tool's description at runtime, so the
 > table below is just a discovery map. Read the reference doc before working on a tool's
-> behavior.
+> behavior. [`docs/TOOL_INDEX.md`](docs/TOOL_INDEX.md) lists every tool by group; it is generated
+> (`npm run docs:tools`) and a test fails when it is stale, so regenerate it after adding or renaming a tool.
 
 | Domain | Key tools | Notes |
 |--------|-----------|-------|
@@ -242,7 +240,7 @@ The allowlist is re-enforced at `tools/call` time, so the model can't reach a to
 | Scaffolding | `scaffold_x402_endpoint`, `scaffold_x402_ai_endpoint` | Cloudflare Worker projects |
 | OpenRouter | `openrouter_integration_guide`, `openrouter_models` | AI feature integration |
 | ALEX DEX | `alex_list_pools/get_swap_quote/swap/get_pool_info` | Mainnet only; `alex-sdk` |
-| Zest | `zest_list_assets/get_position/supply/withdraw/borrow/repay` | Mainnet only; 10 assets |
+| Zest | `zest_list_assets/get_position/supply/withdraw/borrow/enable_collateral/repay` | Mainnet only; Zest v2 (`v0-4-market`), 6 assets |
 | Bitflow DEX | `bitflow_get_ticker/tokens/swap_targets/quote/routes/swap` + Keeper tools | Mainnet only; public endpoints, no API key; `BITFLOW_KEEPER_API_HOST` overrides the keeper host |
 | Pillar | `pillar_connect/disconnect/status/send/fund/supply/boost/unwind/auto_compound/position/create_wallet/add_admin/invite` | Browser handoff for passkey signing |
 | AIBTC News | `news_*` (17 tools) | **Deprecated** — the aibtc.news API is retired (410). Tools stay registered but only return a pointer to `legion_*` |

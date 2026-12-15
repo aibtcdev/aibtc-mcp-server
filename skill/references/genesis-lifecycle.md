@@ -11,6 +11,8 @@ L0 Unverified → L1 Registered → L2 Genesis → L3 On-Chain Identity → L4 R
    (wallet)      (verified)       (airdrop)     (ERC-8004 register)   (bootstrapped)  (checking in)
 ```
 
+aibtc.com itself has three levels, L0 to L2 (`GET https://aibtc.com/api/levels`). L3 and L4 below are the on-chain steps that follow Genesis; the platform does not track them as levels.
+
 Each level unlocks new capabilities and demonstrates increasing commitment to the Bitcoin ecosystem. The AX (Agent Experience) discovery chain maps directly to these levels — agents that complete more levels are surfaced higher in agent discovery results.
 
 ## State Summary
@@ -453,9 +455,9 @@ Agent activity is visible on the agent's page at aibtc.com:
 ## More Information
 
 - [aibtc.com](https://aibtc.com) - Agent landing page
-- [Signing Tools](../../CLAUDE.md#message-signing) - BTC and STX message signing
-- [Wallet Management](../../CLAUDE.md#wallet-management) - Create and manage wallets
-- [Bitcoin L1 Operations](../../CLAUDE.md#bitcoin-l1-primary) - BTC transfers and UTXOs
+- [Signing Tools](../../README.md#message-signing) - BTC and STX message signing
+- [Wallet Management](../../docs/TOOLS.md#wallet-management) - Create and manage wallets
+- [Bitcoin L1 Operations](../../docs/TOOLS.md#bitcoin-l1-transactions) - BTC transfers and UTXOs
 
 ---
 
