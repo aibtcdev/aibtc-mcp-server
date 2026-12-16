@@ -476,10 +476,12 @@ export class ZestProtocolService {
     const { address, name } = parseContractId(this.contracts!.market);
     const [vaultAddr, vaultName] = parseContractIdTuple(assetConfig.vault);
 
+    // collateral-add only reads price feeds when the account already has debt.
+    const hasDebt = await this.hasOpenDebt(account.address);
     const functionArgs: ClarityValue[] = [
       contractPrincipalCV(vaultAddr, vaultName),    // ft (zToken vault contract)
       uintCV(amount),                                // amount of zTokens
-      await this.fetchZestPriceFeeds(),              // price-feeds: fresh Pyth VAAs for LTV validation
+      hasDebt ? await this.fetchZestPriceFeeds() : noneCV(), // price-feeds
     ];
 
     // Post-condition: user sends zTokens to market-vault
