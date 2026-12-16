@@ -121,28 +121,12 @@ export async function resolveFee(
   if (isFeePreset(fee)) {
     const hiroApi = getHiroApi(network);
 
-    try {
-      const mempoolFees = await hiroApi.getMempoolFees();
-      const feeTier = mempoolFees[FEE_TIER[txType]];
-      const priorityKey = presetToPriorityKey(fee);
-      const rawFee = BigInt(Math.ceil(feeTier[priorityKey]));
-      const clamps = FEE_CLAMPS[txType];
-      return clampFee(rawFee, clamps.floor, clamps.ceiling);
-    } catch (error) {
-      console.error(
-        `Failed to fetch mempool fees (using fallback): ${error instanceof Error ? error.message : String(error)}`
-      );
-
-      const clamps = FEE_CLAMPS[txType];
-      const multipliers: Record<FeePreset, bigint> = { low: 1n, medium: 2n, high: 3n };
-      const fallbackFee = clamps.floor * multipliers[fee.toLowerCase() as FeePreset];
-
-      console.error(
-        `Using fallback fee: ${fallbackFee} uSTX (${fee} preset, ${txType} type)`
-      );
-
-      return fallbackFee;
-    }
+    const mempoolFees = await hiroApi.getMempoolFees();
+    const feeTier = mempoolFees[FEE_TIER[txType]];
+    const priorityKey = presetToPriorityKey(fee);
+    const rawFee = BigInt(Math.ceil(feeTier[priorityKey]));
+    const clamps = FEE_CLAMPS[txType];
+    return clampFee(rawFee, clamps.floor, clamps.ceiling);
   }
 
   const normalizedFee = fee.trim();
@@ -241,8 +225,8 @@ async function fetchNodeEstimates(
  *
  * The result is the estimate plus 25%, never below the type floor or the
  * transaction's own byte length (the 1 uSTX/byte relay minimum), never above
- * the type ceiling. If the node can't price it, falls back to the floor x1/x2/x3
- * for low/medium/high, as {@link resolveFee} does.
+ * the type ceiling. If the node can't price it, the error propagates: a guessed
+ * fee could leave the transaction stuck.
  *
  * @param transaction - The built transaction, any fee and nonce (only the payload and length are priced)
  * @param preset - Which node estimate to use
@@ -257,17 +241,8 @@ export async function estimateFeeForTransaction(
   const byteLength = BigInt(transaction.serializeBytes().byteLength);
   const floor = byteLength > clamps.floor ? byteLength : clamps.floor;
 
-  try {
-    const estimate = (await fetchNodeEstimates(transaction, network))[preset];
-    return clampFee((estimate * ESTIMATE_MARGIN_NUM) / ESTIMATE_MARGIN_DEN, floor, clamps.ceiling);
-  } catch (error) {
-    const multipliers: Record<FeePreset, bigint> = { low: 1n, medium: 2n, high: 3n };
-    const fallbackFee = floor * multipliers[preset];
-    console.error(
-      `Failed to estimate fee from node (using fallback ${fallbackFee} uSTX, ${preset} preset, ${txType}): ${error instanceof Error ? error.message : String(error)}`
-    );
-    return fallbackFee;
-  }
+  const estimate = (await fetchNodeEstimates(transaction, network))[preset];
+  return clampFee((estimate * ESTIMATE_MARGIN_NUM) / ESTIMATE_MARGIN_DEN, floor, clamps.ceiling);
 }
 
 /**
