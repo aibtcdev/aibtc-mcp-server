@@ -25,6 +25,7 @@
  * permissionless NO settlement, `resolve-idle`, takes no arguments and is here.
  */
 
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
@@ -328,10 +329,7 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           spentSats: sats,
           minted: { bonded_yes: sats, idle_no: sats },
           netExposure: "flat — this pair is hedged",
@@ -344,7 +342,7 @@ export function registerAtStakeTools(server: McpServer): void {
             "To take a view, atstake_place_bid. To undo, " +
             "atstake_merge_complete_set. To govern, atstake_legion_propose.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -413,10 +411,7 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           mergedPairs: sats,
           receivedSats: sats,
           remaining: {
@@ -427,7 +422,7 @@ export function registerAtStakeTools(server: McpServer): void {
             "Legion weight falls with the balance. Merging below 1,000 on a side gives " +
             "up the right to propose and vote there.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -442,11 +437,11 @@ export function registerAtStakeTools(server: McpServer): void {
     "atstake_place_bid",
     {
       description:
-        "Escrow sBTC in a resting bid to buy one side below par.\n\n" +
+        "Escrow sBTC in a resting bid to buy one side at or below par.\n\n" +
         "A bid is the directional trade this market has: offer `total_sats` for " +
-        "`amount` shares of one side. Because a share pays at most 1 sat, a bid at or " +
-        "above par is rejected outright — the price you set is total_sats/amount, and it " +
-        "must be under 1.\n\n" +
+        "`amount` shares of one side. Because a share pays at most 1 sat, the contract " +
+        "rejects a bid above par (ERR_BID_ABOVE_PAR) — the price you set is " +
+        "total_sats/amount, and it can be at most 1.\n\n" +
         "The bid fills when a counterparty matches it, and the two sides of a match " +
         "must together cover one sat per share. The escrow is locked meanwhile and " +
         "comes back in full via atstake_cancel_bid if it never fills.\n\n" +
@@ -464,7 +459,7 @@ export function registerAtStakeTools(server: McpServer): void {
           .int()
           .positive()
           .describe(
-            "sBTC escrowed for the whole bid. Must be less than `amount` — the implied " +
+            "sBTC escrowed for the whole bid. At most `amount` — the implied " +
               "price per share is total_sats/amount."
           ),
       }),
@@ -523,10 +518,7 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           side: chosen.argues,
           shareLabel: chosen.label,
           amount,
@@ -537,7 +529,7 @@ export function registerAtStakeTools(server: McpServer): void {
             "The escrow is locked until the bid fills or is cancelled. A partial fill " +
             "costs escrow pro rata.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -639,17 +631,14 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           side: chosen.argues,
           refundUpToSats: bid.escrow,
           note:
             "The refund is whatever escrow is still unfilled at the block that mines " +
             "this, which may be less than the amount read a moment ago.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -722,10 +711,7 @@ export function registerAtStakeTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           side: chosen.argues,
           shareLabel: chosen.label,
           amount,
@@ -738,7 +724,7 @@ export function registerAtStakeTools(server: McpServer): void {
                 "proposing and no voting there until you hold more."
               : "You keep the legion minimum on that side.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -807,15 +793,12 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           outcome: won,
           payoutSats: payout,
           burned: { bonded_yes: position.bonded, idle_no: position.idle },
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -873,10 +856,7 @@ export function registerAtStakeTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           settledAs: "idle (no)",
           calledBy: account.address,
           burnHeight,
@@ -885,7 +865,7 @@ export function registerAtStakeTools(server: McpServer): void {
             "Idle holders can now call atstake_redeem for 1 sat per share, and the no " +
             "legion can call atstake_legion_redeem_vault.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }

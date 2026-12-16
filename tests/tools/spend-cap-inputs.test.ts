@@ -39,19 +39,13 @@ const ALLOWED_GROUPS: Record<string, string[]> = {
     "alex_list_pools.limit",
     "nostr_read_feed.limit",
     "nostr_search_tags.limit",
-    "stacks_market_list.limit",
-    "stacks_market_search.limit",
     "tenero_top_gainers.limit",
     "tenero_top_losers.limit",
     "tenero_trending_pools.limit",
     "tenero_wallet_trades.limit",
     "tenero_whale_trades.limit",
-    "ordinals_p2p_list_trades.limit",
-    "ordinals_p2p_my_trades.limit",
-    "ordinals_p2p_agents.limit",
-    "ordinals_get_listings.limit",
-    "ordinals_get_listings.maxPriceSats",
     "legion_list_stories.limit",
+    "openrouter_models.limit",
     "bounty_list.limit",
     "bounty_submissions.limit",
     "runes_list_etchings.limit",
@@ -75,13 +69,8 @@ const ALLOWED_GROUPS: Record<string, string[]> = {
     "call_contract.maxSbtcSpend",
     // max_cost_ustx is passed as callerSpendCaps.ustx; target_cap_ustx is a
     // contract argument, not a spend.
-    "stacks_market_buy_yes.max_cost_ustx",
-    "stacks_market_buy_yes.target_cap_ustx",
-    "stacks_market_buy_no.max_cost_ustx",
-    "stacks_market_buy_no.target_cap_ustx",
     // The post condition locks amount + maxFee, so the fee is inside the
     // metered amount.
-    "sbtc_withdraw.maxFee",
     "sbtc_initiate_withdrawal.maxFee",
     // Deducted by the signers from a deposit broadcast via meteredBtcBroadcast.
     "sbtc_deposit.maxSignerFee",

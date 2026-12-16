@@ -1,9 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// Confirmation waits on the chain; these tests cover the tool wiring up to broadcast.
+vi.mock("../../src/services/tx-outcome.js", async () => {
+  const { createJsonResponse } = await import("../../src/utils/index.js");
+  return {
+    confirmedTxResponse: async (txid: string, body: Record<string, unknown>) => {
+      const { success: _s, ...rest } = body;
+      return createJsonResponse({ success: true, confirmed: true, txid, ...rest });
+    },
+  };
+});
+
 // #746: nonce_heal signs gap fills and an RBF bump of the chain head without
 // booking them on the spend limit, and feeMultiplier had no max.
 
 const ADDRESS = "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1";
+// The head transfer as Hiro v3 returns it (recipient, amount, memo).
+const ORIGINAL_TRANSFER = {
+  recipient: "SP5Y3W3F78NKFH4HYFNDQMJC484VZWKDH35ZR2M9",
+  amount: "1000",
+  memo: { hex: "0x68690000", repr: "hi" },
+};
 
 const mockMake = vi.fn();
 const mockBroadcast = vi.fn();
@@ -90,7 +107,7 @@ describe("nonce_heal spend limit (#746)", () => {
     hiro.getMempoolTransactions.mockResolvedValue({
       results: [{ nonce: 6, tx_id: "0x" + "cd".repeat(32), fee_rate: "3000", sponsored: false }],
     });
-    hiro.getTransaction.mockResolvedValue({ tx_type: "token_transfer" });
+    hiro.getTransaction.mockResolvedValue({ tx_type: "token_transfer", token_transfer: ORIGINAL_TRANSFER });
   });
 
   it("caps feeMultiplier at 5", () => {
@@ -107,10 +124,18 @@ describe("nonce_heal spend limit (#746)", () => {
 
     expect(mockReserve).toHaveBeenCalledTimes(2);
     expect(mockReserve.mock.calls[0]).toEqual([[{ unit: "ustx", amount: 1001n }], ADDRESS]); // gap fill: 1 + 1000 fee
-    expect(mockReserve.mock.calls[1]).toEqual([[{ unit: "ustx", amount: 6001n }], ADDRESS]); // RBF: 1 + 3000 * 2
+    expect(mockReserve.mock.calls[1]).toEqual([[{ unit: "ustx", amount: 6000n }], ADDRESS]); // RBF: 3000 * 2 (the amount was booked with the original)
     expect(mockReserve.mock.invocationCallOrder[0]).toBeLessThan(mockMake.mock.invocationCallOrder[0]);
     expect(mockReserve.mock.invocationCallOrder[1]).toBeLessThan(mockMake.mock.invocationCallOrder[1]);
     expect(mockRelease).not.toHaveBeenCalled();
+    // The bump is the same transfer at a higher fee, not a burn: only one can land.
+    expect(mockMake.mock.calls[1][0]).toMatchObject({
+      recipient: ORIGINAL_TRANSFER.recipient,
+      amount: 1000n,
+      memo: "hi",
+    });
+    // The gap fill goes to the network's burn address.
+    expect(mockMake.mock.calls[0][0]).toMatchObject({ recipient: "SP000000000000000000002Q6VF78", amount: 1n });
   });
 
   it("does not sign when the limiter refuses", async () => {
@@ -166,7 +191,7 @@ describe("nonce_heal review fixes (#747)", () => {
     hiro.getMempoolTransactions.mockResolvedValue({
       results: [{ nonce: 6, tx_id: "0x" + "cd".repeat(32), fee_rate: "3000", sponsored: false }],
     });
-    hiro.getTransaction.mockResolvedValue({ tx_type: "token_transfer" });
+    hiro.getTransaction.mockResolvedValue({ tx_type: "token_transfer", token_transfer: ORIGINAL_TRANSFER });
   });
 
   it("refuses to execute for an address that is not the unlocked wallet", async () => {

@@ -22,12 +22,14 @@ import {
   RBF_SEQUENCE,
 } from "../config/bitcoin-constants.js";
 import type { UTXO } from "../services/mempool-api.js";
-import { getBtcNetwork } from "./bitcoin-builder.js";
+import { getBtcNetwork, noConfirmedUtxosMessage } from "./bitcoin-builder.js";
 import {
   estimateRevealVsize,
   revealWitnessVsize,
+  selectCommitInputs,
   type InscriptionData,
 } from "./inscription-builder.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * Parent id for sizing a child reveal when the real parent is not known (fee
@@ -187,7 +189,7 @@ export function buildChildCommitTransaction(
     .sort((a, b) => b.value - a.value);
 
   if (sortedUtxos.length === 0) {
-    throw new Error("No confirmed UTXOs available");
+    throw new Error(noConfirmedUtxosMessage(utxos));
   }
 
   // Derive the child reveal script
@@ -207,59 +209,11 @@ export function buildChildCommitTransaction(
   // Amount to send to reveal address must cover reveal fee + dust for both outputs
   const revealAmount = revealFee + DUST_THRESHOLD * 2 + 1000;
 
-  // Calculate total available
-  const totalAvailable = sortedUtxos.reduce((sum, utxo) => sum + utxo.value, 0);
-
-  // Estimate commit transaction size with change output
-  const estimatedVsize =
-    TX_OVERHEAD_VBYTES +
-    sortedUtxos.length * P2WPKH_INPUT_VBYTES +
-    P2TR_OUTPUT_VBYTES + // Reveal output
-    P2WPKH_OUTPUT_VBYTES; // Change output
-
-  const estimatedFee = Math.ceil(estimatedVsize * feeRate);
-
-  const requiredTotal = revealAmount + estimatedFee;
-  if (totalAvailable < requiredTotal) {
-    throw new Error(
-      `Insufficient funds: have ${totalAvailable} sats, need ${requiredTotal} sats (${revealAmount} reveal + ${estimatedFee} commit fee)`
-    );
-  }
-
-  // Select UTXOs
-  let selectedTotal = 0;
-  const selectedUtxos: UTXO[] = [];
-
-  for (const utxo of sortedUtxos) {
-    selectedUtxos.push(utxo);
-    selectedTotal += utxo.value;
-
-    if (selectedTotal >= requiredTotal) {
-      break;
-    }
-  }
-
-  // Final calculation
-  const finalVsize =
-    TX_OVERHEAD_VBYTES +
-    selectedUtxos.length * P2WPKH_INPUT_VBYTES +
-    P2TR_OUTPUT_VBYTES +
-    P2WPKH_OUTPUT_VBYTES;
-
-  const finalFee = Math.ceil(finalVsize * feeRate);
-  const changeAmount = selectedTotal - revealAmount - finalFee;
-
-  if (selectedTotal < revealAmount + finalFee) {
-    throw new Error(
-      `Insufficient funds after UTXO selection: have ${selectedTotal} sats, need ${revealAmount + finalFee} sats`
-    );
-  }
-
-  if (changeAmount < DUST_THRESHOLD) {
-    throw new Error(
-      `Change amount ${changeAmount} is below dust threshold (${DUST_THRESHOLD} sats). Need more UTXOs or lower fee rate.`
-    );
-  }
+  const { selectedUtxos, fee: finalFee, changeAmount } = selectCommitInputs(
+    sortedUtxos,
+    revealAmount,
+    feeRate
+  );
 
   // Build the commit transaction
   const tx = new btc.Transaction();
@@ -280,8 +234,10 @@ export function buildChildCommitTransaction(
   // Reveal output (Taproot address from child reveal script)
   tx.addOutputAddress(p2trReveal.address, BigInt(revealAmount), btcNetwork);
 
-  // Change output
-  tx.addOutputAddress(senderAddress, BigInt(changeAmount), btcNetwork);
+  // Change output, unless it would be dust (then it went to the fee)
+  if (changeAmount > 0) {
+    tx.addOutputAddress(senderAddress, BigInt(changeAmount), btcNetwork);
+  }
 
   return {
     tx,
@@ -310,11 +266,17 @@ export function estimateChildRevealVsize(revealScript: ReturnType<typeof btc.p2t
 /**
  * Build a child reveal transaction.
  *
- * 2 inputs, 2 outputs:
- *   Input[0]: Commit output (P2TR script-path spend with inscription witness)
- *   Input[1]: Parent UTXO (P2TR key-path spend)
- *   Output[0]: Parent return → owner's P2TR address (546 sats dust)
- *   Output[1]: Child inscription → recipient P2TR address (remaining sats)
+ * 2 inputs, 2 outputs, laid out so first-in-first-out sat assignment keeps
+ * both inscriptions (the same order ord uses):
+ *   Input[0]: Parent UTXO (P2TR key-path spend)
+ *   Input[1]: Commit output (P2TR script-path spend with inscription witness)
+ *   Output[0]: Parent return → owner's P2TR address, the parent UTXO's full
+ *              value, so the parent's sat stays in it wherever it sits
+ *   Output[1]: Child inscription → recipient P2TR address. The child is made
+ *              on the first sat of Input[1], which is the first sat here.
+ * The fee comes out of the commit input. With the commit first, the parent's
+ * sat landed in the child output, or in the fee (lost to the miner) whenever
+ * the fee was at least the parent UTXO's value.
  */
 export function buildChildRevealTransaction(
   options: BuildChildRevealTransactionOptions
@@ -346,10 +308,8 @@ export function buildChildRevealTransaction(
 
   const revealFee = Math.ceil(estimateChildRevealVsize(revealScript) * feeRate);
 
-  // Total available from commit output + parent UTXO value
-  const totalInput = commitAmount + parentUtxo.value;
-  const parentReturnAmount = DUST_THRESHOLD; // 546 sats back to parent owner
-  const childOutputAmount = totalInput - revealFee - parentReturnAmount;
+  const parentReturnAmount = parentUtxo.value;
+  const childOutputAmount = commitAmount - revealFee;
 
   if (childOutputAmount < DUST_THRESHOLD) {
     throw new Error(
@@ -364,19 +324,7 @@ export function buildChildRevealTransaction(
     allowUnknownInputs: true,
   });
 
-  // Input[0]: Commit output (script-path spend with inscription witness)
-  tx.addInput({
-    txid: commitTxid,
-    index: commitVout,
-    sequence: RBF_SEQUENCE,
-    witnessUtxo: {
-      script: revealScript.script,
-      amount: BigInt(commitAmount),
-    },
-    tapLeafScript: revealScript.tapLeafScript,
-  });
-
-  // Input[1]: Parent UTXO (key-path spend)
+  // Input[0]: Parent UTXO (key-path spend)
   const parentP2tr = btc.p2tr(
     parentOwnerTaprootInternalPubKey,
     undefined,
@@ -393,7 +341,19 @@ export function buildChildRevealTransaction(
     tapInternalKey: parentOwnerTaprootInternalPubKey,
   });
 
-  // Output[0]: Parent return → owner's P2TR address (dust)
+  // Input[1]: Commit output (script-path spend with inscription witness)
+  tx.addInput({
+    txid: commitTxid,
+    index: commitVout,
+    sequence: RBF_SEQUENCE,
+    witnessUtxo: {
+      script: revealScript.script,
+      amount: BigInt(commitAmount),
+    },
+    tapLeafScript: revealScript.tapLeafScript,
+  });
+
+  // Output[0]: Parent return → owner's P2TR address (the parent UTXO's full value)
   tx.addOutputAddress(
     parentP2tr.address!,
     BigInt(parentReturnAmount),
@@ -420,7 +380,7 @@ export async function lookupParentInscription(
   inscriptionId: string
 ): Promise<ParentInscriptionInfo> {
   const url = `https://api-3.xverse.app/v1/ordinals/inscriptions/${inscriptionId}`;
-  const response = await fetch(url);
+  const response = await timedFetch(url);
 
   if (!response.ok) {
     throw new Error(
@@ -463,10 +423,8 @@ export async function lookupParentInscription(
  * outputs, not fee budget: counting it here let the ceiling spend the parent's
  * postage on fees (#826 review). Passing parentValue selects the child vsize
  * (parent input + two dust outputs); its value is not added to the budget.
- * The child reveal returns a fixed dust output to the parent owner, so a
- * parent below dust (e.g. 330-sat P2TR postage) is short of that output by
- * DUST - parentValue, and the budget shrinks by the same amount to keep the
- * child output at dust or above. Computed from the reveal script's size, not
+ * The child reveal returns the parent UTXO's full value in its own output, so
+ * the parent's value never enters the budget. Computed from the reveal script's size, not
  * from a fee rate, so the commit and the reveal always agree on it. Can be 0
  * when nothing is payable.
  */
@@ -479,9 +437,9 @@ export function computeMaxRevealFeeRate(
     parentValue === undefined
       ? estimateRevealVsize(revealScript)
       : estimateChildRevealVsize(revealScript);
-  const parentShortfall =
-    parentValue === undefined ? 0 : Math.max(0, DUST_THRESHOLD - parentValue);
-  return Math.floor((revealAmount - DUST_THRESHOLD - parentShortfall) / revealVsize);
+  // The fee comes out of the commit output alone (the parent keeps its value),
+  // so the reveal output must stay at or above dust after it.
+  return Math.floor((revealAmount - DUST_THRESHOLD) / revealVsize);
 }
 
 /**

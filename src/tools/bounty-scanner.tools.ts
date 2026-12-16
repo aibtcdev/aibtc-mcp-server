@@ -67,6 +67,7 @@ import { NETWORK } from "../config/networks.js";
 import { getAccount } from "../services/x402.service.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { bip322Sign } from "../utils/bip322.js";
+import { timedFetch } from "../utils/http.js";
 
 const BOUNTY_BASE = "https://aibtc.com/api/bounties";
 
@@ -259,7 +260,7 @@ async function postSigned(
   path: string,
   body: Record<string, unknown>
 ): Promise<unknown> {
-  const res = await fetch(`${BOUNTY_BASE}${path}`, {
+  const res = await timedFetch(`${BOUNTY_BASE}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -280,7 +281,7 @@ async function postSigned(
 }
 
 async function getJson(url: string): Promise<unknown> {
-  const res = await fetch(url);
+  const res = await timedFetch(url);
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`GET ${url} failed (${res.status}): ${text}`);
@@ -328,7 +329,8 @@ No authentication required.`,
     async ({ status, poster, submitter, tag, limit, offset }) => {
       try {
         const params = new URLSearchParams();
-        if (status) params.set("status", status);
+        // The API answers a bare GET with its own documentation, so always send the status filter.
+        params.set("status", status ?? "active");
         if (poster) params.set("poster", poster);
         if (submitter) params.set("submitter", submitter);
         if (tag) params.set("tag", tag);

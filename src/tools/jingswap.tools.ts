@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 
 // Jingswap Auction MCP Tools
@@ -5,12 +6,14 @@ import { McpServer } from "@modelcontextprotocol/server";
 // Markets: sbtc-stx (SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.sbtc-stx-jing)
 //          sbtc-usdcx (SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.sbtc-usdcx-jing)
 import { z } from "zod";
-import { uintCV, bufferCV, contractPrincipalCV, PostConditionMode, Pc } from "@stacks/transactions";
+import { uintCV, bufferCV, contractPrincipalCV, principalCV, deserializeCV, PostConditionMode, Pc, type ClarityValue } from "@stacks/transactions";
+import { getHiroApi } from "../services/hiro-api.js";
+import { simplifyCV } from "../services/legion.service.js";
 import { getAccount, NETWORK } from "../services/x402.service.js";
 import { callContract } from "../transactions/builder.js";
-import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { stacksPrincipalSchema, principalPathSegment } from "../utils/stacks-address.js";
+import { timedFetch } from "../utils/http.js";
 
 const JINGSWAP_API =
   process.env.JINGSWAP_API_URL || "https://faktory-dao-backend.vercel.app";
@@ -111,7 +114,7 @@ async function jingswapFetch(path: string): Promise<Response> {
   const apiOrigin = new URL(JINGSWAP_API).origin;
   let url = new URL(`${JINGSWAP_API}${path}`);
   for (let hop = 0; ; hop++) {
-    const res = await fetch(url, {
+    const res = await timedFetch(url, {
       headers: url.origin === apiOrigin ? { "x-api-key": JINGSWAP_API_KEY } : {},
       redirect: "manual",
     });
@@ -305,8 +308,65 @@ export function registerJingswapTools(server: McpServer): void {
   const JINGSWAP_CONTRACT_ADDRESS = "SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22";
   const SBTC_CONTRACT = "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token";
 
+  /** Read-only call on the market contract, simplified to plain JS (uints as strings). */
+  async function readJing(market: MarketConfig, fn: string, args: ClarityValue[] = []): Promise<unknown> {
+    const contractId = `${JINGSWAP_CONTRACT_ADDRESS}.${market.contractName}`;
+    const res = await getHiroApi(NETWORK).callReadOnlyFunction(contractId, fn, args, JINGSWAP_CONTRACT_ADDRESS);
+    if (!res.okay || !res.result) {
+      throw new Error(`${contractId}::${fn} failed: ${res.cause ?? "no result"}`);
+    }
+    const hex = res.result.startsWith("0x") ? res.result.slice(2) : res.result;
+    return simplifyCV(deserializeCV(Buffer.from(hex, "hex")));
+  }
+
+  /**
+   * The caller's deposit in the current cycle, read from the contract. The cancel
+   * functions abort with ERR_NOTHING_TO_WITHDRAW (u1008) when it is zero, which
+   * still costs the fee, so refuse before signing.
+   */
+  async function assertHasDeposit(market: MarketConfig, side: "sbtc" | "tokenB", caller: string): Promise<void> {
+    const cycle = String(await readJing(market, "get-current-cycle"));
+    const fn = side === "sbtc"
+      ? "get-sbtc-deposit"
+      : `get-${market.tokenBSymbol.toLowerCase()}-deposit`;
+    const amount = BigInt(String(await readJing(market, fn, [uintCV(BigInt(cycle)), principalCV(caller)])));
+    if (amount === 0n) {
+      const symbol = side === "sbtc" ? "sBTC" : market.tokenBSymbol;
+      throw new Error(
+        `${caller} has no ${symbol} deposit in cycle ${cycle} of ${market.contractName} (${fn} returned u0); ` +
+        `the contract would abort with ERR_NOTHING_TO_WITHDRAW (u1008).`
+      );
+    }
+  }
+
+  /**
+   * Phase, cycle and elapsed blocks read from the contract the write tools sign
+   * against. The API's default sbtc-stx market describes sbtc-stx-jing-v2, a
+   * different contract, so its cycle state cannot gate a call to this one.
+   */
+  async function chainCycleState(market: MarketConfig): Promise<{ phase: number; currentCycle: number; blocksElapsed: number }> {
+    const [phase, cycle, elapsed] = await Promise.all([
+      readJing(market, "get-cycle-phase"),
+      readJing(market, "get-current-cycle"),
+      readJing(market, "get-blocks-elapsed"),
+    ]);
+    return { phase: Number(phase), currentCycle: Number(cycle), blocksElapsed: Number(elapsed) };
+  }
+
+  /** deposit-stx, deposit-sbtc and cancel-cycle abort with ERR_PAUSED (u1010) while the owner has paused the contract. */
+  async function assertNotPaused(market: MarketConfig): Promise<void> {
+    const contractId = `${JINGSWAP_CONTRACT_ADDRESS}.${market.contractName}`;
+    const { data } = await getHiroApi(NETWORK).getDataVar(contractId, "paused");
+    const hex = data.startsWith("0x") ? data.slice(2) : data;
+    if (simplifyCV(deserializeCV(Buffer.from(hex, "hex"))) === true) {
+      throw new Error(
+        `${contractId} is paused (data var paused = true); the contract would abort with ERR_PAUSED (u1010).`
+      );
+    }
+  }
+
   async function assertDepositPhase(market: MarketConfig): Promise<void> {
-    const data = await jingswapGet(`/api/auction/cycle-state${apiContractParam(market)}`);
+    const data = await chainCycleState(market);
     if (data.phase !== 0) {
       const phaseNames = ["deposit", "buffer", "settle"];
       throw new Error(
@@ -329,6 +389,7 @@ export function registerJingswapTools(server: McpServer): void {
     async ({ amount, market }) => {
       try {
         const m = getMarket(market);
+        await assertNotPaused(m);
         await assertDepositPhase(m);
         const account = await getAccount();
         const micro = humanToBaseUnits(amount, m.tokenBDecimals);
@@ -360,14 +421,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions,
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: m.depositFn,
           amount: `${amount} ${m.tokenBSymbol}`,
           market: market || DEFAULT_MARKET,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -392,6 +450,7 @@ export function registerJingswapTools(server: McpServer): void {
     async ({ amount, market }) => {
       try {
         const m = getMarket(market);
+        await assertNotPaused(m);
         await assertDepositPhase(m);
         const account = await getAccount();
         const sats = BigInt(amount);
@@ -409,14 +468,11 @@ export function registerJingswapTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "deposit-sbtc",
           amount: `${amount} sats`,
           market: market || DEFAULT_MARKET,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -441,6 +497,7 @@ export function registerJingswapTools(server: McpServer): void {
         const m = getMarket(market);
         await assertDepositPhase(m);
         const account = await getAccount();
+        await assertHasDeposit(m, "tokenB", account.address);
 
         const result = await callContract(account, {
           contractAddress: JINGSWAP_CONTRACT_ADDRESS,
@@ -453,13 +510,10 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: m.cancelFn,
           market: market || DEFAULT_MARKET,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -484,6 +538,7 @@ export function registerJingswapTools(server: McpServer): void {
         const m = getMarket(market);
         await assertDepositPhase(m);
         const account = await getAccount();
+        await assertHasDeposit(m, "sbtc", account.address);
 
         const result = await callContract(account, {
           contractAddress: JINGSWAP_CONTRACT_ADDRESS,
@@ -496,13 +551,10 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "cancel-sbtc-deposit",
           market: market || DEFAULT_MARKET,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -527,9 +579,32 @@ export function registerJingswapTools(server: McpServer): void {
     async ({ market }) => {
       try {
         const m = getMarket(market);
-        const data = await jingswapGet(`/api/auction/cycle-state${apiContractParam(m)}`);
+        const data = await chainCycleState(m);
         if (data.phase !== 0) {
           throw new Error("Cannot close deposits — auction is not in deposit phase");
+        }
+        // close-deposits aborts with ERR_CLOSE_TOO_EARLY (u1015) before 150 blocks and
+        // ERR_NOTHING_TO_SETTLE (u1012) when either side is under its minimum; both
+        // still cost the fee, so read the same values from the contract first.
+        const elapsed = data.blocksElapsed;
+        if (elapsed < 150) {
+          throw new Error(
+            `${m.contractName}: ${elapsed} blocks elapsed, close-deposits needs 150 (DEPOSIT_MIN_BLOCKS); ` +
+            `the contract would abort with ERR_CLOSE_TOO_EARLY (u1015).`
+          );
+        }
+        const cycleNow = String(data.currentCycle);
+        const totals = (await readJing(m, "get-cycle-totals", [uintCV(BigInt(cycleNow))])) as Record<string, string>;
+        const mins = (await readJing(m, "get-min-deposits")) as Record<string, string>;
+        const short = Object.keys(mins)
+          .map((k) => ({ min: k, total: `total-${k.slice("min-".length)}` }))
+          .filter(({ min, total }) => BigInt(totals[total]) < BigInt(mins[min]))
+          .map(({ min, total }) => `${total} ${totals[total]} < ${min} ${mins[min]}`);
+        if (short.length > 0) {
+          throw new Error(
+            `${m.contractName} cycle ${cycleNow}: ${short.join(", ")}; ` +
+            `the contract would abort with ERR_NOTHING_TO_SETTLE (u1012).`
+          );
         }
         const account = await getAccount();
 
@@ -542,14 +617,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "close-deposits",
           market: market || DEFAULT_MARKET,
           cycle: data.currentCycle,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -574,7 +646,7 @@ export function registerJingswapTools(server: McpServer): void {
     async ({ market }) => {
       try {
         const m = getMarket(market);
-        const data = await jingswapGet(`/api/auction/cycle-state${apiContractParam(m)}`);
+        const data = await chainCycleState(m);
         if (data.phase === 0) {
           throw new Error("Cannot settle — auction is still in deposit phase. Close deposits first.");
         }
@@ -599,14 +671,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "settle",
           market: market || DEFAULT_MARKET,
           cycle: data.currentCycle,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -639,7 +708,7 @@ export function registerJingswapTools(server: McpServer): void {
     async ({ market }) => {
       try {
         const m = getMarket(market);
-        const data = await jingswapGet(`/api/auction/cycle-state${apiContractParam(m)}`);
+        const data = await chainCycleState(m);
         if (data.phase === 0) {
           throw new Error("Cannot settle — auction is still in deposit phase. Close deposits first.");
         }
@@ -676,14 +745,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "settle-with-refresh",
           market: market || DEFAULT_MARKET,
           cycle: data.currentCycle,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -709,7 +775,8 @@ export function registerJingswapTools(server: McpServer): void {
     async ({ market }) => {
       try {
         const m = getMarket(market);
-        const data = await jingswapGet(`/api/auction/cycle-state${apiContractParam(m)}`);
+        await assertNotPaused(m);
+        const data = await chainCycleState(m);
         if (data.phase === 0) {
           throw new Error("Cannot cancel cycle — auction is still in deposit phase");
         }
@@ -726,14 +793,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "cancel-cycle",
           market: market || DEFAULT_MARKET,
           cycle: data.currentCycle,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

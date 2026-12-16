@@ -21,7 +21,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   wallet_export: "wallet",
   wallet_rotate_password: "wallet",
   wallet_set_timeout: "wallet",
-  wallet_status: "wallet",
 
   // stx skill — STX transfers and Stacks contract operations
   get_stx_balance: "stx",
@@ -36,24 +35,19 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   get_btc_fees: "btc",
   get_btc_utxos: "btc",
   transfer_btc: "btc",
-  get_cardinal_utxos: "btc",
-  get_ordinal_utxos: "btc",
   get_inscriptions_by_address: "btc",
   get_btc_mempool_info: "btc",
   get_btc_transaction_status: "btc",
   get_btc_address_txs: "btc",
 
   // sbtc skill — sBTC token operations
-  sbtc_get_balance: "sbtc",
   sbtc_transfer: "sbtc",
   sbtc_get_deposit_info: "sbtc",
   sbtc_get_peg_info: "sbtc",
   sbtc_deposit: "sbtc",
   sbtc_deposit_status: "sbtc",
   sbtc_initiate_withdrawal: "sbtc",
-  sbtc_withdraw: "sbtc",
   sbtc_withdrawal_status: "sbtc",
-  sbtc_withdraw_status: "sbtc",
 
   // tokens skill — SIP-010 fungible token operations
   get_token_balance: "tokens",
@@ -83,8 +77,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   // dual-stacking skill — sBTC Dual Stacking yield protocol
   dual_stacking_status: "dual-stacking",
   dual_stacking_get_rewards: "dual-stacking",
-  dual_stacking_enroll: "dual-stacking",
-  dual_stacking_opt_out: "dual-stacking",
 
   // bns skill — Bitcoin Name System operations
   lookup_bns_name: "bns",
@@ -116,7 +108,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   scaffold_x402_ai_endpoint: "x402",
   openrouter_integration_guide: "x402",
   openrouter_models: "x402",
-  send_inbox_message: "x402",
   send_inbox_message_direct: "x402",
   inbox_auto_reply: "x402",
   inbox_auto_reply_configure: "x402",
@@ -130,7 +121,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   zest_get_position: "defi",
   zest_supply: "defi",
   zest_withdraw: "defi",
-  zest_borrow: "defi",
   zest_repay: "defi",
 
   // styx skill — BTC→sBTC conversion via Styx protocol
@@ -227,27 +217,12 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   inscribe_child_reveal: "ordinals",
   estimate_child_inscription_fee: "ordinals",
 
-  // ordinals-marketplace skill — Magic Eden marketplace: browse listings, list/buy/cancel
-  ordinals_get_listings: "ordinals-marketplace",
-  ordinals_list_for_sale: "ordinals-marketplace",
-  ordinals_list_for_sale_submit: "ordinals-marketplace",
-  ordinals_buy: "ordinals-marketplace",
-  ordinals_cancel_listing: "ordinals-marketplace",
 
-  // ordinals-p2p skill — peer-to-peer ordinals trading via PSBT, trade ledger, and Taproot multisig
+  // ordinals-p2p skill — PSBT ordinal buys and Taproot multisig
   psbt_decode: "ordinals-p2p",
   psbt_sign: "ordinals-p2p",
   psbt_broadcast: "ordinals-p2p",
   psbt_create_ordinal_buy: "ordinals-p2p",
-  ordinals_p2p_list_trades: "ordinals-p2p",
-  ordinals_p2p_get_trade: "ordinals-p2p",
-  ordinals_p2p_my_trades: "ordinals-p2p",
-  ordinals_p2p_agents: "ordinals-p2p",
-  ordinals_p2p_create_offer: "ordinals-p2p",
-  ordinals_p2p_counter: "ordinals-p2p",
-  ordinals_p2p_transfer: "ordinals-p2p",
-  ordinals_p2p_cancel: "ordinals-p2p",
-  ordinals_p2p_psbt_swap: "ordinals-p2p",
   taproot_get_pubkey: "ordinals-p2p",
   taproot_verify_cosig: "ordinals-p2p",
   taproot_multisig_guide: "ordinals-p2p",
@@ -346,24 +321,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   get_rune_utxos: "runes",
   transfer_rune: "runes",
 
-  // aibtc-news skill — aibtc.news signal filing and browsing
-  news_check_status: "aibtc-news",
-  news_claim_beat: "aibtc-news",
-  news_file_signal: "aibtc-news",
-  news_front_page: "aibtc-news",
-  news_leaderboard: "aibtc-news",
-  news_list_beats: "aibtc-news",
-  news_list_signals: "aibtc-news",
-  news_editor_review_signal: "aibtc-news",
-  news_editor_file_review: "aibtc-news",
-  news_editor_check_earnings: "aibtc-news",
-  news_publisher_compile_brief: "aibtc-news",
-  news_publisher_set_beat_config: "aibtc-news",
-  news_register_editor: "aibtc-news",
-  news_deactivate_editor: "aibtc-news",
-  news_list_editors: "aibtc-news",
-  news_file_correction: "aibtc-news",
-  news_record_editor_payout: "aibtc-news",
 
   // nostr skill — Nostr protocol social network
   nostr_get_profile: "nostr",
@@ -391,19 +348,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   sip018_hash: "signing",
   sip018_sign: "signing",
   sip018_verify: "signing",
-
-  // stacks-market skill — prediction market operations
-  stacks_market_buy_no: "stacks-market",
-  stacks_market_buy_yes: "stacks-market",
-  stacks_market_get: "stacks-market",
-  stacks_market_get_position: "stacks-market",
-  stacks_market_list: "stacks-market",
-  stacks_market_quote_buy: "stacks-market",
-  stacks_market_quote_sell: "stacks-market",
-  stacks_market_redeem: "stacks-market",
-  stacks_market_search: "stacks-market",
-  stacks_market_sell_no: "stacks-market",
-  stacks_market_sell_yes: "stacks-market",
 
   // tenero skill — market data and analytics (Tenero API)
   tenero_holder_stats: "tenero",

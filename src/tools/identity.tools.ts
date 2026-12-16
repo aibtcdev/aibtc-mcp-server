@@ -18,9 +18,10 @@
  * - identity_transfer          - Transfer identity NFT to new owner
  */
 
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
+import { NETWORK } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { Erc8004Service } from "../services/erc8004.service.js";
@@ -201,14 +202,11 @@ export function registerIdentityTools(server: McpServer): void {
         const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.registerIdentity(account, uri, parsedMetadata, feeAmount, sponsored);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message:
             "Identity registration transaction submitted. " +
             "Check transaction result to get your agent ID.",
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           // Surfaced on registration so a new agent immediately sees how it can
           // put its assets to work. Full detail: the `earning_opportunities` tool.
           earning_opportunities: EARNING_STRATEGIES.map((s) => ({
@@ -253,14 +251,11 @@ export function registerIdentityTools(server: McpServer): void {
         const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.updateIdentityUri(account, agentId, uri, feeAmount, sponsored);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: `URI update transaction submitted for agent ${agentId}`,
           agentId,
           uri,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -316,14 +311,11 @@ export function registerIdentityTools(server: McpServer): void {
         const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.setMetadata(account, agentId, key, buf, feeAmount, sponsored);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: `Metadata update transaction submitted for agent ${agentId}, key "${key}"`,
           agentId,
           key,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -364,15 +356,12 @@ export function registerIdentityTools(server: McpServer): void {
         const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.setApproval(account, agentId, operator, approved, feeAmount, sponsored);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: `Operator ${approved ? "approved" : "revoked"} for agent ${agentId}`,
           agentId,
           operator,
           approved,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -406,13 +395,10 @@ export function registerIdentityTools(server: McpServer): void {
         const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.setWallet(account, agentId, feeAmount, sponsored);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: `Wallet link transaction submitted for agent ${agentId}`,
           agentId,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -446,13 +432,10 @@ export function registerIdentityTools(server: McpServer): void {
         const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.unsetWallet(account, agentId, feeAmount, sponsored);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: `Wallet unlink transaction submitted for agent ${agentId}`,
           agentId,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -488,16 +471,13 @@ export function registerIdentityTools(server: McpServer): void {
         const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.transferIdentity(account, agentId, recipient, feeAmount, sponsored);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message:
             `Identity transfer transaction submitted for agent ${agentId} to ${recipient}. ` +
             "Note: agent wallet association is cleared on transfer.",
           agentId,
           recipient,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

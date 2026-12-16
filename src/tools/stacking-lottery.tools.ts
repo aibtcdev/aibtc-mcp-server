@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
@@ -11,7 +12,6 @@ import {
 import { getAccount, NETWORK } from "../services/x402.service.js";
 import { getHiroApi, isNotFoundError } from "../services/hiro-api.js";
 import { callContract } from "../transactions/builder.js";
-import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
 // ---------------------------------------------------------------------------
@@ -323,11 +323,8 @@ Note: Stackspot is only available on mainnet.`,
           callerSpendCaps: { ustx: amountBigInt, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           pot: {
             contractId: `${parsed.deployer}.${parsed.contractName}`,
             amountUstx: amount,
@@ -389,11 +386,8 @@ Note: Stackspot is only available on mainnet.`,
           callerSpendCaps: { ustx: 0n, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           pot: {
             contractId: `${parsed.deployer}.${parsed.contractName}`,
           },
@@ -456,11 +450,8 @@ Note: Stackspot is only available on mainnet.`,
           callerSpendCaps: { ustx: 0n, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           pot: {
             contractId: `${parsed.deployer}.${parsed.contractName}`,
           },
@@ -521,11 +512,8 @@ Note: Stackspot is only available on mainnet.`,
           callerSpendCaps: { ustx: 0n, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           pot: {
             contractId: `${parsed.deployer}.${parsed.contractName}`,
           },

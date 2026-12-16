@@ -15,18 +15,23 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { XMLParser } from "fast-xml-parser";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 
 // ============================================================================
 // Constants
 // ============================================================================
 
-const ARXIV_API = "http://export.arxiv.org/api/query";
+const ARXIV_API = "https://export.arxiv.org/api/query";
+// export.arxiv.org regularly takes over 30 s to answer a category query.
+// Under the 60 s request timeout many MCP clients use.
+const ARXIV_TIMEOUT_MS = 50_000;
 const DEFAULT_CATEGORIES = ["cs.AI", "cs.CL", "cs.LG", "cs.MA"];
 const DEFAULT_MAX = 50;
 const DEFAULT_MIN_SCORE = 3;
-const STATE_DIR = join(process.env.HOME ?? "~", ".aibtc", "arxiv-research");
+const STATE_DIR = join(homedir(), ".aibtc", "arxiv-research");
 const DIGESTS_DIR = join(STATE_DIR, "digests");
 
 // ============================================================================
@@ -52,85 +57,77 @@ interface ScoredPaper extends ArxivPaper {
 }
 
 // ============================================================================
-// XML Parsing Helpers
+// Atom feed parsing
 // ============================================================================
 
-function extractTag(xml: string, tag: string): string {
-  const match = xml.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`));
-  return match ? match[1].replace(/\s+/g, " ").trim() : "";
+interface AtomLink { href: string; title?: string }
+interface AtomEntry {
+  id: string;
+  title: string;
+  summary?: string;
+  published?: string;
+  updated?: string;
+  author?: { name: string }[];
+  category?: { term: string }[];
+  "arxiv:primary_category"?: { term: string };
+  link?: AtomLink[];
 }
 
-function extractAllTags(xml: string, tag: string): string[] {
-  const results: string[] = [];
-  const regex = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "g");
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(xml)) !== null) {
-    results.push(match[1].replace(/\s+/g, " ").trim());
-  }
-  return results;
+const atomParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: "",
+  // Lists even when the feed has one item, so the shape never changes.
+  isArray: (name) => ["entry", "author", "category", "link"].includes(name),
+  // Titles and ids are text even when they look like numbers.
+  parseTagValue: false,
+});
+
+/** Collapse the line breaks and indentation arXiv puts inside text fields. */
+function oneLine(text: string | undefined): string {
+  return (text ?? "")
+    .replaceAll("\r", " ")
+    .replaceAll("\n", " ")
+    .replaceAll("\t", " ")
+    .split(" ")
+    .filter(Boolean)
+    .join(" ");
 }
 
-function extractAttr(xml: string, tag: string, attr: string): string[] {
-  const results: string[] = [];
-  const regex = new RegExp(`<${tag}[^>]*?${attr}="([^"]*)"`, "g");
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(xml)) !== null) {
-    results.push(match[1]);
-  }
-  return results;
-}
+/**
+ * Parse an arXiv Atom feed. arXiv reports a bad query as a single entry
+ * titled "Error" whose summary is the message (with HTTP 400, or 200).
+ */
+export function parseArxivResponse(xml: string): ArxivPaper[] {
+  const feed = atomParser.parse(xml)?.feed;
+  if (!feed) throw new Error(`arXiv API answered without an Atom feed: ${xml.slice(0, 300)}`);
+  const entries: AtomEntry[] = feed.entry ?? [];
 
-function parseArxivResponse(xml: string): ArxivPaper[] {
-  const papers: ArxivPaper[] = [];
-  const entryRegex = /<entry>([\s\S]*?)<\/entry>/g;
-  let match: RegExpExecArray | null;
+  const error = entries.find((e) => String(e.id).startsWith("https://arxiv.org/api/errors"));
+  if (error) throw new Error(`arXiv API error: ${oneLine(error.summary)} (${error.id})`);
 
-  while ((match = entryRegex.exec(xml)) !== null) {
-    const block = match[1];
-
-    const rawId = extractTag(block, "id");
-    const arxivId = rawId
-      .replace("http://arxiv.org/abs/", "")
-      .replace(/v\d+$/, "");
-    const title = extractTag(block, "title");
-    const abstract = extractTag(block, "summary");
-    const published = extractTag(block, "published");
-    const updated = extractTag(block, "updated");
-
-    const authorBlocks = extractAllTags(block, "author");
-    const authors = authorBlocks
-      .map((a) => extractTag(a, "name"))
-      .filter(Boolean);
-
-    const categories = extractAttr(block, "category", "term");
-    const primaryCat =
-      block.match(/arxiv:primary_category[^>]*term="([^"]*)"/)?.[1] ??
-      categories[0] ??
-      "";
-
-    const pdfMatch = block.match(/<link[^>]*title="pdf"[^>]*href="([^"]*)"/);
-    const pdfUrl = pdfMatch
-      ? pdfMatch[1]
-      : `https://arxiv.org/pdf/${arxivId}`;
-    const absUrl = `https://arxiv.org/abs/${arxivId}`;
-
-    if (arxivId && title) {
-      papers.push({
-        arxiv_id: arxivId,
-        title,
-        authors,
-        abstract,
-        categories,
-        primary_category: primaryCat,
-        published,
-        updated,
-        pdf_url: pdfUrl,
-        abs_url: absUrl,
-      });
-    }
-  }
-
-  return papers;
+  return entries.map((e) => {
+    const absPrefix = "http://arxiv.org/abs/";
+    const rawId = String(e.id).startsWith(absPrefix) ? String(e.id).slice(absPrefix.length) : String(e.id);
+    // Drop the version suffix (2012.12104v1 -> 2012.12104).
+    const v = rawId.lastIndexOf("v");
+    const arxivId = v > 0 && [...rawId.slice(v + 1)].every((c) => c >= "0" && c <= "9") && v + 1 < rawId.length
+      ? rawId.slice(0, v)
+      : rawId;
+    const categories = (e.category ?? []).map((c) => c.term);
+    const pdf = (e.link ?? []).find((l) => l.title === "pdf");
+    return {
+      arxiv_id: arxivId,
+      title: oneLine(e.title),
+      authors: (e.author ?? []).map((a) => oneLine(a.name)),
+      abstract: oneLine(e.summary),
+      categories,
+      primary_category: e["arxiv:primary_category"]?.term ?? categories[0] ?? "",
+      published: e.published ?? "",
+      updated: e.updated ?? "",
+      pdf_url: pdf?.href ?? `https://arxiv.org/pdf/${arxivId}`,
+      abs_url: `https://arxiv.org/abs/${arxivId}`,
+    };
+  });
 }
 
 // ============================================================================
@@ -203,17 +200,30 @@ async function fetchAndScorePapers(
   const catQuery = categories.map((c) => `cat:${c}`).join("+OR+");
   const url = `${ARXIV_API}?search_query=${catQuery}&sortBy=submittedDate&sortOrder=descending&max_results=${maxResults}`;
 
-  const response = await fetch(url, {
-    headers: { "User-Agent": "aibtcdev/aibtc-mcp-server" },
-    signal: AbortSignal.timeout(30000),
-  });
-
-  if (!response.ok) {
-    throw new Error(`arXiv API returned ${response.status}: ${response.statusText}`);
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: { "User-Agent": "aibtcdev/aibtc-mcp-server" },
+      signal: AbortSignal.timeout(ARXIV_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      throw new Error(`arXiv API (${ARXIV_API}) did not answer within ${ARXIV_TIMEOUT_MS / 1000} s`);
+    }
+    throw error;
   }
 
   const xml = await response.text();
-  const papers = parseArxivResponse(xml);
+  // An error feed carries arXiv's own message; parse before the status check.
+  let papers: ArxivPaper[];
+  try {
+    papers = parseArxivResponse(xml);
+  } catch (error) {
+    throw new Error(`${error instanceof Error ? error.message : String(error)} [HTTP ${response.status}]`);
+  }
+  if (!response.ok) {
+    throw new Error(`arXiv API returned ${response.status}: ${xml.slice(0, 500) || response.statusText}`);
+  }
 
   if (papers.length === 0) {
     return [];
@@ -258,6 +268,7 @@ Read-only. No API key required.`,
           ),
         max_results: z
           .number()
+          .int()
           .min(1)
           .max(200)
           .optional()
@@ -340,6 +351,7 @@ Read-only. No API key required.`,
           ),
         max_results: z
           .number()
+          .int()
           .min(1)
           .max(200)
           .optional()
@@ -510,6 +522,7 @@ Read-only.`,
       inputSchema: z.object({
         limit: z
           .number()
+          .int()
           .min(1)
           .max(50)
           .optional()

@@ -1,7 +1,7 @@
 import fs from "fs/promises";
 import path from "path";
 
-export type PricingTier = "free" | "simple" | "standard" | "ai" | "heavy_ai" | "storage_read" | "storage_write";
+export type PricingTier = "simple" | "standard" | "ai" | "heavy_ai" | "storage_read" | "storage_write";
 
 export interface EndpointConfig {
   path: string;
@@ -60,7 +60,6 @@ const TOKEN_DECIMALS: Record<string, number> = {
 
 // Pricing tier amounts (matches x402-api and stx402 patterns)
 const TIER_AMOUNTS: Record<PricingTier, Record<"STX" | "sBTC" | "USDCx", string>> = {
-  free: { STX: "0", sBTC: "0", USDCx: "0" },
   simple: { STX: "0.001", sBTC: "0.000001", USDCx: "0.001" },
   standard: { STX: "0.001", sBTC: "0.000001", USDCx: "0.001" },
   ai: { STX: "0.003", sBTC: "0.000003", USDCx: "0.003" },
@@ -74,15 +73,36 @@ const TIER_AMOUNTS: Record<PricingTier, Record<"STX" | "sBTC" | "USDCx", string>
  */
 function toSmallestUnit(amount: string, tokenType: "STX" | "sBTC" | "USDCx"): string {
   const decimals = TOKEN_DECIMALS[tokenType];
-  const [whole, fraction = ""] = amount.split(".");
-  const paddedFraction = fraction.padEnd(decimals, "0").slice(0, decimals);
-  return BigInt(whole + paddedFraction).toString();
+  const parts = amount.split(".");
+  const [whole, fraction = ""] = parts;
+  const isDigits = (s: string) => s.length > 0 && [...s].every((c) => c >= "0" && c <= "9");
+  if (parts.length > 2 || !isDigits(whole) || (parts.length === 2 && !isDigits(fraction))) {
+    throw new Error(`Amount "${amount}" is not a decimal number (e.g. "0.001")`);
+  }
+  if (fraction.length > decimals) {
+    throw new Error(`Amount "${amount}" has more than ${decimals} decimals, the smallest unit of ${tokenType}`);
+  }
+  const smallest = BigInt(whole + fraction.padEnd(decimals, "0"));
+  if (smallest === 0n) {
+    throw new Error(`Amount "${amount}" ${tokenType} is zero; a paid endpoint needs a price above 0`);
+  }
+  return smallest.toString();
+}
+
+/** A string as a JavaScript string literal, safe to paste into generated code. */
+function jsString(value: string): string {
+  return JSON.stringify(value);
+}
+
+/** Text for a single-line comment in generated code. */
+function commentText(value: string): string {
+  return value.split("\n").join(" ").split("\r").join(" ");
 }
 
 /**
  * Get amount for endpoint based on tier or explicit amount
  */
-function getEndpointAmount(ep: EndpointConfig): string {
+export function getEndpointAmount(ep: EndpointConfig): string {
   if (ep.tier) {
     return TIER_AMOUNTS[ep.tier][ep.tokenType];
   }
@@ -101,8 +121,8 @@ function generateEndpointCode(endpoints: EndpointConfig[]): string {
       // Generate real example logic based on endpoint characteristics
       const exampleLogic = generateExampleLogic(ep);
       return `
-// ${ep.description}${tierComment}
-app.${ep.method.toLowerCase()}('${ep.path}',
+// ${commentText(ep.description)}${tierComment}
+app.${ep.method.toLowerCase()}(${jsString(ep.path)},
   x402Middleware({
     amount: '${amountSmallest}',
     tokenType: '${ep.tokenType}',
@@ -147,7 +167,7 @@ function generateExampleLogic(ep: EndpointConfig): string {
     // Your business logic here - this example returns sample data
     const data = {
       id: crypto.randomUUID(),
-      description: '${ep.description}',
+      description: ${jsString(ep.description)},
       generatedAt: new Date().toISOString(),
     };
 
@@ -1014,8 +1034,8 @@ function generateAIEndpointCode(endpoints: AIEndpointConfig[], defaultModel: str
       const model = ep.model || defaultModel;
 
       return `
-// ${ep.description}
-app.post('${ep.path}',
+// ${commentText(ep.description)}
+app.post(${jsString(ep.path)},
   x402Middleware({
     amount: '${amountSmallest}',
     tokenType: '${ep.tokenType}',
@@ -1031,8 +1051,8 @@ app.post('${ep.path}',
 
     const result = await callOpenRouter({
       apiKey: c.env.OPENROUTER_API_KEY,
-      model: '${model}',
-      systemPrompt: \`${systemPrompt.replace(/`/g, "\\`")}\`,
+      model: ${jsString(model)},
+      systemPrompt: ${jsString(systemPrompt)},
       userMessage: ${ep.aiType === "translate" ? "`Translate to ${body.targetLanguage || 'English'}: ${userInput}`" : "userInput"},
     });
 
@@ -1313,7 +1333,7 @@ function getAIReadmeTemplate(
   const tokenList = [...new Set(endpoints.map((ep) => `- ${ep.tokenType}`))].join("\n");
   const endpointDocs = generateAIEndpointDocs(endpoints);
   const addressDisplay = recipientAddress || "YOUR_STACKS_ADDRESS";
-  const modelDisplay = defaultModel || "anthropic/claude-3-haiku";
+  const modelDisplay = defaultModel || "anthropic/claude-haiku-5.5";
 
   return `# ${projectName}
 
@@ -1426,13 +1446,10 @@ Supported values: \`STX\`, \`sBTC\`, \`USDCx\`
 ## OpenRouter Models
 
 Popular options:
-- \`anthropic/claude-sonnet-4.5\` - Best overall, 1M context
-- \`anthropic/claude-3.5-haiku\` - Fast and affordable
-- \`openai/gpt-4o\` - OpenAI's latest
+- \`anthropic/claude-haiku-5.5\` - The default: fast and affordable
+- \`anthropic/claude-sonnet-4.5\` - Stronger, 1M context
 - \`openai/gpt-4o-mini\` - Fast and cheap
-- \`google/gemini-2.5-flash\` - 1M context, fast
-- \`deepseek/deepseek-r1\` - Excellent reasoning
-- \`meta-llama/llama-3.3-70b-instruct\` - Best open source
+- \`meta-llama/llama-3.3-70b-instruct\` - Open model
 
 See all models: https://openrouter.ai/models
 

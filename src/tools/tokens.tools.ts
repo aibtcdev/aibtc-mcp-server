@@ -1,8 +1,8 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getTokensService } from "../services/tokens.service.js";
-import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 
 export function registerTokenTools(server: McpServer): void {
@@ -12,7 +12,7 @@ export function registerTokenTools(server: McpServer): void {
     {
       description: `Get the balance of any SIP-010 token for a wallet address.
 
-Supports well-known tokens by symbol: sBTC, USDCx, ALEX, DIKO
+Supports well-known tokens by symbol: sBTC, USDCx, ALEX, wSTX; any other token by contract ID
 Or use the full contract ID: address.contract-name`,
       inputSchema: z.object({
         token: z.string().describe("Token symbol (e.g., 'USDCx', 'sBTC') or contract ID"),
@@ -54,7 +54,7 @@ Or use the full contract ID: address.contract-name`,
     {
       description: `Transfer any SIP-010 token to a recipient address.
 
-Supports well-known tokens by symbol: sBTC, USDCx, ALEX, DIKO
+Supports well-known tokens by symbol: sBTC, USDCx, ALEX, wSTX; any other token by contract ID
 Or use the full contract ID.`,
       inputSchema: z.object({
         token: z.string().describe("Token symbol (e.g., 'USDCx') or contract ID"),
@@ -74,16 +74,13 @@ Or use the full contract ID.`,
         const resolvedFee = await resolveFeeSetting(fee, NETWORK, "contract_call");
         const result = await tokensService.transfer(account, token, recipient, BigInt(amount), memo, resolvedFee);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           from: account.address,
           recipient,
           token,
           amount,
           memo: memo || null,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

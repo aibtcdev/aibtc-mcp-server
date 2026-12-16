@@ -145,8 +145,12 @@ async function derivesStacksAddress(mnemonic: string, address: string): Promise<
 
 /** Whole-unlock budget for the Spark steps, kept well under MCP client tool timeouts. */
 const SPARK_UNLOCK_BUDGET_MS = 30_000;
-/** Budget for an explicit lightning_unlock: generous, but bounded. */
-const STANDALONE_UNLOCK_BUDGET_MS = 5 * 60_000;
+/**
+ * Budget for an explicit lightning_unlock. A real unlock takes 8-10 s; this
+ * stays under the ~60 s an MCP client waits for a tool, so a stalled Spark
+ * gets a clear timeout rather than a client cancel.
+ */
+const STANDALONE_UNLOCK_BUDGET_MS = 55_000;
 
 /** Reject when a Spark step is still running at `deadline`. */
 async function withDeadline<T>(promise: Promise<T>, deadline: number, step: string | (() => string)): Promise<T> {

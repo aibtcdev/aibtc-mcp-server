@@ -1,9 +1,10 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, NETWORK } from "../services/x402.service.js";
 import { transferStx, broadcastSignedTransaction, type TransferResult } from "../transactions/builder.js";
-import { sponsoredStxTransfer } from "../transactions/sponsor-builder.js";
-import { getExplorerTxUrl } from "../config/networks.js";
+import { formatStx } from "../utils/formatting.js";
+import { sponsoredStxTransfer, sponsorReport } from "../transactions/sponsor-builder.js";
 import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 import { sponsoredSchema } from "./schemas.js";
 
@@ -42,19 +43,15 @@ Example: To send 2 STX, use amount "2000000" (micro-STX).
           result = await transferStx(account, recipient, BigInt(amount), memo, resolvedFee);
         }
 
-        const stxAmount = (BigInt(amount) / BigInt(1000000)).toString();
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           from: account.address,
           recipient,
-          amount: stxAmount + " STX",
+          amount: formatStx(amount),
           amountMicroStx: amount,
           memo: memo || null,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
-          ...(sponsored && { sponsored: true }),
+          ...sponsorReport(sponsored, result),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -75,11 +72,8 @@ Example: To send 2 STX, use amount "2000000" (micro-STX).
       try {
         const result = await broadcastSignedTransaction(signedTx, NETWORK);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

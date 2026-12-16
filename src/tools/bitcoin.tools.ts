@@ -23,7 +23,7 @@ import {
   type UTXO,
 } from "../services/mempool-api.js";
 import { buildAndSignBtcTransaction } from "../transactions/bitcoin-builder.js";
-import { UnisatIndexer } from "../services/unisat-indexer.js";
+import { UnisatIndexer, inscriptionOutpoint } from "../services/unisat-indexer.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
 
 /**
@@ -212,8 +212,10 @@ export function registerBitcoinTools(server: McpServer): void {
     "get_btc_utxos",
     {
       description:
-        "List all UTXOs (Unspent Transaction Outputs) for a Bitcoin address. " +
-        "Useful for debugging, transparency, and understanding transaction inputs.",
+        "List UTXOs (Unspent Transaction Outputs) for a Bitcoin address. " +
+        "type 'all' (default) lists every UTXO from mempool.space; 'cardinal' lists the ones safe to spend " +
+        "(no inscriptions or runes) and 'ordinal' the ones carrying inscriptions or runes (do not spend), " +
+        "both from the Unisat indexer (set UNISAT_API_KEY to lift free-tier rate limits).",
       inputSchema: z.object({
         address: z
           .string()
@@ -221,6 +223,11 @@ export function registerBitcoinTools(server: McpServer): void {
           .describe(
             "Bitcoin address to check. Uses wallet's Bitcoin address if not provided."
           ),
+        type: z
+          .enum(["all", "cardinal", "ordinal"])
+          .optional()
+          .default("all")
+          .describe("'all' (default), 'cardinal' (safe to spend) or 'ordinal' (inscriptions/runes)"),
         confirmedOnly: z
           .boolean()
           .optional()
@@ -228,11 +235,15 @@ export function registerBitcoinTools(server: McpServer): void {
           .describe("Only return confirmed UTXOs (default: false)"),
       }),
     },
-    async ({ address, confirmedOnly }) => {
+    async ({ address, type, confirmedOnly }) => {
       try {
         const btcAddress = await getBtcAddress(address);
-        const api = new MempoolApi(NETWORK);
-        let utxos = await api.getUtxos(btcAddress);
+        let utxos =
+          type === "all"
+            ? await new MempoolApi(NETWORK).getUtxos(btcAddress)
+            : type === "cardinal"
+              ? await new UnisatIndexer(NETWORK).getCardinalUtxos(btcAddress)
+              : await new UnisatIndexer(NETWORK).getOrdinalUtxos(btcAddress);
 
         if (confirmedOnly) {
           utxos = utxos.filter((u) => u.status.confirmed);
@@ -241,6 +252,7 @@ export function registerBitcoinTools(server: McpServer): void {
         return createJsonResponse({
           address: btcAddress,
           network: NETWORK,
+          type,
           utxos: utxos.map(formatUtxo),
           summary: summarizeUtxos(utxos),
           explorerUrl: getMempoolAddressUrl(btcAddress, NETWORK),
@@ -412,103 +424,6 @@ export function registerBitcoinTools(server: McpServer): void {
     }
   );
 
-  // Get cardinal UTXOs (safe to spend)
-  server.registerTool(
-    "get_cardinal_utxos",
-    {
-      description:
-        "Get cardinal UTXOs (safe to spend - no inscriptions or runes). " +
-        "Cardinal UTXOs are regular Bitcoin outputs that do not contain ordinal inscriptions or rune balances. " +
-        "These UTXOs can be safely used for regular Bitcoin transfers and fees. " +
-        "Backed by the Unisat indexer; set UNISAT_API_KEY to lift free-tier rate limits.",
-      inputSchema: z.object({
-        address: z
-          .string()
-          .optional()
-          .describe(
-            "Bitcoin address to check. Uses wallet's Bitcoin address if not provided."
-          ),
-        confirmedOnly: z
-          .boolean()
-          .optional()
-          .default(false)
-          .describe("Only return confirmed UTXOs (default: false)"),
-      }),
-    },
-    async ({ address, confirmedOnly }) => {
-      try {
-        const btcAddress = await getBtcAddress(address);
-        const indexer = new UnisatIndexer(NETWORK);
-        let utxos = await indexer.getCardinalUtxos(btcAddress);
-
-        if (confirmedOnly) {
-          utxos = utxos.filter((u) => u.status.confirmed);
-        }
-
-        const response: Record<string, unknown> = {
-          address: btcAddress,
-          network: NETWORK,
-          type: "cardinal",
-          utxos: utxos.map(formatUtxo),
-          summary: summarizeUtxos(utxos),
-          explorerUrl: getMempoolAddressUrl(btcAddress, NETWORK),
-        };
-
-        return createJsonResponse(response);
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
-  // Get ordinal UTXOs (contain inscriptions)
-  server.registerTool(
-    "get_ordinal_utxos",
-    {
-      description:
-        "Get ordinal UTXOs (contain inscriptions or runes - do not spend). " +
-        "Ordinal UTXOs carry inscriptions or rune balances and should not be spent in regular transfers. " +
-        "Backed by the Unisat indexer; set UNISAT_API_KEY to lift free-tier rate limits.",
-      inputSchema: z.object({
-        address: z
-          .string()
-          .optional()
-          .describe(
-            "Bitcoin address to check. Uses wallet's Bitcoin address if not provided."
-          ),
-        confirmedOnly: z
-          .boolean()
-          .optional()
-          .default(false)
-          .describe("Only return confirmed UTXOs (default: false)"),
-      }),
-    },
-    async ({ address, confirmedOnly }) => {
-      try {
-        const btcAddress = await getBtcAddress(address);
-        const indexer = new UnisatIndexer(NETWORK);
-        let utxos = await indexer.getOrdinalUtxos(btcAddress);
-
-        if (confirmedOnly) {
-          utxos = utxos.filter((u) => u.status.confirmed);
-        }
-
-        const response: Record<string, unknown> = {
-          address: btcAddress,
-          network: NETWORK,
-          type: "ordinal",
-          utxos: utxos.map(formatUtxo),
-          summary: summarizeUtxos(utxos),
-          explorerUrl: getMempoolAddressUrl(btcAddress, NETWORK),
-        };
-
-        return createJsonResponse(response);
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
   // Get inscriptions by address
   server.registerTool(
     "get_inscriptions_by_address",
@@ -538,15 +453,12 @@ export function registerBitcoinTools(server: McpServer): void {
           number: ins.inscriptionNumber,
           contentType: ins.contentType,
           contentLength: ins.contentLength,
-          output: ins.output,
-          location: ins.location,
+          output: inscriptionOutpoint(ins),
+          outputValue: ins.utxo.satoshi,
           offset: ins.offset,
           owner: ins.address,
-          outputValue: ins.outputValue,
-          genesis: {
-            txid: ins.genesisTransaction,
-            timestamp: new Date(ins.timestamp * 1000).toISOString(),
-          },
+          confirmed: ins.timestamp > 0,
+          timestamp: ins.timestamp > 0 ? new Date(ins.timestamp * 1000).toISOString() : null,
         }));
 
         return createJsonResponse({

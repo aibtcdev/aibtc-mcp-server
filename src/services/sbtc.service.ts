@@ -34,13 +34,6 @@ export interface SbtcPegInfo {
   pegRatio: string;
 }
 
-export interface SbtcDepositInfo {
-  depositAddress: string;
-  minDeposit: string;
-  maxDeposit: string;
-  instructions: string[];
-}
-
 export interface SbtcWithdrawalRecipient {
   version: number;
   hashbytesHex: string;
@@ -137,25 +130,6 @@ export class SbtcService {
   }
 
   /**
-   * Get sBTC deposit instructions
-   * Note: sBTC deposits require interacting with the Bitcoin network directly
-   */
-  async getDepositInfo(): Promise<SbtcDepositInfo> {
-    return {
-      depositAddress: "Use sBTC bridge at https://bridge.stx.eco",
-      minDeposit: "0.0001 BTC",
-      maxDeposit: "No limit",
-      instructions: [
-        "1. Visit the sBTC bridge at https://bridge.stx.eco",
-        "2. Connect your Bitcoin and Stacks wallets",
-        "3. Follow the bridge UI to deposit BTC",
-        "4. Wait for Bitcoin block confirmations",
-        "5. sBTC will be minted to your Stacks address",
-      ],
-    };
-  }
-
-  /**
    * Get sBTC peg information
    */
   async getPegInfo(): Promise<SbtcPegInfo> {
@@ -230,19 +204,25 @@ export class SbtcService {
    * Extract withdrawal request id from initiate-withdrawal transaction result.
    * Returns null if tx is still pending or result is unavailable.
    */
+  /**
+   * The request id a confirmed `initiate-withdrawal-request` returned as `(ok uint)`.
+   * Null while the transaction is still pending; an error when it failed or returned
+   * anything else.
+   */
   async getWithdrawalRequestIdFromTx(txid: string): Promise<number | null> {
     const tx = await this.hiro.getTransaction(txid);
-    if (!tx.tx_result?.hex) {
+    if (tx.tx_status === "pending") {
       return null;
     }
-
+    const repr = tx.tx_result?.repr ?? "no result";
+    if (tx.tx_status !== "success" || !tx.tx_result?.hex) {
+      throw new Error(`Withdrawal transaction ${txid} is ${tx.tx_status}: ${repr}`);
+    }
     const decoded = cvToJSON(hexToCV(tx.tx_result.hex));
     if (!decoded.success || decoded.value?.type !== "uint") {
-      return null;
+      throw new Error(`Withdrawal transaction ${txid} returned ${repr}, not (ok uint)`);
     }
-
-    const requestId = Number(decoded.value.value);
-    return Number.isSafeInteger(requestId) ? requestId : null;
+    return Number(decoded.value.value);
   }
 
   /**

@@ -87,7 +87,7 @@ aibtc-mcp-server MCP Server (src/index.ts)
 - `src/services/wallet-manager.ts` - Managed wallet creation, encryption, and session management
 - `src/services/alex.service.ts` - ALEX DEX integration (via alex-sdk)
 - `src/services/zest.service.ts` - Zest Protocol v2 integration
-- `src/services/bitflow.service.ts` - Bitflow DEX integration (via @bitflowlabs/core-sdk)
+- `src/services/bitflow.service.ts` / `bitflow-quotes.ts` - Bitflow DEX: tokens, quotes, routes and swaps via the quote engine v2 (`bff.bitflowapis.finance/api/quotes/v2`); keeper via @bitflowlabs/core-sdk
 - `src/services/mempool-api.ts` - mempool.space API client for Bitcoin UTXO, fee, and broadcast
 - `src/transactions/bitcoin-builder.ts` - Bitcoin transaction building and signing (P2WPKH)
 - `src/endpoints/registry.ts` - Static x402 endpoint entries for hosts without an OpenAPI spec (aibtc.com inbox)
@@ -102,7 +102,6 @@ aibtc-mcp-server MCP Server (src/index.ts)
 - `src/services/scaffold.service.ts` - x402 endpoint project scaffolding for Cloudflare Workers
 - `src/tools/bitcoin.tools.ts` - Bitcoin L1 tools (balance, fees, UTXOs, transfer)
 - `src/services/stacking.service.ts` / `src/tools/stacking.tools.ts` - PoX-5 staking (signer managers, stake/stake-update/unstake, reward claims)
-- `src/tools/news.tools.ts` - AIBTC News tools (**deprecated** — aibtc.news API returns 410; each `news_*` tool returns a redirect to `legion_*`)
 - `src/tools/legion.tools.ts` - AIBTC News Legion governance (inscribe → propose → vote → conclude, contribute, sponsor)
 - `src/services/legion.service.ts` - Legion chain reads, network-pinned account, phase/outcome derivation
 - `src/config/legion.ts` - Legion mainnet contract ids (constants), network derivation, contract error codes
@@ -111,7 +110,7 @@ aibtc-mcp-server MCP Server (src/index.ts)
 - `src/services/at-stake.service.ts` - At Stake chain reads, network-pinned account, conclude-outcome prediction
 - `src/config/at-stake.ts` - At Stake contract ids, side mapping (BONDED=yes, IDLE=no), contract error codes
 - `src/tools/profiles.ts` - Tool profiles: the lean `CORE_TOOLS` set, `TOOL_GROUPS`, and `AIBTC_TOOLS` / `--profile` resolution (groups are assigned per module in `src/tools/index.ts`)
-- `src/tools/psbt.tools.ts` - PSBT create/sign/broadcast/decode (used by ordinals marketplace, P2P and taproot multisig flows)
+- `src/tools/psbt.tools.ts` - PSBT create/sign/broadcast/decode (ordinal buys and taproot multisig flows)
 - `src/tools/settings.tools.ts` - Hiro API key, custom Stacks API URL, server version
 - `src/tools/pillar.tools.ts` - Pillar smart wallet tools (handoff model)
 - `src/services/pillar-api.service.ts` - Pillar API client
@@ -121,7 +120,7 @@ aibtc-mcp-server MCP Server (src/index.ts)
 
 | System | Used for |
 |--------|----------|
-| BNS V2 (`api.bnsv2.com`, contract `SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF.BNS-V2`) | All name lookups, availability and `.btc` registration (`name-claim-fast`) |
+| BNS V2 (`api.bnsv2.com`, contract `SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF.BNS-V2`) | All name lookups and availability (every namespace), and `name-claim-fast` registration in any namespace (testnet: `ST2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D9SZJQ0M.BNS-V2`) |
 | BNS V1 (legacy contract) | Preorder/register for namespaces other than `.btc` |
 
 Lookups read BNS V2 only; there is no V1 fallback.
@@ -217,7 +216,7 @@ The allowlist is re-enforced at `tools/call` time, so the model can't reach a to
 
 ## Available Tools
 
-> **Profiles:** new installs get `AIBTC_TOOLS=core`, which registers only the 33-tool lean core in `src/tools/profiles.ts`; everything else loads by group (`AIBTC_TOOLS=core,defi`) or with `all`. An unset `AIBTC_TOOLS` (configs from before profiles) registers everything. A new tool goes in its module's group automatically; add it to `CORE_TOOLS` only if a fresh install needs it.
+> **Profiles:** new installs get `AIBTC_TOOLS=core`, which registers only the 31-tool lean core in `src/tools/profiles.ts`; everything else loads by group (`AIBTC_TOOLS=core,defi`) or with `all`. An unset `AIBTC_TOOLS` (configs from before profiles) registers everything. A new tool goes in its module's group automatically; add it to `CORE_TOOLS` only if a fresh install needs it.
 
 > **Full tool reference:** [`docs/TOOLS.md`](docs/TOOLS.md) — per-tool parameters,
 > examples, contract addresses, and asset tables. The MCP server also exposes each tool's description at runtime, so the
@@ -242,15 +241,14 @@ The allowlist is re-enforced at `tools/call` time, so the model can't reach a to
 | Scaffolding | `scaffold_x402_endpoint`, `scaffold_x402_ai_endpoint` | Cloudflare Worker projects |
 | OpenRouter | `openrouter_integration_guide`, `openrouter_models` | AI feature integration |
 | ALEX DEX | `alex_list_pools/get_swap_quote/swap/get_pool_info` | Mainnet only; `alex-sdk` |
-| Zest | `zest_list_assets/get_position/supply/withdraw/borrow/enable_collateral/repay` | Mainnet only; Zest v2 (`v0-4-market`), 6 assets |
-| Bitflow DEX | `bitflow_get_ticker/tokens/swap_targets/quote/routes/swap` + Keeper tools | Mainnet only; public endpoints, no API key; `BITFLOW_KEEPER_API_HOST` overrides the keeper host |
+| Zest | `zest_list_assets/get_position/supply/withdraw/enable_collateral/repay` | Mainnet only; Zest v2 (`v0-8-market`), 6 assets. No borrow tool: `v0-8-market` needs a signed Pyth Pro (Lazer) price update for borrows and for withdraw/collateral changes with open debt, which this server does not provide; withdraw/collateral changes with debt refuse before signing |
+| Bitflow DEX | `bitflow_get_ticker/tokens/swap_targets/quote/routes/swap` + Keeper tools | Mainnet only; public endpoints, no API key. Quotes and swaps use the quote engine v2 (the SDK's `/getAllRoutes` has no STX/sBTC routes); `BITFLOW_QUOTES_API_HOST` / `BITFLOW_KEEPER_API_HOST` override the hosts |
 | Pillar | `pillar_connect/disconnect/status/send/fund/supply/boost/unwind/auto_compound/position/create_wallet/add_admin/invite` | Browser handoff for passkey signing |
-| AIBTC News | `news_*` (17 tools) | **Deprecated** — the aibtc.news API is retired (410). Tools stay registered but only return a pointer to `legion_*` |
 | News Legion | `legion_status/list_stories/get_story/my_position` (read) + `legion_contribute/sponsor/propose_story/vote/conclude` + `legion_inscribe_story/inscribe_reveal` | **Stacks mainnet, real sBTC**, pinned by contract address — never follows global `NETWORK`. No veto, no quorum, no faucet. Proposals blocked until 21 members join (`u441`); a story also needs yes weight ≥ 20× its payout. `contribute`/`sponsor` meter the `SPEND_LIMIT_*` sats rail. Inscription is the exception: native L1 BTC on whatever `NETWORK` names, gated by `confirmMainnetSpend` |
 | At Stake | `atstake_market_status/position/subject/get_bid` (read) + `atstake_mint_complete_set/merge_complete_set/place_bid/cancel_bid/transfer_shares/redeem/resolve_idle` + `atstake_legion_status/list_proposals/get_proposal/propose/vote/conclude/redeem_vault/claim_credit` | **Stacks mainnet, real sBTC**, pinned by contract address. Minting is a hedge, not a bet; legion weight is the live share balance (min 1,000) |
 | Settings | `set/get/delete_hiro_api_key`, `set/get/delete_stacks_api_url`, `get_server_version` | Stored in `~/.aibtc/config.json` |
-| PSBT | `psbt_create_ordinal_buy`, `psbt_sign`, `psbt_broadcast`, `psbt_decode` | Signing step for ordinals marketplace / P2P / taproot multisig flows |
-| Inbox | `send_inbox_message_direct` | Mainnet only; **gasless** — the inbox 402 advertises `extra.feePayer`, so `createApiClient` signs a sponsored sBTC transfer (fee 0) and the relay pays STX gas (relay `sponsorPayment`, one pending payment per sender). Without `feePayer` it signs a self-paid transfer (fee capped at the `sbtc_transfer` clamp, 0.003 STX). Meters the sBTC cost against the spend limit. `send_inbox_message` is **deprecated** — it no longer sends and just redirects here |
+| PSBT | `psbt_create_ordinal_buy`, `psbt_sign`, `psbt_broadcast`, `psbt_decode` | Signing step for ordinal buys / taproot multisig flows |
+| Inbox | `send_inbox_message_direct` | Mainnet only; **gasless** — the inbox 402 advertises `extra.feePayer`, so `createApiClient` signs a sponsored sBTC transfer (fee 0) and the relay pays STX gas (relay `sponsorPayment`, one pending payment per sender). Without `feePayer` it signs a self-paid transfer (fee capped at the `sbtc_transfer` clamp, 0.003 STX). Meters the sBTC cost against the spend limit. |
 | Inbox auto-reply | `inbox_auto_reply`, `inbox_auto_reply_configure` | Mainnet only. Answers paid, settled, unanswered inbox messages with an Inference Marketplace model (x402, ~1 sat sBTC each), BIP-322 signs and posts to `/api/outbox`. Daily cap ledger in `~/.aibtc/inbox-auto-reply.json` (booked before signing) on top of the spend limiter; handled ids + outbox 409 prevent double replies; a paid reply whose post failed is reused next run; messages are claimed in the ledger before paying (shared with the skills CLI), given up after 2 paid failures, and dry-run drafts are reused. Fixed limits: 1000 sats per UTC day, and a quote above 10 sats per reply stops the run; not tool inputs, config keys or env vars. Loops are impossible (replies never enter an inbox) |
 
 ## Agent Behavior Guidelines

@@ -13,10 +13,13 @@
 
 import {
   parseWitness as microOrdinalsParseWitness,
+  parseInscriptions,
   type Inscription,
 } from "micro-ordinals";
+import { Script } from "@scure/btc-signer";
 import type { Network } from "../config/networks.js";
 import { getMempoolApiUrl } from "./mempool-api.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * Transaction data from mempool.space API
@@ -241,7 +244,7 @@ export class InscriptionParser {
   ): Promise<ParsedInscription[] | undefined> {
     try {
       // Fetch transaction from mempool.space
-      const response = await fetch(`${this.mempoolApiUrl}/tx/${txid}`);
+      const response = await timedFetch(`${this.mempoolApiUrl}/tx/${txid}`);
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => "Unknown error");
@@ -257,14 +260,16 @@ export class InscriptionParser {
         return undefined;
       }
 
-      // Try to parse witness data from first input (typical for reveal txs)
-      const firstInput = tx.vin[0];
-      if (!firstInput.witness || firstInput.witness.length === 0) {
-        return undefined;
+      // Every input, in order: a child reveal spends the parent first and
+      // carries the inscription in input 1. The order is ord's numbering (i0, i1...).
+      const found: ParsedInscription[] = [];
+      for (const input of tx.vin) {
+        const tapscript = tapscriptOf(input.witness ?? []);
+        if (!tapscript) continue;
+        const inscriptions = parseInscriptions(Script.decode(hexToBytes(tapscript)));
+        if (inscriptions) found.push(...inscriptions.map(enhanceInscription));
       }
-
-      // Parse inscriptions from witness
-      return this.parseWitness(firstInput.witness);
+      return found.length > 0 ? found : undefined;
     } catch (error) {
       if (error instanceof Error) {
         throw error;
@@ -275,6 +280,23 @@ export class InscriptionParser {
     }
   }
 
+}
+
+/**
+ * The tapscript of a taproot script-path spend, as ord reads it: drop an annex
+ * (last item starting 0x50), then the control block is the last item (33 + 32k
+ * bytes, leaf version 0xc0/0xc1) and the script is the one before it.
+ * Undefined for key-path and non-taproot inputs.
+ */
+function tapscriptOf(witness: string[]): string | undefined {
+  let items = witness;
+  if (items.length >= 2 && items[items.length - 1].startsWith("50")) items = items.slice(0, -1);
+  if (items.length < 2) return undefined;
+  const control = items[items.length - 1];
+  const controlLen = control.length / 2;
+  const leafVersion = parseInt(control.slice(0, 2), 16) & 0xfe;
+  if (leafVersion !== 0xc0 || controlLen < 33 || (controlLen - 33) % 32 !== 0) return undefined;
+  return items[items.length - 2];
 }
 
 /**

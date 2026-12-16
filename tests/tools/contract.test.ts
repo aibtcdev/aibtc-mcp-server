@@ -1,6 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PostConditionMode, cvToString } from "@stacks/transactions";
 
+// Confirmation waits on the chain; these tests cover the tool wiring up to broadcast.
+vi.mock("../../src/services/tx-outcome.js", async () => {
+  const { createJsonResponse } = await import("../../src/utils/index.js");
+  return {
+    confirmedTxResponse: async (txid: string, body: Record<string, unknown>) => {
+      const { success: _s, ...rest } = body;
+      return createJsonResponse({ success: true, confirmed: true, txid, ...rest });
+    },
+  };
+});
+
 const mockGetAccount = vi.fn();
 const mockCallContract = vi.fn();
 const mockDeployContract = vi.fn();
@@ -20,7 +31,8 @@ vi.mock("../../src/transactions/builder.js", () => ({
   deployContract: mockDeployContract,
 }));
 
-vi.mock("../../src/transactions/sponsor-builder.js", () => ({
+vi.mock("../../src/transactions/sponsor-builder.js", async (importOriginal) => ({
+  sponsorReport: (await importOriginal<typeof import("../../src/transactions/sponsor-builder.js")>()).sponsorReport,
   sponsoredContractCall: mockSponsoredContractCall,
   sponsoredContractDeploy: mockSponsoredContractDeploy,
 }));

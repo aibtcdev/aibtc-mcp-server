@@ -20,6 +20,7 @@ import { LightningProviderClosedError } from "./lightning/provider.js";
 import { getSpendLimiter } from "./spend-limiter.js";
 import { getWalletManager } from "./wallet-manager.js";
 import type { Network } from "../config/networks.js";
+import { timedFetch } from "../utils/http.js";
 
 export const XVERSE_API_URL = "https://api.secretkeylabs.io";
 
@@ -34,20 +35,58 @@ export interface MppChallenge {
   invoice: string;
 }
 
+const isTokenChar = (c: string): boolean =>
+  (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c === "_" || c === "-";
+const isSpace = (c: string): boolean => c === " " || c === "\t" || c === "\r" || c === "\n";
+
+/** Parse the `name=value` and `name="quoted value"` auth-params of a challenge (RFC 9110 §11.2). */
+function parseAuthParams(input: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  let i = 0;
+  const n = input.length;
+  while (i < n) {
+    while (i < n && (isSpace(input[i]) || input[i] === ",")) i++;
+    const nameStart = i;
+    while (i < n && isTokenChar(input[i])) i++;
+    const name = input.slice(nameStart, i);
+    while (i < n && isSpace(input[i])) i++;
+    if (!name || input[i] !== "=") {
+      while (i < n && input[i] !== ",") i++;
+      continue;
+    }
+    i++;
+    while (i < n && isSpace(input[i])) i++;
+    let value = "";
+    if (input[i] === '"') {
+      i++;
+      while (i < n && input[i] !== '"') {
+        if (input[i] === "\\" && i + 1 < n) i++;
+        value += input[i];
+        i++;
+      }
+      i++;
+    } else {
+      const valueStart = i;
+      while (i < n && !isSpace(input[i]) && input[i] !== ",") i++;
+      value = input.slice(valueStart, i);
+    }
+    params[name.toLowerCase()] = value;
+  }
+  return params;
+}
+
 /**
  * Parse an MPP `Payment` challenge for the Lightning charge intent.
  * Returns null when the header is not one.
  */
 export function parseMppLightningChallenge(header: string | null | undefined): MppChallenge | null {
   if (!header) return null;
-  const m = /^\s*Payment\s+(.+)$/is.exec(header);
-  if (!m) return null;
-  const params: Record<string, string> = {};
-  const re = /([A-Za-z0-9_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^\s,]+))/g;
-  let p: RegExpExecArray | null;
-  while ((p = re.exec(m[1])) !== null) {
-    params[p[1]] = p[2] !== undefined ? p[2].replace(/\\(.)/g, "$1") : p[3];
-  }
+  const trimmed = header.trimStart();
+  const scheme = "payment";
+  if (trimmed.slice(0, scheme.length).toLowerCase() !== scheme) return null;
+  const rest = trimmed.slice(scheme.length);
+  if (rest.length === 0 || (rest[0] !== " " && rest[0] !== "\t")) return null;
+  const params = parseAuthParams(rest);
   if (params.method !== "lightning" || params.intent !== "charge" || !params.id || !params.request) {
     return null;
   }
@@ -149,7 +188,7 @@ export async function xverseGet<T>(path: string, network: Network): Promise<Xver
   const key = apiKey();
 
   if (key) {
-    const response = await fetch(url, { headers: { "x-api-key": key } });
+    const response = await timedFetch(url, { headers: { "x-api-key": key } });
     if (response.ok) return { data: (await response.json()) as T };
     const body = await readError(response);
     if (response.status === 401 || response.status === 403 || response.status === 402) {
@@ -161,7 +200,7 @@ export async function xverseGet<T>(path: string, network: Network): Promise<Xver
     throw new Error(`Xverse API error (${response.status}): ${body}`);
   }
 
-  const first = await fetch(url);
+  const first = await timedFetch(url);
   if (first.ok) return { data: (await first.json()) as T };
   if (first.status !== 402) {
     throw new Error(`Xverse API error (${first.status}): ${await readError(first)}`);
@@ -222,11 +261,11 @@ export async function xverseGet<T>(path: string, network: Network): Promise<Xver
 
   // Send the opaque form Xverse accepts today; if the server says it cannot
   // parse that, resend the spec form. Same preimage, so nothing is paid twice.
-  let retry = await fetch(url, {
+  let retry = await timedFetch(url, {
     headers: { Authorization: buildMppCredential(challenge, payment.preimage, "object") },
   });
   if (challenge.params.opaque !== undefined && (await isMalformedCredential(retry))) {
-    retry = await fetch(url, {
+    retry = await timedFetch(url, {
       headers: { Authorization: buildMppCredential(challenge, payment.preimage, "string") },
     });
   }

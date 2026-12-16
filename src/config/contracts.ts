@@ -13,20 +13,22 @@ export const MAINNET_CONTRACTS = {
   // Stablecoins
   USDCX: "SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE.usdcx",
 
-  // BNS
+  // BNS (V1 legacy, and V2: the registry for every namespace)
   BNS: "SP000000000000000000002Q6VF78.bns",
+  BNS_V2: "SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF.BNS-V2",
 
   // Stacking
   POX_5: "SP000000000000000000002Q6VF78.pox-5",
 
   // ALEX DEX (SDK handles most operations, but we need pool contract for queries)
-  ALEX_AMM_POOL: "SP3K8BC0PPEVCV7NZ6QSRWPQ2JE9E5B6N3PA0KBR9.amm-swap-pool-v1-1",
+  // The v2 AMM the SDK swaps through (runSwap targets amm-pool-v2-01); v1 has no live pools.
+  ALEX_AMM_POOL: "SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.amm-pool-v2-01",
   ALEX_TOKEN: "SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-alex",
   ALEX_WSTX: "SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-wstx-v2",
 
-  // Zest Protocol v2
-  ZEST_MARKET: "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-4-market",
-  ZEST_DATA: "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.protocol-data", // read-only helper for v0-4-market positions
+  // Zest Protocol v2 (active impl verified via v0-market-vault.get-impl)
+  ZEST_MARKET: "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-8-market",
+  ZEST_DATA: "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-5-data", // read-only helper for market positions
   ZEST_MARKET_VAULT: "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-market-vault",
   ZEST_VAULT_STX: "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-vault-stx",
   ZEST_VAULT_SBTC: "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-vault-sbtc",
@@ -60,7 +62,7 @@ export interface ZestAssetConfig {
 }
 
 export const ZEST_V2_DEPLOYER = "SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7";
-export const ZEST_V2_MARKET = `${ZEST_V2_DEPLOYER}.v0-4-market`;
+export const ZEST_V2_MARKET = `${ZEST_V2_DEPLOYER}.v0-8-market`;
 export const ZEST_V2_MARKET_VAULT = `${ZEST_V2_DEPLOYER}.v0-market-vault`;
 
 export const ZEST_ASSETS: Record<string, ZestAssetConfig> = {
@@ -139,8 +141,9 @@ export const TESTNET_CONTRACTS = {
   // Stablecoins (testnet — no known testnet USDCx deployment yet, placeholder)
   USDCX: "ST1F7QA2MDF17S807EPA36TSS8AMEFY4KA9TVGWXT.usdcx",
 
-  // BNS
+  // BNS (V1 legacy, and V2: the registry for every namespace)
   BNS: "ST000000000000000000002AMW42H.bns",
+  BNS_V2: "ST2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D9SZJQ0M.BNS-V2",
 
   // Stacking
   POX_5: "ST000000000000000000002AMW42H.pox-5",
@@ -248,23 +251,39 @@ export const BITFLOW_CONTRACTS = {
  */
 export interface BitflowConfig {
   apiHost: string;
+  apiKey?: string;
   readOnlyCallApiHost: string;
   keeperApiHost: string;
+  keeperApiKey?: string;
   providerAddress: string;
 }
 
 /**
- * Bitflow public API base URL (also used for SDK calls — same gateway).
- * All endpoints are publicly accessible; no API key required.
- * Per docs: https://docs.bitflow.finance/bitflow-documentation/developers/bitflow-sdk
+ * Bitflow public API base URL (also used for SDK calls — same host).
+ * All endpoints are publicly accessible; no API key required (500 req/min per IP).
+ *
+ * The legacy gateway (`bitflow-sdk-api-gateway-7owjsmt8.uc.gateway.dev`) emits
+ * invalid JSON (`"tokenDecimals":NaN`) on `/getAllTokensAndPools`, while the
+ * docs' test host (`bitflowsdk-api-test-7owjsmt8.uk.gateway.dev`) returns 404.
+ * Production is `https://api.bitflowapis.finance` (same family as keeper).
+ * Override with BITFLOW_API_HOST.
  */
-export const BITFLOW_PUBLIC_API = "https://bitflow-sdk-api-gateway-7owjsmt8.uc.gateway.dev";
+export const BITFLOW_PUBLIC_API =
+  process.env.BITFLOW_API_HOST || "https://api.bitflowapis.finance";
 
 /**
- * Stacks read-only node used by the SDK to compute quotes (reads pool reserves).
- * Bitflow's own `node.bitflowapis.finance` was hanging on `POST /v2/contracts/call-read`,
- * causing every quote to silently return null. Hiro's public node serves the same
- * standard Stacks API and is reliable.
+ * Bitflow quote engine v2 (tokens, pairs, quotes, swap parameters). The core
+ * SDK's legacy `/getAllRoutes` returns no routes for STX or sBTC; Bitflow's
+ * docs direct integrators to this engine. Public, no API key.
+ * Override with BITFLOW_QUOTES_API_HOST.
+ */
+export const BITFLOW_QUOTES_API =
+  process.env.BITFLOW_QUOTES_API_HOST || "https://bff.bitflowapis.finance/api/quotes/v2";
+
+/**
+ * Stacks read-only node handed to the core SDK (still used for the keeper and
+ * the legacy token list). Bitflow's own `node.bitflowapis.finance` hung on
+ * `POST /v2/contracts/call-read`; Hiro's public node serves the same API.
  */
 export const BITFLOW_READONLY_HOST = "https://api.hiro.so";
 
@@ -292,8 +311,10 @@ export const BITFLOW_PROVIDER_ADDRESS = "SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN1
 export function getBitflowConfig(): BitflowConfig {
   return {
     apiHost: BITFLOW_PUBLIC_API,
+    apiKey: process.env.BITFLOW_API_KEY?.trim() || undefined,
     readOnlyCallApiHost: BITFLOW_READONLY_HOST,
     keeperApiHost: BITFLOW_KEEPER_HOST,
+    keeperApiKey: process.env.BITFLOW_KEEPER_API_KEY?.trim() || undefined,
     providerAddress: BITFLOW_PROVIDER_ADDRESS,
   };
 }

@@ -2,25 +2,41 @@ import axios from "axios";
 import {
   BitflowSDK,
   type Token,
-  type QuoteResult,
-  type SwapExecutionData,
-  type SelectedSwapRoute,
   KeeperType,
-  type CreateOrderParams,
-  type GetKeeperContractParams,
 } from "@bitflowlabs/core-sdk";
 import {
   PostConditionMode,
-  hexToCV,
-  cvToJSON,
+  privateKeyToPublic,
+  signMessageHashRsv,
 } from "@stacks/transactions";
+import { hashMessage } from "@stacks/encryption";
+import { bytesToHex } from "@stacks/common";
 import {
   getBitflowConfig,
   BITFLOW_PUBLIC_API,
+  BITFLOW_PROVIDER_ADDRESS,
   type Network,
 } from "../config/index.js";
+import {
+  buildSwapArgs,
+  buildSwapPostConditions,
+  getQuote,
+  getQuoteRoutes,
+  getQuoteTokens,
+  getSwapPairs,
+  getSwapParams,
+  type AbiFunction,
+  type BitflowV2MultiQuote,
+  type BitflowV2Pair,
+  type BitflowV2Quote,
+  type BitflowV2Route,
+  type BitflowV2SwapParams,
+  type BitflowV2Token,
+} from "./bitflow-quotes.js";
+import { getHiroApi } from "./hiro-api.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
 import type { FeeSetting } from "../utils/fee.js";
+import { timedFetch } from "../utils/http.js";
 
 // ============================================================================
 // Types
@@ -40,40 +56,6 @@ export interface BitflowTicker {
   liquidity_in_usd: string;
 }
 
-export interface PriceImpactHop {
-  pool: string;
-  tokenIn: string;
-  tokenOut: string;
-  reserveIn: string;
-  reserveOut: string;
-  feeBps: number;
-  impact: number; // 0-1 decimal (fee-excluded)
-}
-
-export type ImpactSeverity = "low" | "medium" | "high" | "severe";
-
-export interface PriceImpactResult {
-  /** Combined pure price impact across all hops (0-1 decimal, fee-excluded) */
-  combinedImpact: number;
-  /** Human-readable percentage string e.g. "2.34%" */
-  combinedImpactPct: string;
-  /** Severity tier */
-  severity: ImpactSeverity;
-  /** Per-hop breakdown */
-  hops: PriceImpactHop[];
-  /** Total fee across all hops in basis points (approximate) */
-  totalFeeBps: number;
-}
-
-export interface BitflowSwapQuote {
-  tokenIn: string;
-  tokenOut: string;
-  amountIn: string;
-  expectedAmountOut: string;
-  route: string[];
-  priceImpact?: PriceImpactResult;
-}
-
 export interface BitflowToken {
   id: string;
   name: string;
@@ -87,6 +69,41 @@ export interface BitflowToken {
 // ============================================================================
 
 /**
+ * BitflowSDK's constructor fires an unawaited `this.initializeContext()` call
+ * that fetches `/getAllTokensAndPools` immediately. If that request fails or
+ * returns malformed JSON, Node crashes with an unhandled promise rejection even
+ * for tools that never use the SDK (like `bitflow_get_ticker`).
+ *
+ * Defer `initializeContext()` until after construction so network calls only
+ * happen inside awaited SDK methods where errors are caught cleanly.
+ */
+function createSafeBitflowSdk(
+  config: ConstructorParameters<typeof BitflowSDK>[0]
+): BitflowSDK {
+  const Base = BitflowSDK as unknown as new (
+    cfg?: ConstructorParameters<typeof BitflowSDK>[0]
+  ) => { initializeContext(): Promise<void> };
+
+  class DeferredInitBitflowSDK extends Base {
+    private constructed = false;
+
+    constructor(cfg?: ConstructorParameters<typeof BitflowSDK>[0]) {
+      super(cfg);
+      this.constructed = true;
+    }
+
+    async initializeContext(): Promise<void> {
+      if (!this.constructed) {
+        return;
+      }
+      return super.initializeContext();
+    }
+  }
+
+  return new DeferredInitBitflowSDK(config) as unknown as BitflowSDK;
+}
+
+/**
  * Bitflow Service
  *
  * All Bitflow endpoints are public — no API key required.
@@ -96,6 +113,8 @@ export class BitflowService {
   private sdk: BitflowSDK | null = null;
   private sdkInitialized = false;
   private tokenCache: Token[] | null = null;
+
+  private sdkInitError: string | null = null;
 
   constructor(private network: Network) {
     this.initializeSdk();
@@ -108,23 +127,19 @@ export class BitflowService {
     const config = getBitflowConfig();
 
     try {
-      this.sdk = new BitflowSDK({
+      this.sdk = createSafeBitflowSdk({
         BITFLOW_API_HOST: config.apiHost,
+        ...(config.apiKey ? { BITFLOW_API_KEY: config.apiKey } : {}),
         READONLY_CALL_API_HOST: config.readOnlyCallApiHost,
         BITFLOW_PROVIDER_ADDRESS: config.providerAddress,
         READONLY_CALL_API_KEY: "",
         KEEPER_API_HOST: config.keeperApiHost,
+        ...(config.keeperApiKey ? { KEEPER_API_KEY: config.keeperApiKey } : {}),
       });
     } catch (error) {
-      console.error("Failed to initialize Bitflow SDK:", error);
       this.sdk = null;
+      this.sdkInitError = error instanceof Error ? error.message : String(error);
     }
-  }
-
-  private static readonly DEFAULT_TOKEN_DECIMALS = 6;
-
-  private static toBaseUnits(humanAmount: number, decimals: number): number {
-    return Math.round(humanAmount * 10 ** decimals);
   }
 
   private ensureMainnet(): void {
@@ -135,9 +150,7 @@ export class BitflowService {
 
   private ensureSdk(): BitflowSDK {
     if (!this.sdk) {
-      throw new Error(
-        "Bitflow SDK failed to initialize. See server logs."
-      );
+      throw new Error(`Bitflow SDK failed to initialize: ${this.sdkInitError ?? "unknown error"}`);
     }
     return this.sdk;
   }
@@ -148,7 +161,9 @@ export class BitflowService {
 
   async getTicker(): Promise<BitflowTicker[]> {
     this.ensureMainnet();
-    const response = await axios.get<BitflowTicker[]>(`${BITFLOW_PUBLIC_API}/ticker`);
+    const response = await axios.get<BitflowTicker[]>(`${BITFLOW_PUBLIC_API}/ticker`, {
+      timeout: 15_000,
+    });
     return response.data;
   }
 
@@ -159,319 +174,302 @@ export class BitflowService {
   }
 
   // ==========================================================================
-  // SDK Functions (API key optional, public rate limits apply without key)
+  // Quote engine v2 (tokens, pairs, quotes, swaps) — public, no API key
   // ==========================================================================
 
   async getAvailableTokens(): Promise<BitflowToken[]> {
     this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    if (!this.tokenCache) {
-      this.tokenCache = await sdk.getAvailableTokens();
-    }
-    return this.tokenCache.map((t: Token) => ({
-      id: t.tokenId,
+    const tokens = await getQuoteTokens();
+    return tokens.map((t) => ({
+      id: t.contract_address,
       name: t.name,
       symbol: t.symbol,
-      contractId: t.tokenId,
-      decimals: t.tokenDecimals,
+      contractId: t.contract_address,
+      decimals: t.decimals,
     }));
   }
 
-  async getPossibleSwapTargets(tokenXId: string): Promise<string[]> {
-    this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    const targets = await sdk.getAllPossibleTokenY(tokenXId);
-    return targets;
-  }
-
-  async getAllRoutes(tokenXId: string, tokenYId: string): Promise<SelectedSwapRoute[]> {
-    this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    const routes = await sdk.getAllPossibleTokenYRoutes(tokenXId, tokenYId);
-    return routes;
-  }
-
-  /**
-   * Get swap quote with price impact calculation.
-   */
-  async getSwapQuote(
-    tokenXId: string,
-    tokenYId: string,
-    amount: number
-  ): Promise<BitflowSwapQuote> {
-    this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    await this.getAvailableTokens();
-    const quoteResult: QuoteResult = await sdk.getQuoteForRoute(tokenXId, tokenYId, amount);
-    if (!quoteResult.bestRoute) {
-      throw new Error(`No route found for ${tokenXId} -> ${tokenYId}`);
+  /** The core SDK's token list, read only to map legacy ids such as `token-stx`. */
+  private async getLegacyTokens(): Promise<Token[]> {
+    if (!this.tokenCache) {
+      this.tokenCache = await this.ensureSdk().getAvailableTokens();
     }
-    const priceImpact = await this.calculatePriceImpact(quoteResult, amount);
-    return {
-      tokenIn: tokenXId,
-      tokenOut: tokenYId,
-      amountIn: amount.toString(),
-      expectedAmountOut: quoteResult.bestRoute.quote?.toString() || "0",
-      route: quoteResult.bestRoute.tokenPath,
-      priceImpact: priceImpact ?? undefined,
-    };
-  }
-
-  // ==========================================================================
-  // Price Impact Calculation
-  // ==========================================================================
-
-  private classifyImpact(impact: number): ImpactSeverity {
-    if (impact < 0.01) return "low";
-    if (impact < 0.03) return "medium";
-    if (impact < 0.10) return "high";
-    return "severe";
+    return this.tokenCache;
   }
 
   /**
-   * Call a read-only contract function on the Stacks node used by Bitflow.
-   * Includes a 5-second timeout to avoid blocking indefinitely.
+   * Resolve a token argument to a quote-engine token: its contract id, a
+   * symbol that names exactly one token, or a legacy SDK id (`token-stx`).
    */
-  private async callReadOnly(
-    contractAddress: string,
-    contractName: string,
-    functionName: string,
-    args: string[] = []
-  ): Promise<any> {
-    const { readOnlyCallApiHost } = getBitflowConfig();
-    const url = `${readOnlyCallApiHost}/v2/contracts/call-read/${contractAddress}/${contractName}/${functionName}`;
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 5000);
-
-    try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sender: "SP000000000000000000002Q6VF78",
-          arguments: args,
-        }),
-        signal: controller.signal,
-      });
-
-      if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        throw new Error(
-          `Read-only call to ${contractAddress}.${contractName}::${functionName} failed: HTTP ${res.status} ${res.statusText}${text ? " - " + text : ""}`
-        );
-      }
-
-      const json = await res.json();
-      if (!json.okay) {
-        throw new Error(`Contract call failed: ${JSON.stringify(json)}`);
-      }
-      return cvToJSON(hexToCV(json.result));
-    } finally {
-      clearTimeout(timeout);
+  async resolveToken(input: string): Promise<BitflowV2Token> {
+    this.ensureMainnet();
+    const id = input.trim();
+    const tokens = await getQuoteTokens();
+    const byContract = tokens.find((t) => t.contract_address === id);
+    if (byContract) return byContract;
+    if (id.includes(".")) {
+      throw new Error(`${id} is not in Bitflow's token list (GET /quotes/v2/tokens). bitflow_get_tokens lists the tokens.`);
     }
+    const bySymbol = tokens.filter((t) => t.symbol === id);
+    if (bySymbol.length === 1) return bySymbol[0];
+    if (bySymbol.length > 1) {
+      throw new Error(
+        `Symbol ${id} names ${bySymbol.length} Bitflow tokens (${bySymbol.map((t) => t.contract_address).join(", ")}). Pass the contract id.`
+      );
+    }
+    const legacy = (await this.getLegacyTokens()).find((t) => t.tokenId === id);
+    if (!legacy) {
+      throw new Error(`'${id}' is not a Bitflow token contract id, symbol or token id. bitflow_get_tokens lists the tokens.`);
+    }
+    const contract = legacy.tokenContract && legacy.tokenContract !== "null" ? legacy.tokenContract : null;
+    const matches = contract
+      ? tokens.filter((t) => t.contract_address === contract)
+      : tokens.filter((t) => t.symbol === legacy.symbol);
+    if (matches.length !== 1) {
+      throw new Error(
+        `Legacy token id ${id} (${contract ?? legacy.symbol}) matches ${matches.length} tokens in Bitflow's quote engine. Pass the contract id from bitflow_get_tokens.`
+      );
+    }
+    return matches[0];
   }
 
-  private getStringFromPool(pool: any, key: string): string | null {
-    const val = pool?.value?.value?.[key]?.value;
-    return typeof val === "string" ? val : null;
+  async getSwapTargets(token: BitflowV2Token): Promise<BitflowV2Pair[]> {
+    this.ensureMainnet();
+    return getSwapPairs(token.contract_address);
   }
 
-  private getUintFromPool(pool: any, key: string): bigint | null {
-    const val = pool?.value?.value?.[key]?.value;
-    return val !== undefined ? BigInt(val) : null;
-  }
-
-  /**
-   * Calculate price impact for a swap route.
-   *
-   * Uses the XYK constant-product formula: impact = dx / (x + dx)
-   * For multi-hop: combined = 1 - (1-i1) * (1-i2) * ...
-   *
-   * For each hop, reads pool token-x-name/token-y-name to determine
-   * swap direction and select the correct reserves and fee fields.
-   *
-   * @param quoteResult The SDK quote result containing route and swap data
-   * @param amountIn The input amount in human units (e.g. 100 = 100 tokens)
-   * @returns PriceImpactResult or null if route has no XYK pools
-   */
-  async calculatePriceImpact(
-    quoteResult: QuoteResult,
-    amountIn: number
-  ): Promise<PriceImpactResult | null> {
-    const bestRoute = quoteResult.bestRoute;
-    if (!bestRoute) return null;
-
-    const swapData = bestRoute.swapData;
-    if (!swapData?.parameters) return null;
-
-    const xykPools: Record<string, string> | undefined = swapData.parameters["xyk-pools"];
-    if (!xykPools) return null;
-
-    const poolKeys = Object.keys(xykPools).sort();
-    if (poolKeys.length === 0) return null;
-
-    const tokenPath: string[] = bestRoute.tokenPath || [];
-    const tokenXDecimals = bestRoute.tokenXDecimals ?? BitflowService.DEFAULT_TOKEN_DECIMALS;
-    const hops: PriceImpactHop[] = [];
-    let currentAmountRaw: bigint | null = null;
-
-    const poolFetches = poolKeys.map(async (key) => {
-      const poolContractId = xykPools[key];
-      const dotIdx = poolContractId.indexOf(".");
-      if (dotIdx === -1) return null;
-      const poolAddr = poolContractId.substring(0, dotIdx);
-      const poolName = poolContractId.substring(dotIdx + 1);
-      try {
-        const pool = await this.callReadOnly(poolAddr, poolName, "get-pool");
-        return { key, poolContractId, pool };
-      } catch {
-        return null;
-      }
+  async getQuote(
+    tokenX: BitflowV2Token,
+    tokenY: BitflowV2Token,
+    amountInBase: string,
+    slippagePct?: number
+  ): Promise<BitflowV2Quote> {
+    this.ensureMainnet();
+    return getQuote({
+      inputToken: tokenX.contract_address,
+      outputToken: tokenY.contract_address,
+      amountInBase,
+      slippagePct,
+      provider: BITFLOW_PROVIDER_ADDRESS,
     });
+  }
 
-    const poolResults = await Promise.all(poolFetches);
-
-    // If any hop in a multi-hop route failed, abort to avoid incomplete data
-    const hasFailedHop = poolResults.some((r) => r === null);
-    if (hasFailedHop && poolResults.length > 1) {
-      return null;
-    }
-
-    for (let i = 0; i < poolResults.length; i++) {
-      const result = poolResults[i];
-      if (!result) continue;
-
-      const { poolContractId, pool } = result;
-
-      const xBalance = this.getUintFromPool(pool, "x-balance");
-      const yBalance = this.getUintFromPool(pool, "y-balance");
-      if (!xBalance || !yBalance) continue;
-
-      // Determine swap direction from pool token identifiers
-      const tokenYName = this.getStringFromPool(pool, "token-y-name");
-      const hopTokenIn = tokenPath[i];
-      const isYtoX = tokenYName !== null && hopTokenIn === tokenYName;
-
-      const reserveIn = isYtoX ? yBalance : xBalance;
-      const reserveOut = isYtoX ? xBalance : yBalance;
-
-      // Read fee fields for the correct input direction
-      const protocolFeeKey = isYtoX ? "y-protocol-fee" : "x-protocol-fee";
-      const providerFeeKey = isYtoX ? "y-provider-fee" : "x-provider-fee";
-      const protocolFee = this.getUintFromPool(pool, protocolFeeKey) || 0n;
-      const providerFee = this.getUintFromPool(pool, providerFeeKey) || 0n;
-      const feeBps = Number(protocolFee + providerFee);
-
-      let dxRaw: bigint;
-      if (i === 0) {
-        dxRaw = BigInt(BitflowService.toBaseUnits(amountIn, tokenXDecimals));
-      } else if (currentAmountRaw !== null) {
-        dxRaw = currentAmountRaw;
-      } else {
-        continue;
-      }
-
-      // Bigint-safe impact: dx / (x + dx)
-      const IMPACT_SCALE = 1_000_000n;
-      const impactScaled = (dxRaw * IMPACT_SCALE) / (reserveIn + dxRaw);
-      const impact = Number(impactScaled) / Number(IMPACT_SCALE);
-
-      // Calculate output with fee for the next hop
-      const feeNumer = 10000n - BigInt(feeBps);
-      const dxWithFee = dxRaw * feeNumer;
-      const numerator = dxWithFee * reserveOut;
-      const denominator = reserveIn * 10000n + dxWithFee;
-      currentAmountRaw = numerator / denominator;
-
-      hops.push({
-        pool: poolContractId,
-        tokenIn: tokenPath[i] || `hop${i}-in`,
-        tokenOut: tokenPath[i + 1] || `hop${i}-out`,
-        reserveIn: reserveIn.toString(),
-        reserveOut: reserveOut.toString(),
-        feeBps,
-        impact,
-      });
-    }
-
-    if (hops.length === 0) return null;
-
-    const combinedImpact = 1 - hops.reduce((acc, h) => acc * (1 - h.impact), 1);
-    const combinedImpactPct = (combinedImpact * 100).toFixed(2) + "%";
-    const totalFeeBps = hops.reduce((sum, h) => sum + h.feeBps, 0);
-
-    return {
-      combinedImpact,
-      combinedImpactPct,
-      severity: this.classifyImpact(combinedImpact),
-      hops,
-      totalFeeBps,
-    };
+  async getRoutes(
+    tokenX: BitflowV2Token,
+    tokenY: BitflowV2Token,
+    amountInBase: string
+  ): Promise<BitflowV2MultiQuote> {
+    this.ensureMainnet();
+    return getQuoteRoutes({
+      inputToken: tokenX.contract_address,
+      outputToken: tokenY.contract_address,
+      amountInBase,
+      provider: BITFLOW_PROVIDER_ADDRESS,
+    });
   }
 
   /**
-   * Execute a swap
-   * @param fee Optional fee in micro-STX. If omitted, fee is auto-estimated.
+   * Swap along `route` (an executable route from getQuote). Bitflow's /swap
+   * returns the router call; its arguments are encoded against the router's
+   * on-chain ABI and signed in Deny mode with Bitflow's post conditions,
+   * through the shared builder so the spend limit meters it.
    */
   async swap(
     account: Account,
-    tokenXId: string,
-    tokenYId: string,
-    amountIn: number,
-    slippageTolerance: number = 0.01,
+    tokenX: BitflowV2Token,
+    tokenY: BitflowV2Token,
+    amountInBase: string,
+    slippagePct: number,
+    route: BitflowV2Route,
     fee?: FeeSetting
-  ): Promise<TransferResult> {
+  ): Promise<{ result: TransferResult; params: BitflowV2SwapParams }> {
     this.ensureMainnet();
-    const sdk = this.ensureSdk();
-
-    await this.getAvailableTokens();
-    const quoteResult = await sdk.getQuoteForRoute(tokenXId, tokenYId, amountIn);
-    if (!quoteResult.bestRoute) {
-      throw new Error(`No route found for ${tokenXId} -> ${tokenYId}`);
-    }
-
-    const swapExecutionData: SwapExecutionData = {
-      route: quoteResult.bestRoute.route,
-      amount: BitflowService.toBaseUnits(amountIn, quoteResult.bestRoute.tokenXDecimals ?? BitflowService.DEFAULT_TOKEN_DECIMALS),
-      tokenXDecimals: quoteResult.bestRoute.tokenXDecimals,
-      tokenYDecimals: quoteResult.bestRoute.tokenYDecimals,
-    };
-
-    const swapParams = await sdk.getSwapParams(
-      swapExecutionData,
-      account.address,
-      slippageTolerance
+    const params = await getSwapParams(route, {
+      inputToken: tokenX.contract_address,
+      outputToken: tokenY.contract_address,
+      amountInBase,
+      slippagePct,
+      provider: BITFLOW_PROVIDER_ADDRESS,
+    });
+    const iface = await getHiroApi(this.network).getContractInterface(params.swap_contract);
+    const fn = iface.functions.find(
+      (f) => f.name === params.function_name && f.access === "public"
     );
-
-    // Through the shared builder so the swap's post conditions are metered by
-    // the spending limit like every other contract call.
-    return callContract(account, {
-      contractAddress: swapParams.contractAddress,
-      contractName: swapParams.contractName,
-      functionName: swapParams.functionName,
-      functionArgs: swapParams.functionArgs,
-      postConditions: swapParams.postConditions,
+    if (!fn) {
+      throw new Error(`${params.swap_contract} has no public function ${params.function_name}`);
+    }
+    const functionArgs = buildSwapArgs(params, fn as unknown as AbiFunction);
+    const lastHop = route.execution_path[route.execution_path.length - 1];
+    if (!lastHop?.pool_id) {
+      throw new Error(`Bitflow route has no execution_path pool: ${JSON.stringify(route.execution_path).slice(0, 300)}`);
+    }
+    const postConditions = buildSwapPostConditions(params.post_conditions, account.address, {
+      token: tokenY.contract_address,
+      pool: lastHop.pool_id,
+    });
+    const [contractAddress, contractName] = params.swap_contract.split(".");
+    const result = await callContract(account, {
+      contractAddress,
+      contractName,
+      functionName: params.function_name,
+      functionArgs,
+      postConditions,
       postConditionMode: PostConditionMode.Deny,
       ...(fee !== undefined && { fee }),
     });
+    return { result, params };
   }
 
   // ==========================================================================
-  // Keeper Functions (public endpoints)
+  // Keeper Functions (public endpoints + signed mutating requests)
   // ==========================================================================
+
+  private buildKeeperSignedAuth(
+    account: Account,
+    action: "createKeeperContract" | "createOrder" | "cancelOrder",
+    resourceKey: "keeperType" | "contractIdentifier" | "orderId",
+    resourceId: string
+  ): {
+    stacksAddress: string;
+    timestamp: number;
+    signature: string;
+    publicKey: string;
+  } {
+    const timestamp = Date.now();
+    const message = [
+      "Bitflow Keeper Authorization",
+      `action: ${action}`,
+      `stacksAddress: ${account.address}`,
+      `${resourceKey}: ${resourceId}`,
+      `timestamp: ${timestamp}`,
+    ].join("\n");
+    const msgHashHex = bytesToHex(hashMessage(message));
+    const signature = signMessageHashRsv({
+      messageHash: msgHashHex,
+      privateKey: account.privateKey,
+    });
+    const publicKey = String(privateKeyToPublic(account.privateKey));
+    return {
+      stacksAddress: account.address,
+      timestamp,
+      signature,
+      publicKey,
+    };
+  }
+
+  private async keeperRequest<T>(
+    path: string,
+    init: RequestInit = {}
+  ): Promise<T> {
+    const config = getBitflowConfig();
+    const host = config.keeperApiHost.endsWith("/") ? config.keeperApiHost.slice(0, -1) : config.keeperApiHost;
+    const url = `${host}${path}`;
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...(config.keeperApiKey ? { "x-api-key": config.keeperApiKey } : {}),
+    };
+    const response = await timedFetch(url, {
+      ...init,
+      headers: {
+        ...headers,
+        ...(init.headers as Record<string, string> | undefined),
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await response.text();
+    let parsed: Record<string, unknown> | undefined;
+    let parseError: string | undefined;
+    if (text) {
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch (error) {
+        parseError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    if (!response.ok) {
+      const errMsg =
+        (typeof parsed?.error === "string" && parsed.error) ||
+        (typeof parsed?.message === "string" && parsed.message) ||
+        text.slice(0, 500) ||
+        response.statusText;
+      throw new Error(`Bitflow Keeper ${path.split("?")[0]} failed (HTTP ${response.status}): ${errMsg}`);
+    }
+    if (parsed === undefined) {
+      throw new Error(
+        `Bitflow Keeper ${path.split("?")[0]} returned ${
+          parseError ? `invalid JSON (${parseError})` : "an empty body"
+        } with HTTP ${response.status}: ${text.slice(0, 500)}`
+      );
+    }
+    return parsed as T;
+  }
 
   async getOrCreateKeeperContract(
     stacksAddress: string,
-    keeperType: KeeperType = KeeperType.MULTI_ACTION_V1
+    keeperType: KeeperType = KeeperType.MULTI_ACTION_V1,
+    account?: Account
   ): Promise<{ contractIdentifier: string; status: string }> {
     this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    const params: GetKeeperContractParams = { stacksAddress, keeperType };
-    const result = await sdk.getOrCreateKeeperContract(params);
+    const query = new URLSearchParams({ stacksAddress });
+    const existing = await this.keeperRequest<{
+      keeperContracts?: Array<{
+        contractIdentifier: string;
+        contractStatus: string;
+        keeperType?: string;
+      }>;
+    }>(`/getKeeperContracts?${query.toString()}`, { method: "GET" });
+
+    if (!Array.isArray(existing.keeperContracts)) {
+      throw new Error(
+        `Bitflow Keeper /getKeeperContracts returned no keeperContracts list: ${JSON.stringify(existing).slice(0, 500)}`
+      );
+    }
+    const matched = existing.keeperContracts.find((c) => c.keeperType === keeperType);
+    if (matched) {
+      return {
+        contractIdentifier: matched.contractIdentifier,
+        status: matched.contractStatus,
+      };
+    }
+
+    if (!account || account.address !== stacksAddress) {
+      throw new Error(
+        `No existing Bitflow Keeper contract found for ${stacksAddress}. ` +
+          "Creating a new Keeper contract requires an unlocked wallet matching this address to sign the Bitflow Keeper authorization."
+      );
+    }
+
+    const auth = this.buildKeeperSignedAuth(
+      account,
+      "createKeeperContract",
+      "keeperType",
+      keeperType
+    );
+    const created = await this.keeperRequest<{
+      keeperContract?: { contractIdentifier?: string; contractStatus?: string };
+    }>("/createKeeperContract", {
+      method: "POST",
+      body: JSON.stringify({
+        stacksAddress,
+        keeperType,
+        deployContract: "false",
+        allActionsApproved: "false",
+        timestamp: auth.timestamp,
+        signature: auth.signature,
+        publicKey: auth.publicKey,
+      }),
+    });
+
+    const createdContract = created.keeperContract;
+    if (!createdContract?.contractIdentifier || !createdContract.contractStatus) {
+      throw new Error(
+        `Bitflow Keeper /createKeeperContract returned no keeperContract: ${JSON.stringify(created).slice(0, 500)}`
+      );
+    }
     return {
-      contractIdentifier: result.keeperContract.contractIdentifier,
-      status: result.keeperContract.contractStatus,
+      contractIdentifier: createdContract.contractIdentifier,
+      status: createdContract.contractStatus,
     };
   }
 
@@ -481,24 +479,43 @@ export class BitflowService {
     actionType: string;
     fundingTokens: Record<string, string>;
     actionAmount: string;
-    minReceived?: { amount: string; autoAdjust: boolean };
+    minReceived: { amount: string; autoAdjust: boolean };
+    account: Account;
   }): Promise<{ orderId: string; status: string }> {
     this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    const orderParams: CreateOrderParams = {
-      contractIdentifier: params.contractIdentifier,
-      stacksAddress: params.stacksAddress,
-      keeperType: KeeperType.MULTI_ACTION_V1,
-      actionType: params.actionType,
-      fundingTokens: params.fundingTokens,
-      actionAmount: params.actionAmount,
-      minReceived: params.minReceived,
-      bitcoinTxId: "",
-    };
-    const result = await sdk.createOrder(orderParams);
+    const auth = this.buildKeeperSignedAuth(
+      params.account,
+      "createOrder",
+      "contractIdentifier",
+      params.contractIdentifier
+    );
+    const result = await this.keeperRequest<{
+      keeperOrder?: { orderId?: string; orderStatus?: string };
+    }>("/createOrder", {
+      method: "POST",
+      body: JSON.stringify({
+        stacksAddress: auth.stacksAddress,
+        contractIdentifier: params.contractIdentifier,
+        bitcoinAddress: "",
+        actionAmount: params.actionAmount,
+        minReceived: params.minReceived,
+        tokenOrder: [],
+        actionType: params.actionType,
+        fundingTokens: params.fundingTokens,
+        timestamp: auth.timestamp,
+        signature: auth.signature,
+        publicKey: auth.publicKey,
+      }),
+    });
+    const order = result.keeperOrder;
+    if (!order?.orderId || !order.orderStatus) {
+      throw new Error(
+        `Bitflow Keeper /createOrder returned no keeperOrder: ${JSON.stringify(result).slice(0, 500)}`
+      );
+    }
     return {
-      orderId: result.keeperOrder.orderId,
-      status: result.keeperOrder.orderStatus,
+      orderId: order.orderId,
+      status: order.orderStatus,
     };
   }
 
@@ -519,11 +536,36 @@ export class BitflowService {
     };
   }
 
-  async cancelKeeperOrder(orderId: string): Promise<{ success: boolean }> {
+  async cancelKeeperOrder(
+    orderId: string,
+    account: Account
+  ): Promise<{ success: boolean }> {
     this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    const result = await sdk.cancelOrder(orderId);
-    return { success: result.success };
+    const auth = this.buildKeeperSignedAuth(
+      account,
+      "cancelOrder",
+      "orderId",
+      orderId
+    );
+    const result = await this.keeperRequest<{ success?: boolean }>(
+      "/cancelOrder",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          orderId,
+          stacksAddress: auth.stacksAddress,
+          timestamp: auth.timestamp,
+          signature: auth.signature,
+          publicKey: auth.publicKey,
+        }),
+      }
+    );
+    if (result.success !== true) {
+      throw new Error(
+        `Bitflow Keeper /cancelOrder did not confirm the cancellation: ${JSON.stringify(result).slice(0, 500)}`
+      );
+    }
+    return { success: true };
   }
 
   async getKeeperUser(stacksAddress: string): Promise<{

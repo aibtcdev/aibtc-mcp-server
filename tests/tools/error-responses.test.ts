@@ -1,7 +1,28 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { createJsonErrorResponse, createJsonResponse } from "../../src/utils/index.js";
+import {
+  createErrorResponse,
+  createJsonErrorResponse,
+  createJsonResponse,
+  formatError,
+} from "../../src/utils/index.js";
+
+describe("formatError / createErrorResponse", () => {
+  it("preserves non-empty string errors instead of returning Unknown error occurred", () => {
+    expect(formatError("Failed to get inscription: tx not found")).toEqual({
+      message: "Failed to get inscription: tx not found",
+    });
+    const res = createErrorResponse("Failed to submit listing: API 503");
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toBe("Error: Failed to submit listing: API 503");
+  });
+
+  it("falls back to Unknown error occurred for blank strings or non-errors", () => {
+    expect(formatError("   ")).toEqual({ message: "Unknown error occurred" });
+    expect(formatError(null)).toEqual({ message: "Unknown error occurred" });
+  });
+});
 
 describe("createJsonErrorResponse", () => {
   it("keeps the JSON payload and marks the call failed", () => {

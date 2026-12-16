@@ -180,22 +180,36 @@ function tryParsePaymentStatus(candidate: UnknownRecord): HttpPaymentStatusRespo
   return result.success ? result.data : null;
 }
 
+/** Poll a payment-status URL; on failure, `error` says why (network, HTTP status, body). */
 async function fetchPaymentStatus(
   checkStatusUrl: string,
   fetchImpl: typeof fetch
-): Promise<HttpPaymentStatusResponse | null> {
+): Promise<{ status: HttpPaymentStatusResponse | null; error?: string }> {
+  let response: Response;
   try {
-    const response = await fetchImpl(checkStatusUrl, {
+    response = await fetchImpl(checkStatusUrl, {
       method: "GET",
       headers: { Accept: "application/json" },
     });
-
-    const body = await response.json().catch(() => null);
-    const parsed = HttpPaymentStatusResponseSchema.safeParse(body);
-    return parsed.success ? parsed.data : null;
-  } catch {
-    return null;
+  } catch (error) {
+    return { status: null, error: error instanceof Error ? error.message : String(error) };
   }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (error) {
+    return {
+      status: null,
+      error: `HTTP ${response.status}, body is not JSON (${error instanceof Error ? error.message : String(error)})`,
+    };
+  }
+  if (!response.ok) {
+    return { status: null, error: `HTTP ${response.status}: ${JSON.stringify(body).slice(0, 300)}` };
+  }
+  const parsed = HttpPaymentStatusResponseSchema.safeParse(body);
+  return parsed.success
+    ? { status: parsed.data }
+    : { status: null, error: `response is not a payment status: ${JSON.stringify(body).slice(0, 300)}` };
 }
 
 export async function resolveCanonicalPaymentStatus(options: {
@@ -210,6 +224,8 @@ export async function resolveCanonicalPaymentStatus(options: {
     checkStatusUrl: string;
     source: "canonical_hint" | "compat_fallback";
   }) => void;
+  /** Called when polling the status URL fails, with the reason. */
+  onPollError?: (details: { checkStatusUrl: string; error: string }) => void;
 }): Promise<HttpPaymentStatusResponse | null> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const directCandidate = extractCandidateRecord(options.payload);
@@ -246,8 +262,11 @@ export async function resolveCanonicalPaymentStatus(options: {
       source: canonicalCheckStatusUrl ? "canonical_hint" : "compat_fallback",
     });
     const polled = await fetchPaymentStatus(checkStatusUrl, fetchImpl);
-    if (polled) {
-      return polled;
+    if (polled.status) {
+      return polled.status;
+    }
+    if (polled.error) {
+      options.onPollError?.({ checkStatusUrl, error: polled.error });
     }
   }
 

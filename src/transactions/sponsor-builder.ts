@@ -10,7 +10,8 @@ import type { Account, ContractCallOptions, ContractDeployOptions, TransferResul
 import { callContract, transferStx, deployContract, sbtcContract, getNextNonce } from "./builder.js";
 import { getSpendLimiter, planContractCallSpends } from "../services/spend-limiter.js";
 import { recordNonceUsed } from "../services/nonce-tracker.js";
-import { isRelayHealthy } from "../utils/relay-health.js";
+import { relayUnhealthyReason } from "../utils/relay-health.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * Relay-side error codes and keywords that indicate a nonce conflict on the
@@ -55,9 +56,9 @@ async function evaluateFallback(
     };
   }
 
-  const healthy = await isRelayHealthy(network);
-  if (!healthy) {
-    return { shouldFallback: true, reason: "relay unhealthy" };
+  const unhealthy = await relayUnhealthyReason(network);
+  if (unhealthy) {
+    return { shouldFallback: true, reason: `relay unhealthy: ${unhealthy}` };
   }
 
   return { shouldFallback: false };
@@ -279,7 +280,7 @@ async function submitToSponsorRelay(
 ): Promise<SponsorRelayResponse> {
   const relayUrl = getSponsorRelayUrl(network);
 
-  const response = await fetch(`${relayUrl}/sponsor`, {
+  const response = await timedFetch(`${relayUrl}/sponsor`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -313,4 +314,18 @@ async function submitToSponsorRelay(
   }
 
   return data as SponsorRelayResponse;
+}
+
+/**
+ * The sponsorship fields a tool reports. A sponsored request the relay refused
+ * and that went out self-paid is reported as such, so the caller knows the
+ * wallet paid the fee.
+ */
+export function sponsorReport(
+  requested: boolean | undefined,
+  result: TransferResult
+): { sponsored?: boolean; fallbackReason?: string } {
+  if (!requested) return {};
+  if (result.fallback) return { sponsored: false, fallbackReason: result.fallbackReason };
+  return { sponsored: true };
 }

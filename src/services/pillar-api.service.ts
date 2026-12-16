@@ -1,4 +1,5 @@
 import { PILLAR_API_URL, PILLAR_API_KEY } from "../config/pillar.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * HTTP error from the Pillar API, carrying the status code so callers can
@@ -49,7 +50,7 @@ class PillarApiService {
       headers["Authorization"] = `Bearer ${this.apiKey}`;
     }
 
-    const response = await fetch(url, {
+    const response = await timedFetch(url, {
       method,
       headers,
       body: body ? JSON.stringify(body) : undefined,

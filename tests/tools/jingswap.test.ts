@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { uintCV } from "@stacks/transactions";
 
+// Confirmation waits on the chain; these tests cover the tool wiring up to broadcast.
+vi.mock("../../src/services/tx-outcome.js", async () => {
+  const { createJsonResponse } = await import("../../src/utils/index.js");
+  return {
+    confirmedTxResponse: async (txid: string, body: Record<string, unknown>) => {
+      const { success: _s, ...rest } = body;
+      return createJsonResponse({ success: true, confirmed: true, txid, ...rest });
+    },
+  };
+});
+
 const getAccount = vi.hoisted(() => vi.fn());
 const callContract = vi.hoisted(() => vi.fn());
 
@@ -12,6 +23,21 @@ vi.mock("../../src/services/x402.service.js", () => ({
 vi.mock("../../src/transactions/builder.js", () => ({
   callContract,
 }));
+
+// Pre-sign chain reads: deposit phase (every uint read returns u0), not paused.
+vi.mock("../../src/services/hiro-api.js", async () => {
+  const { serializeCV, uintCV: u, falseCV } = await import("@stacks/transactions");
+  const hex = (cv: Parameters<typeof serializeCV>[0]) => {
+    const out = serializeCV(cv);
+    return typeof out === "string" ? `0x${out}` : `0x${Buffer.from(out).toString("hex")}`;
+  };
+  return {
+    getHiroApi: () => ({
+      getDataVar: async () => ({ data: hex(falseCV()) }),
+      callReadOnlyFunction: async () => ({ okay: true, result: hex(u(0)) }),
+    }),
+  };
+});
 
 const { registerJingswapTools, humanToBaseUnits } = await import(
   "../../src/tools/jingswap.tools.js"

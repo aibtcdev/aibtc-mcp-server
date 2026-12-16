@@ -746,6 +746,8 @@ describe("payment attempt guard", () => {
     const client = await createApiClient("https://aibtc.com");
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const fetchSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
       json: async () => ({
         paymentId: "pay_canonical_123",
         status: "failed",
@@ -833,6 +835,8 @@ describe("payment attempt guard", () => {
     clearSenderHolds();
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
       json: async () => ({
         paymentId: "pay_dup_123",
         status: "failed",

@@ -1,9 +1,10 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { PostConditionMode, PostCondition } from "@stacks/transactions";
 import { getAccount, NETWORK } from "../services/x402.service.js";
 import { callContract, deployContract, type TransferResult } from "../transactions/builder.js";
-import { sponsoredContractCall, sponsoredContractDeploy } from "../transactions/sponsor-builder.js";
+import { sponsoredContractCall, sponsoredContractDeploy, sponsorReport } from "../transactions/sponsor-builder.js";
 import { parseArgToClarityValue } from "../transactions/clarity-values.js";
 import { getHiroApi, getTransactionStatus } from "../services/hiro-api.js";
 import { getExplorerTxUrl } from "../config/networks.js";
@@ -185,15 +186,12 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
           });
         }
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           contract: `${contractAddress}.${contractName}`,
           function: functionName,
           args: functionArgs,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
-          ...(sponsored && { sponsored: true }),
+          ...sponsorReport(sponsored, result),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -233,13 +231,10 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
           });
         }
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           contractId: `${account.address}.${contractName}`,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
-          ...(sponsored && { sponsored: true }),
+          ...sponsorReport(sponsored, result),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -263,6 +258,13 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
         return createJsonResponse({
           txid,
           ...status,
+          ...(status.status === "not_found"
+            ? {
+                note:
+                  "The Stacks API has no record of this txid (not mined, not in its mempool). " +
+                  "A transaction broadcast seconds ago may not be indexed yet; otherwise the txid is wrong or the transaction was never accepted.",
+              }
+            : {}),
           network: NETWORK,
           explorerUrl: getExplorerTxUrl(txid, NETWORK),
         });
@@ -294,6 +296,10 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
         const sender = senderAddress || contractId.split(".")[0];
 
         const result = await hiro.callReadOnlyFunction(contractId, functionName, clarityArgs, sender);
+        if (!result.okay) {
+          // The node's own reason (e.g. an unknown function or a runtime error).
+          throw new Error(`${contractId}.${functionName} failed: ${result.cause ?? "the node gave no cause"}`);
+        }
 
         return createJsonResponse({
           contractId,

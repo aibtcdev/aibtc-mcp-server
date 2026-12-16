@@ -142,35 +142,6 @@ export function writeUint64LE(n: bigint): Uint8Array {
   return buf;
 }
 
-/**
- * Convert a DER-encoded ECDSA signature to compact (64-byte) format.
- *
- * Bitcoin witness stacks store ECDSA signatures in DER format with a hashtype byte appended.
- * @noble/curves secp256k1.verify() requires compact (64-byte r||s) format in v2.
- *
- * DER format: 30 <total_len> 02 <r_len> [00?] <r_bytes> 02 <s_len> [00?] <s_bytes>
- * The leading 0x00 is padding for high-bit integers (to keep the sign positive).
- */
-export function parseDERSignature(der: Uint8Array): Uint8Array {
-  if (der[0] !== 0x30) throw new Error("parseDERSignature: expected 0x30 header");
-  let pos = 2; // skip 0x30 and total length byte
-  if (der[pos] !== 0x02) throw new Error("parseDERSignature: expected 0x02 for r");
-  pos++;
-  const rLen = der[pos++];
-  // Strip optional leading 0x00 padding byte (added when high bit is set)
-  const rBytes = der.slice(rLen === 33 ? pos + 1 : pos, pos + rLen);
-  pos += rLen;
-  if (der[pos] !== 0x02) throw new Error("parseDERSignature: expected 0x02 for s");
-  pos++;
-  const sLen = der[pos++];
-  const sBytes = der.slice(sLen === 33 ? pos + 1 : pos, pos + sLen);
-
-  const compact = new Uint8Array(64);
-  compact.set(rBytes.slice(-32), 0);  // r (last 32 bytes, in case rLen < 32)
-  compact.set(sBytes.slice(-32), 32); // s (last 32 bytes)
-  return compact;
-}
-
 // bip322BuildToSpendTxId and bip322Sign are imported from ../utils/bip322.js
 
 /**
@@ -221,13 +192,10 @@ export function bip322VerifyP2WPKH(
   const scriptCode = p2pkh(pubkeyBytes).script;
   const sighash = toSignTx.preimageWitnessV0(0, scriptCode, SigHash.ALL, 0n);
 
-  // Strip hashtype byte from DER signature.
-  // @noble/curves secp256k1.verify() in v2 requires compact (64-byte) format, not DER.
+  // Strip the sighash-type byte; the rest is the DER signature, which noble
+  // parses itself.
   const derSig = ecdsaSigWithHashtype.slice(0, -1);
-  const compactSig = parseDERSignature(derSig);
-
-  // Verify ECDSA signature
-  const sigValid = secp256k1.verify(compactSig, sighash, pubkeyBytes, { prehash: false });
+  const sigValid = secp256k1.verify(derSig, sighash, pubkeyBytes, { prehash: false, format: "der" });
 
   if (!sigValid) return false;
 

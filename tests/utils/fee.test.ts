@@ -206,15 +206,13 @@ describe("fee utility", () => {
       expect(result).toBe(6000n); // contract_call medium_priority
     });
 
-    it("should return fallback fee when API is unreachable", async () => {
+    it("surfaces the error when the fee API is unreachable", async () => {
       const { getHiroApi } = await import("../../src/services/hiro-api.js");
       vi.mocked(getHiroApi).mockReturnValue({
         getMempoolFees: vi.fn().mockRejectedValue(new Error("API unreachable")),
       } as any);
       const { resolveDefaultFee } = await import("../../src/utils/fee.js");
-      const result = await resolveDefaultFee("mainnet", "contract_call");
-      // Fallback: floor (500) × medium multiplier (2) = 1000
-      expect(result).toBe(1000n);
+      await expect(resolveDefaultFee("mainnet", "contract_call")).rejects.toThrow("API unreachable");
     });
   });
 
@@ -441,20 +439,10 @@ describe("estimateFeeForTransaction", () => {
     expect(await estimateFeeForTransaction(await sbtcTransfer(), "mainnet", "contract_call")).toBe(50000n);
   });
 
-  it("falls back to floor x2 when the node cannot price it", async () => {
+  it("surfaces the node error when it cannot price the transaction", async () => {
     vi.mocked(fetchFeeEstimateTransaction).mockRejectedValue(new Error("node down"));
     const tx = await sbtcTransfer();
-    const fee = await estimateFeeForTransaction(tx, "mainnet", "contract_call");
-    expect(fee).toBe(BigInt(Math.max(500, tx.serializeBytes().byteLength)) * 2n);
-  });
-
-  it("scales the fallback by preset, floor x1/x2/x3, when the node cannot price it", async () => {
-    vi.mocked(fetchFeeEstimateTransaction).mockRejectedValue(new Error("node down"));
-    const tx = await sbtcTransfer();
-    const floor = BigInt(Math.max(500, tx.serializeBytes().byteLength));
-    expect(await estimateFeeForTransaction(tx, "mainnet", "contract_call", "low")).toBe(floor);
-    expect(await estimateFeeForTransaction(tx, "mainnet", "contract_call", "medium")).toBe(floor * 2n);
-    expect(await estimateFeeForTransaction(tx, "mainnet", "contract_call", "high")).toBe(floor * 3n);
+    await expect(estimateFeeForTransaction(tx, "mainnet", "contract_call")).rejects.toThrow("node down");
   });
 
   it("prices each preset from the node's low/medium/high estimates", async () => {

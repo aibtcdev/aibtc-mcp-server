@@ -307,8 +307,11 @@ export function registerBtcSigningTools(server: McpServer): void {
 
           // Derive Bitcoin address from recovered public key based on header type
           let recoveredAddress: string;
-          if (header >= 27 && header <= 34) {
-            // P2PKH (uncompressed 27-30, compressed 31-34)
+          if (header >= 27 && header <= 30) {
+            // P2PKH from an uncompressed key: hash160 of the 65-byte key
+            recoveredAddress = p2pkh(recoveredPoint.toBytes(false), btcNetwork).address!;
+          } else if (header >= 31 && header <= 34) {
+            // P2PKH from a compressed key
             recoveredAddress = p2pkh(recoveredPubKey, btcNetwork).address!;
           } else if (header >= 35 && header <= 38) {
             // P2SH-P2WPKH (SegWit wrapped)

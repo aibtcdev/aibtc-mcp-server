@@ -1009,12 +1009,12 @@ describe("hiro-api-v3-transactions", () => {
       expect(new URL(urls[0]).pathname).toBe(`/extended/v3/transactions/${CONFIRMED_TXID}`);
     });
 
-    it("reports an unknown txid as pending via getTransactionStatus", async () => {
+    it("reports an unknown txid as not_found via getTransactionStatus", async () => {
       stubHiro();
       const status = await new HiroApiService("mainnet").getTransactionStatus(
         "0x0000000000000000000000000000000000000000000000000000000000000001"
       );
-      expect(status).toEqual({ status: "pending" });
+      expect(status).toEqual({ status: "not_found" });
     });
 
     it("maps mempool rows, including sponsor fields", async () => {
@@ -1079,6 +1079,18 @@ describe("hiro-api-v3-transactions", () => {
         "0xbbbb000000000000000000000000000000000000000000000000000000000002",
       ]);
       expect(byOther.results.every((tx) => tx.sender_address === other)).toBe(true);
+    });
+
+    it("keeps the rows a sponsor pays for, which other wallets send", async () => {
+      stubHiro();
+      const sponsor = "SP000013DA8672SJ8FMNDV50D6MNM0NMZT5BQE";
+      const page = await new HiroApiService("mainnet").getMempoolTransactions({
+        sponsor_address: sponsor,
+      });
+      expect(page.total).toBe(1);
+      expect(page.results).toHaveLength(1);
+      expect(page.results[0]).toMatchObject({ sponsored: true, sponsor_address: sponsor });
+      expect(page.results[0].sender_address).not.toBe(sponsor);
     });
 
     it("stops after the first page when the offset is past the mempool total", async () => {

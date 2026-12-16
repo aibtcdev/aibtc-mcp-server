@@ -525,3 +525,14 @@ export function btcAddressToPoxAddr(
       );
   }
 }
+
+/**
+ * Whether a string is an inscription id: a 64-char lowercase hex txid, "i",
+ * then the inscription's index in that transaction (digits).
+ */
+export function isInscriptionId(id: string): boolean {
+  if (id.length < 66 || id[64] !== "i") return false;
+  const isHex = (c: string) => (c >= "0" && c <= "9") || (c >= "a" && c <= "f");
+  const isDigit = (c: string) => c >= "0" && c <= "9";
+  return [...id.slice(0, 64)].every(isHex) && [...id.slice(65)].every(isDigit);
+}

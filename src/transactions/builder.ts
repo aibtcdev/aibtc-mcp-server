@@ -13,7 +13,8 @@ import {
   type StacksTransactionWire,
 } from "@stacks/transactions";
 import { hexToBytes } from "@stacks/common";
-import { getStacksNetwork, getApiBaseUrl, type Network } from "../config/networks.js";
+import { getStacksNetwork, type Network } from "../config/networks.js";
+import { stacksNodeClient } from "../utils/stacks-node.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { estimateFeeForTransaction, type FeeSetting } from "../utils/fee.js";
 import {
@@ -30,6 +31,7 @@ import {
   resetTrackedNonce,
   reconcileWithChain,
 } from "../services/nonce-tracker.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * Resolve the fee a builder pays. An exact amount is used as given. A preset,
@@ -100,7 +102,7 @@ export async function getNextNonce(address: string, network: Network): Promise<b
     if (nonceInfo.detected_missing_nonces && nonceInfo.detected_missing_nonces.length > 0) {
       console.warn(
         `[nonce] detected_missing_nonces for ${address}: [${nonceInfo.detected_missing_nonces.join(", ")}]. ` +
-        `These gaps may stall pending transactions. Use recover_sponsor_nonce with action=fill-gaps to resolve.`
+        `These gaps may stall pending transactions. Use nonce_fill_gap to fill them.`
       );
     }
 
@@ -226,6 +228,7 @@ export function withFee(
  * Transfer STX tokens to a recipient
  * @param fee Optional fee in micro-STX. If omitted, it is sized to this transaction from the node's estimate.
  */
+
 export async function transferStx(
   account: Account,
   recipient: string,
@@ -283,6 +286,7 @@ export async function transferStx(
   const broadcastResponse = await broadcastTransaction({
     transaction,
     network: networkName,
+    client: await stacksNodeClient(account.network),
   });
 
   if ("error" in broadcastResponse) {
@@ -367,6 +371,7 @@ export async function callContract(
   const broadcastResponse = await broadcastTransaction({
     transaction,
     network: networkName,
+    client: await stacksNodeClient(account.network),
   });
 
   if ("error" in broadcastResponse) {
@@ -440,6 +445,7 @@ export async function deployContract(
   const broadcastResponse = await broadcastTransaction({
     transaction,
     network: networkName,
+    client: await stacksNodeClient(account.network),
   });
 
   if ("error" in broadcastResponse) {
@@ -522,10 +528,10 @@ export async function broadcastSignedTransaction(
   signedTx: string,
   network: Network
 ): Promise<{ txid: string }> {
-  const baseUrl = getApiBaseUrl(network);
+  const { baseUrl } = await stacksNodeClient(network);
   const txBytes = Buffer.from(hexToBytes(signedTx));
 
-  const response = await fetch(`${baseUrl}/v2/transactions`, {
+  const response = await timedFetch(`${baseUrl}/v2/transactions`, {
     method: "POST",
     headers: {
       "Content-Type": "application/octet-stream",

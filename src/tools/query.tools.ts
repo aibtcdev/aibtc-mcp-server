@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
-import { getExplorerTxUrl, getExplorerAddressUrl } from "../config/networks.js";
+import { getExplorerAddressUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { estimateFeeForTransaction } from "../utils/fee.js";
 import { sbtcContract } from "../transactions/builder.js";

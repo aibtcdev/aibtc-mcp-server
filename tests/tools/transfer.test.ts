@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// Confirmation waits on the chain; these tests cover the tool wiring up to broadcast.
+vi.mock("../../src/services/tx-outcome.js", async () => {
+  const { createJsonResponse } = await import("../../src/utils/index.js");
+  return {
+    confirmedTxResponse: async (txid: string, body: Record<string, unknown>) => {
+      const { success: _s, ...rest } = body;
+      return createJsonResponse({ success: true, confirmed: true, txid, ...rest });
+    },
+  };
+});
+
 const mockGetAccount = vi.fn();
 const mockTransferStx = vi.fn();
 const mockBroadcastSignedTransaction = vi.fn();
@@ -16,7 +27,8 @@ vi.mock("../../src/transactions/builder.js", () => ({
   broadcastSignedTransaction: mockBroadcastSignedTransaction,
 }));
 
-vi.mock("../../src/transactions/sponsor-builder.js", () => ({
+vi.mock("../../src/transactions/sponsor-builder.js", async (importOriginal) => ({
+  sponsorReport: (await importOriginal<typeof import("../../src/transactions/sponsor-builder.js")>()).sponsorReport,
   sponsoredStxTransfer: mockSponsoredStxTransfer,
 }));
 

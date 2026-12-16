@@ -32,7 +32,6 @@ profile group and is generated from the code (`npm run docs:tools`).
 - `wallet_switch` - Switch active wallet
 - `wallet_delete` - Permanently delete a wallet
 - `wallet_export` - Export mnemonic (with security warning)
-- `wallet_status` - Get current wallet/session status
 
 **Unified mnemonic for Lightning (mainnet):**
 
@@ -158,7 +157,7 @@ The cache is persisted to disk (`0600`) and reloaded on startup, so the guard su
 
 **Payment:** Signs an sBTC transfer via the x402 client interceptor and the inbox settles it through its x402 facilitator. When the inbox's 402 advertises `extra.feePayer`, the transfer is sponsored: the sender pays only the sBTC message cost and the relay pays the STX gas. Without `feePayer` it falls back to a self-paid transfer, so the sender also pays STX gas. The sBTC cost is metered against the spend limit. Requires an unlocked wallet holding sBTC. Mainnet only.
 
-> **Deprecated:** the older `send_inbox_message` tool no longer sends — it returns a message pointing callers to `send_inbox_message_direct`. Do not use `execute_x402_endpoint` for inbox messages; the dedicated tool handles settlement correctly.
+> Do not use `execute_x402_endpoint` for inbox messages; `send_inbox_message_direct` handles settlement correctly.
 
 #### Inbox auto-reply
 - `inbox_auto_reply_configure` - Store auto-reply settings in `~/.aibtc/config.json`; no arguments returns the current settings.
@@ -262,7 +261,7 @@ scaffold_x402_endpoint({
   amount: "0.01",
   tokenType: "STX" | "sBTC" | "USDCx",
   aiType: "chat" | "completion" | "summarize" | "translate" | "custom",
-  model?: "anthropic/claude-3-haiku",  // Optional, uses defaultModel
+  model?: "anthropic/claude-haiku-5.5",  // Optional, uses defaultModel
   systemPrompt?: "You are..."          // Optional, for custom prompts
 }
 ```
@@ -286,25 +285,23 @@ scaffold_x402_ai_endpoint({
     aiType: "summarize"
   }],
   recipientAddress: "ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM",
-  defaultModel: "anthropic/claude-3-haiku"
+  defaultModel: "anthropic/claude-haiku-5.5"
 })
 ```
 
 **Popular OpenRouter Models:**
-- `anthropic/claude-sonnet-4.5` - Best overall, 1M context
-- `anthropic/claude-3.5-haiku` - Fast and affordable
+Model ids change often: `openrouter_models` lists the ones OpenRouter serves now. For example:
+- `anthropic/claude-haiku-5.5` - The scaffold default: fast and affordable
+- `anthropic/claude-sonnet-4.5` - Stronger, 1M context
 - `openai/gpt-4o-mini` - Fast and cheap
-- `google/gemini-2.5-flash` - 1M context, fast
-- `x-ai/grok-4` - xAI flagship, real-time knowledge
-- `deepseek/deepseek-r1` - Excellent reasoning
-- `meta-llama/llama-3.3-70b-instruct` - Best open source value
+- `meta-llama/llama-3.3-70b-instruct` - Open model
 
 ### OpenRouter Integration (AI Features)
 
 Tools for implementing AI features using OpenRouter in any project:
 
 - `openrouter_integration_guide` - Get code examples and patterns for integrating OpenRouter
-- `openrouter_models` - List available models with capabilities
+- `openrouter_models` - List the models OpenRouter serves now (live), with context length, price and tool support
 
 **Usage:** When implementing AI features:
 1. Call `openrouter_integration_guide` to get code examples for the target environment
@@ -388,14 +385,13 @@ Uses Zest v2: the market contract `SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-
 | USDH | SPN5AKG35QZSK2M8GAMR4AFX45659RJHDW353HSG.usdh-token-v1 | v0-vault-usdh | 8 |
 | stSTXbtc | SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG.ststxbtc-token-v2 | v0-vault-ststxbtc | 6 |
 
-**Market functions called:** `supply-collateral-add` (supply), `collateral-remove-redeem` (withdraw), `borrow`, `repay`, `collateral-add` (enable collateral).
+**Market functions called:** `supply-collateral-add` (supply), `collateral-remove-redeem` (withdraw), `repay`, `collateral-add` (enable collateral). Withdraw and enable collateral refuse while the account has debt, since `v0-8-market` then needs a signed Pyth Pro price update.
 
 Tools:
 - `zest_list_assets` - **Start here!** Lists all supported assets with metadata
 - `zest_get_position` - Get user's lending position (supplied/borrowed amounts)
 - `zest_supply` - Supply assets to earn interest
 - `zest_withdraw` - Withdraw supplied assets
-- `zest_borrow` - Borrow assets against collateral
 - `zest_enable_collateral` - Register zTokens deposited straight into a vault as collateral (`zest_supply` already does this)
 - `zest_repay` - Repay borrowed assets
 
@@ -403,14 +399,19 @@ All Zest tools accept asset symbols (e.g., 'stSTX', 'USDC') or full contract IDs
 
 ### DeFi - Bitflow DEX (Mainnet Only)
 
-Uses the official `@bitflowlabs/core-sdk` for swap operations. Bitflow is a DEX aggregator that routes trades across multiple liquidity sources for best prices.
+Tokens, swap targets, quotes, routes and swaps use Bitflow's quote engine v2 (`https://bff.bitflowapis.finance/api/quotes/v2`). The core SDK's legacy `/getAllRoutes` returns no routes for STX or sBTC. The keeper tools still use `@bitflowlabs/core-sdk`.
 
 **Environment Variables:**
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `BITFLOW_KEEPER_API_HOST` | Optional | Keeper API host (default: https://keeper.bitflowapis.finance) |
+| `BITFLOW_QUOTES_API_HOST` | Optional | Quote engine base URL (default: https://bff.bitflowapis.finance/api/quotes/v2) |
 
-All Bitflow endpoints are public; no API key is needed (500 requests/min per IP).
+All Bitflow endpoints are public; no API key is needed.
+
+Token arguments take a contract id, a symbol that names exactly one token (`STX`, `sBTC`), or a legacy id (`token-stx`). Symbols such as `aeUSDC` name more than one contract; pass the contract id from `bitflow_get_tokens` for those.
+
+`bitflow_swap` executes the best route Bitflow marks executable. The router call and post conditions come from `/quotes/v2/swap`; arguments are encoded against the router's on-chain ABI and signed in Deny mode. A DLMM route can abort with the router's `ERR_MINIMUM_RECEIVED` (`err u2003`) when the pool's active bin moves between quote and execution.
 
 **Contract Addresses:**
 | Network | Primary | XYK Pools |
@@ -425,7 +426,7 @@ All Bitflow endpoints are public; no API key is needed (500 requests/min per IP)
 - `bitflow_get_tokens` - List all available tokens for swapping
 - `bitflow_get_swap_targets` - Get possible swap destinations for a token
 - `bitflow_get_quote` - Get swap quote with expected output
-- `bitflow_get_routes` - Get all available swap routes between tokens
+- `bitflow_get_routes` - Get every route for a swap amount, with output, price impact and executability
 - `bitflow_swap` - Execute a token swap
 
 **Keeper (automated orders):**
@@ -451,7 +452,7 @@ All Bitflow tools accept an `amountUnit` parameter that controls how `amountIn` 
 | STX   | 6        | `1`         | `1000000`  |
 | sBTC  | 8        | `1`         | `100000000`|
 
-**Default is `"human"` (frontend-style).** Pass `amountUnit: "base"` only when you already have a raw integer from on-chain data.
+`amountUnit` is required. Human amounts are converted exactly; more decimal places than the token has is an error.
 
 ##### Human vs Base Examples
 
@@ -468,13 +469,13 @@ Get a quote for swapping 2 STX to sBTC:
 
 ```
 # Human units (default) — "2 STX"
-bitflow_get_quote(tokenX="token-stx", tokenY="token-sbtc", amountIn="2")
+bitflow_get_quote(tokenX="STX", tokenY="sBTC", amountIn="2", amountUnit="human")
 
 # Equivalent in base units — "2000000 micro-STX"
-bitflow_get_quote(tokenX="token-stx", tokenY="token-sbtc", amountIn="2000000", amountUnit="base")
+bitflow_get_quote(tokenX="STX", tokenY="sBTC", amountIn="2000000", amountUnit="base")
 ```
 
-Both calls produce the same quote. The server converts base to human internally.
+Both calls produce the same quote.
 
 ##### bitflow_swap Example
 
@@ -482,35 +483,13 @@ Swap 2 STX for sBTC:
 
 ```
 # Human units (default)
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2")
+bitflow_swap(tokenX="STX", tokenY="sBTC", amountIn="2", amountUnit="human")
 
 # Equivalent in base units
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2000000", amountUnit="base")
+bitflow_swap(tokenX="STX", tokenY="sBTC", amountIn="2000000", amountUnit="base")
 ```
 
-##### WARNING: Double-Scaling Error
-
-The most common mistake is passing a value that has already been scaled to base units while leaving `amountUnit` at the default `"human"`.
-
-**Wrong — double-scaled:**
-```
-# WRONG: "2000000" interpreted as 2,000,000 STX (human), which becomes
-# 2,000,000,000,000 micro-STX internally — 1 million times too large!
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2000000")
-```
-
-**Correct — either of these:**
-```
-# Option A: pass the human amount directly
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2")
-
-# Option B: pass base units with the flag
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2000000", amountUnit="base")
-```
-
-**Rule of thumb:** If your number looks like a raw integer from a balance query or on-chain read, set `amountUnit: "base"`. If it looks like what a human would type (e.g. "2", "0.5"), use the default.
-
-**Bitflow attribution:** Every Bitflow swap through this MCP is tagged with the AIBTC provider address (`SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B`) via the SDK's `provider` Clarity arg on XYK swap-helper routes. This is intentionally not env-configurable — it's baked into the MCP's identity.
+**Bitflow attribution:** Every Bitflow swap through this MCP is tagged with the AIBTC provider address (`SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B`) via the quote engine's `provider` field, which fills the `provider` Clarity arg on XYK swap-helper routes. This is intentionally not env-configurable — it's baked into the MCP's identity.
 
 ### Pillar Smart Wallet
 
@@ -578,7 +557,6 @@ When a user asks for something:
 | "Swap 0.1 STX for ALEX" | `alex_swap` with tokenX="STX", tokenY="ALEX" (SDK handles resolution) |
 | "How much ALEX for 10 STX?" | `alex_get_swap_quote` with simple symbols |
 | "Supply 1000 stSTX to Zest" | `zest_supply` with asset="stSTX" |
-| "Borrow 100 USDC from Zest" | `zest_borrow` with asset="USDC" |
 | "Check my Zest position" | `zest_get_position` for supplied/borrowed |
 | "Get Bitflow market data" | `bitflow_get_ticker` (no API key required) |
 | "Swap tokens on Bitflow" | `bitflow_swap` with tokenX and tokenY contract IDs |
@@ -600,13 +578,6 @@ When a user asks for something:
 | "This story is plagiarised" | `legion_vote` with support=false and a rationale — there is no veto |
 | "Settle proposal 7 and pay the author" | `legion_conclude` with proposalId=7 |
 | "Why can't I propose?" | `legion_my_position` — `propose.blockers` names the gate |
-
-### AIBTC News (deprecated)
-
-aibtc.news retired its off-chain newsroom API (every endpoint returns 410 Gone) and
-moved to on-chain governance. The 17 `news_*` tools remain registered so existing
-agents get a clear answer, but each one only returns `deprecated: true` and the
-`legion_*` tools to use instead. See AIBTC News Legion below.
 
 ### AIBTC News Legion (Stacks **mainnet**, real sBTC)
 
@@ -835,10 +806,6 @@ Both live on Stacks mainnet and settle in sBTC.
 weight is bought with sBTC contributions and proposals name a Bitcoin ordinal.
 The `atstake_legion_*` tools govern the El Salvador market's two sides, where
 weight is a share balance and proposals name a public link.
-
-**`stacks_market_*` is a different market.** Those trade LMSR markets on
-stacksmarket.app. They cannot see this contract, and this contract is not listed
-there.
 
 #### The question
 

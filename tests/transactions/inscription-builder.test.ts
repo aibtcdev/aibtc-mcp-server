@@ -429,6 +429,25 @@ describe("reveal-fee-ceiling", () => {
       }
     });
 
+    it("keeps both inscriptions under first-in-first-out sat assignment", () => {
+      const commit = childCommit(5);
+      // Includes a 546-sat parent at a rate where the reveal fee exceeds the
+      // parent's value: the old commit-first layout sent the parent's sat to the fee.
+      for (const [parentValue, rate] of [[546, 5], [330, 5], [10_000, 1]] as const) {
+        const built = childReveal(commit, parentValue, rate);
+        const tx = built.tx;
+        const inputs = [0, 1].map((i) => Number(tx.getInput(i).witnessUtxo!.amount));
+        const outputs = [0, 1].map((i) => Number(tx.getOutput(i).amount!));
+        expect(inputs).toEqual([parentValue, commit.revealAmount]);
+        const parentSat = 0; // first sat of input 0
+        const childSat = inputs[0]; // a new inscription is made on the first sat of its input (1)
+        const outputOf = (sat: number) => (sat < outputs[0] ? 0 : sat < outputs[0] + outputs[1] ? 1 : -1);
+        expect(outputOf(parentSat)).toBe(0);
+        expect(outputOf(childSat)).toBe(1);
+        expect(outputs[0] + outputs[1] + built.fee).toBe(inputs[0] + inputs[1]);
+      }
+    });
+
     it("never spends the parent's postage at the child ceiling, so it comes back whole", () => {
       const commit = childCommit(5);
       const ceiling = computeMaxRevealFeeRate(commit.revealAmount, commit.revealScript, 10_000);
@@ -441,11 +460,9 @@ describe("reveal-fee-ceiling", () => {
       expect(built.fee).toBeLessThan(parentValue);
       // The reveal only ever spends its own budget: revealAmount - one dust output.
       expect(built.fee).toBeLessThanOrEqual(commit.revealAmount - DUST_THRESHOLD);
-      // The full parent value survives in the outputs (childOutput >= parentValue,
-      // plus the dust parent-return): input - fee leaves the whole parent intact.
-      const totalIn = commit.revealAmount + parentValue;
-      expect(totalIn - built.fee).toBeGreaterThanOrEqual(parentValue + DUST_THRESHOLD);
-      expect(built.outputAmount).toBeGreaterThanOrEqual(parentValue);
+      // The parent comes back whole in output 0, and the fee is paid by the commit.
+      expect(built.tx.getOutput(0).amount).toBe(BigInt(parentValue));
+      expect(built.outputAmount).toBe(commit.revealAmount - built.fee);
 
       // The existing fee-cap behaviour still holds: the ceiling builds, a named
       // tier above it is clamped down, and an explicit number above it is refused.

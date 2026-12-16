@@ -44,6 +44,9 @@ export interface PoolListing {
   factor: string;
 }
 
+/** ALEX amm-pool-v2-01 ERR-INVALID-POOL: no pool for the pair/factor or id. */
+const ALEX_ERR_INVALID_POOL = 2001;
+
 export class AlexDexService {
   private sdk: AlexSDK;
   private hiro: HiroApiService;
@@ -107,7 +110,36 @@ export class AlexDexService {
   }
 
   /**
-   * Get a swap quote for token X to token Y using ALEX SDK
+   * The token's own decimals. The ALEX SDK takes and returns every amount in
+   * 8-decimal fixed point, whatever the token, so amounts in the token's smallest
+   * units (micro-STX for STX) are converted at the SDK boundary.
+   */
+  private async underlyingDecimals(currency: Currency): Promise<number> {
+    const info = (await this.getTokenInfos()).find((t) => t.id === currency);
+    if (!info) throw new Error(`ALEX has no token info for ${currency}`);
+    return info.underlyingTokenDecimals;
+  }
+
+  private async toAlexUnits(amount: bigint, currency: Currency): Promise<bigint> {
+    const decimals = await this.underlyingDecimals(currency);
+    if (decimals <= 8) return amount * 10n ** BigInt(8 - decimals);
+    const scale = 10n ** BigInt(decimals - 8);
+    if (amount % scale !== 0n) {
+      throw new Error(
+        `${currency} has ${decimals} decimals but ALEX uses 8: ${amount} is not a whole multiple of ${scale}.`
+      );
+    }
+    return amount / scale;
+  }
+
+  private async fromAlexUnits(amount: bigint, currency: Currency): Promise<bigint> {
+    const decimals = await this.underlyingDecimals(currency);
+    return decimals <= 8 ? amount / 10n ** BigInt(8 - decimals) : amount * 10n ** BigInt(decimals - 8);
+  }
+
+  /**
+   * Get a swap quote for token X to token Y using ALEX SDK. Amounts are in each
+   * token's smallest units.
    */
   async getSwapQuote(
     tokenX: string,
@@ -120,7 +152,10 @@ export class AlexDexService {
     const currencyX = await this.resolveCurrency(tokenX);
     const currencyY = await this.resolveCurrency(tokenY);
 
-    const amountOut = await this.sdk.getAmountTo(currencyX, amountIn, currencyY);
+    const amountOut = await this.fromAlexUnits(
+      await this.sdk.getAmountTo(currencyX, await this.toAlexUnits(amountIn, currencyX), currencyY),
+      currencyY
+    );
 
     // Get route info
     const routeCurrencies = await this.sdk.getRouter(currencyX, currencyY);
@@ -155,8 +190,8 @@ export class AlexDexService {
       account.address,
       currencyX,
       currencyY,
-      amountIn,
-      minAmountOut
+      await this.toAlexUnits(amountIn, currencyX),
+      await this.toAlexUnits(minAmountOut, currencyY)
     );
 
     // Use callContract from builder so nonce tracking and fee clamping apply automatically.
@@ -175,11 +210,7 @@ export class AlexDexService {
   /**
    * Get pool information
    */
-  async getPoolInfo(
-    tokenX: string,
-    tokenY: string,
-    senderAddress: string
-  ): Promise<PoolInfo | null> {
+  async getPoolInfo(tokenX: string, tokenY: string): Promise<PoolInfo | null> {
     this.ensureMainnet();
 
     if (!this.contracts) return null;
@@ -193,28 +224,28 @@ export class AlexDexService {
           contractPrincipalCV(...parseContractIdTuple(tokenY)),
           uintCV(100000000n), // factor
         ],
-        senderAddress
+        this.contracts.ammPool.split(".")[0]
       );
 
       if (!result.okay || !result.result) {
-        return null;
+        throw new Error(`${this.contracts.ammPool}.get-pool-details failed: ${result.cause ?? "no result"}`);
       }
 
       const decoded = cvToJSON(hexToCV(result.result));
-
-      // Parse the pool details response
-      if (decoded.value && typeof decoded.value === "object") {
-        return {
-          poolId: `${tokenX}-${tokenY}`,
-          tokenX,
-          tokenY,
-          reserveX: decoded.value["balance-x"]?.value || "0",
-          reserveY: decoded.value["balance-y"]?.value || "0",
-          totalShares: decoded.value["total-supply"]?.value,
-        };
+      if (!decoded.success) {
+        // err u2001 (ERR-INVALID-POOL): no pool for this pair in this order and factor.
+        if (decoded.value?.value === String(ALEX_ERR_INVALID_POOL)) return null;
+        throw new Error(`${this.contracts.ammPool}.get-pool-details returned (err u${decoded.value?.value})`);
       }
-
-      return null;
+      const pool = decoded.value.value;
+      return {
+        poolId: `${tokenX}-${tokenY}`,
+        tokenX,
+        tokenY,
+        reserveX: pool["balance-x"].value,
+        reserveY: pool["balance-y"].value,
+        totalShares: pool["total-supply"].value,
+      };
     } catch (error) {
       if (isNotFoundError(error)) return null;
       throw error;
@@ -233,44 +264,41 @@ export class AlexDexService {
     const pools: PoolListing[] = [];
 
     for (let i = 1; i <= limit; i++) {
-      try {
-        const result = await this.hiro.callReadOnlyFunction(
-          this.contracts.ammPool,
-          "get-pool-details-by-id",
-          [uintCV(BigInt(i))],
-          this.contracts.ammPool.split(".")[0]
-        );
+      const result = await this.hiro.callReadOnlyFunction(
+        this.contracts.ammPool,
+        "get-pool-details-by-id",
+        [uintCV(BigInt(i))],
+        this.contracts.ammPool.split(".")[0]
+      );
 
-        if (!result.okay || !result.result) {
-          break;
-        }
-
-        const decoded = cvToJSON(hexToCV(result.result));
-        if (!decoded.success || !decoded.value?.value) {
-          break;
-        }
-
-        const pool = decoded.value.value;
-        const tokenX = pool["token-x"]?.value || "";
-        const tokenY = pool["token-y"]?.value || "";
-        const factor = pool["factor"]?.value || "0";
-
-        // Extract symbol from contract name
-        const tokenXSymbol = tokenX.split(".")[1]?.replace("token-", "") || tokenX;
-        const tokenYSymbol = tokenY.split(".")[1]?.replace("token-", "") || tokenY;
-
-        pools.push({
-          id: i,
-          tokenX,
-          tokenY,
-          tokenXSymbol,
-          tokenYSymbol,
-          factor,
-        });
-      } catch {
-        // No more pools
-        break;
+      if (!result.okay || !result.result) {
+        throw new Error(`${this.contracts.ammPool}.get-pool-details-by-id failed: ${result.cause ?? "no result"}`);
       }
+
+      const decoded = cvToJSON(hexToCV(result.result));
+      if (!decoded.success) {
+        // err u2001: no pool with this id, so the ids before it are all of them.
+        if (decoded.value?.value === String(ALEX_ERR_INVALID_POOL)) break;
+        throw new Error(`${this.contracts.ammPool}.get-pool-details-by-id(${i}) returned (err u${decoded.value?.value})`);
+      }
+
+      const pool = decoded.value.value;
+      const tokenX = pool["token-x"]?.value || "";
+      const tokenY = pool["token-y"]?.value || "";
+      const factor = pool["factor"]?.value || "0";
+
+      // Extract symbol from contract name
+      const tokenXSymbol = tokenX.split(".")[1]?.replace("token-", "") || tokenX;
+      const tokenYSymbol = tokenY.split(".")[1]?.replace("token-", "") || tokenY;
+
+      pools.push({
+        id: i,
+        tokenX,
+        tokenY,
+        tokenXSymbol,
+        tokenYSymbol,
+        factor,
+      });
     }
 
     return pools;

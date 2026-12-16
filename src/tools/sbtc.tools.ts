@@ -1,6 +1,7 @@
+import { confirmedTxResponse, waitForTxOutcome } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
+import { getAccount, NETWORK } from "../services/x402.service.js";
 import { getSbtcService } from "../services/sbtc.service.js";
 import { getSbtcDepositService } from "../services/sbtc-deposit.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
@@ -18,38 +19,6 @@ function getReadonlySenderAddress(): string {
 }
 
 export function registerSbtcTools(server: McpServer): void {
-  // Get sBTC balance
-  server.registerTool(
-    "sbtc_get_balance",
-    {
-      description: "Get the sBTC balance for a wallet address.",
-      inputSchema: z.object({
-        address: z
-          .string()
-          .optional()
-          .describe("Wallet address to check. Uses configured wallet if not provided."),
-      }),
-    },
-    async ({ address }) => {
-      try {
-        const sbtcService = getSbtcService(NETWORK);
-        const walletAddress = address || (await getWalletAddress());
-        const balance = await sbtcService.getBalance(walletAddress);
-
-        return createJsonResponse({
-          address: walletAddress,
-          network: NETWORK,
-          balance: {
-            sats: balance.balanceSats,
-            btc: balance.balanceBtc + " sBTC",
-          },
-        });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
   // Transfer sBTC
   server.registerTool(
     "sbtc_transfer",
@@ -78,15 +47,12 @@ Example: To send 0.001 sBTC, use amount "100000" (satoshis).`,
 
         const btcAmount = satsToSbtcString(amount);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           from: account.address,
           recipient,
           amount: btcAmount + " sBTC",
           amountSats: amount,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -94,7 +60,7 @@ Example: To send 0.001 sBTC, use amount "100000" (satoshis).`,
     }
   );
 
-  // Shared withdrawal logic used by both sbtc_initiate_withdrawal and sbtc_withdraw
+  // Withdrawal logic for sbtc_initiate_withdrawal
   async function executeWithdrawal(params: {
     amount: number;
     btcRecipientAddress: string;
@@ -124,14 +90,7 @@ Example: To send 0.001 sBTC, use amount "100000" (satoshis).`,
       sponsored
     );
 
-    let requestId: number | null = null;
-    try {
-      requestId = await sbtcService.getWithdrawalRequestIdFromTx(result.txid);
-    } catch {
-      requestId = null;
-    }
-
-    return { result, recipientTuple, requestId };
+    return { result, recipientTuple };
   }
 
   const withdrawalInputSchema = z.object({
@@ -169,13 +128,17 @@ Signers later process the request and send BTC on L1.`,
     },
     async ({ amount, btcRecipientAddress, maxFee, fee, sponsored }) => {
       try {
-        const { result, recipientTuple, requestId } = await executeWithdrawal({
+        const { result, recipientTuple } = await executeWithdrawal({
           amount, btcRecipientAddress, maxFee, fee, sponsored,
         });
+        // The request id is the call's (ok uint) result, so it exists only once mined.
+        const outcome = await waitForTxOutcome(result.txid);
+        const requestId =
+          outcome.status === "success"
+            ? await getSbtcService(NETWORK).getWithdrawalRequestIdFromTx(result.txid)
+            : null;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           requestId,
           network: NETWORK,
           recipient: {
@@ -188,45 +151,18 @@ Signers later process the request and send BTC on L1.`,
             maxFeeSats: maxFee,
             lockedSats: amount + maxFee,
           },
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           nextStep:
             requestId !== null
               ? `Track with sbtc_withdrawal_status using requestId=${requestId}`
               : "Track with sbtc_withdrawal_status using this txid once it confirms.",
-        });
+        }, { outcome });
       } catch (error) {
         return createErrorResponse(error);
       }
     }
   );
 
-  // Compatibility alias for sbtc_initiate_withdrawal
-  server.registerTool(
-    "sbtc_withdraw",
-    {
-      description:
-        "Alias for sbtc_initiate_withdrawal. Initiates an sBTC peg-out request to BTC L1.",
-      inputSchema: withdrawalInputSchema,
-    },
-    async ({ amount, btcRecipientAddress, maxFee, fee, sponsored }) => {
-      try {
-        const { result } = await executeWithdrawal({
-          amount, btcRecipientAddress, maxFee, fee, sponsored,
-        });
-
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
-        });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
-  // Shared withdrawal status logic used by sbtc_withdrawal_status and sbtc_withdraw_status
+  // Withdrawal status logic for sbtc_withdrawal_status
   async function fetchWithdrawalStatus(params: {
     requestId?: number;
     txid?: string;
@@ -247,8 +183,7 @@ Signers later process the request and send BTC on L1.`,
           txid,
           requestId: null,
           status: "pending_tx",
-          message:
-            "Could not resolve requestId from tx yet. The transaction may still be pending or unindexed.",
+          message: "The withdrawal transaction is still pending, so it has no request id yet.",
           network: NETWORK,
           explorerUrl: getExplorerTxUrl(txid, NETWORK),
         });
@@ -316,70 +251,48 @@ Signers later process the request and send BTC on L1.`,
     }
   );
 
-  // Compatibility alias for sbtc_withdrawal_status
-  server.registerTool(
-    "sbtc_withdraw_status",
-    {
-      description:
-        "Alias for sbtc_withdrawal_status. Check the status of an sBTC peg-out (withdrawal) request.",
-      inputSchema: withdrawalStatusInputSchema,
-    },
-    async ({ requestId, txid }) => {
-      try {
-        return await fetchWithdrawalStatus({ requestId, txid });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
   // Get sBTC deposit info
   server.registerTool(
     "sbtc_get_deposit_info",
     {
-      description: "Get information about how to deposit BTC to receive sBTC.",
+      description:
+        "sBTC deposit details for the active wallet: the deposit address built from its Taproot key, the " +
+        "signer fee cap and reclaim lock time, and the live per-deposit limits from the Emily API. " +
+        "To deposit, use sbtc_deposit: it broadcasts and registers the deposit with Emily, which minting needs.",
     },
     async () => {
       try {
-        // getActiveAccount returns null when locked - generic instructions then
-        const walletManager = getWalletManager();
-        const account = walletManager.getActiveAccount();
-
-        // If wallet is unlocked and has Taproot keys, generate real deposit address
-        if (account?.taprootPublicKey) {
-          const depositService = getSbtcDepositService(NETWORK);
-          const reclaimPublicKey = Buffer.from(account.taprootPublicKey).toString("hex");
-
-          const depositAddressInfo = await depositService.buildDepositAddress(
+        const account = getWalletManager().getActiveAccount();
+        if (!account?.taprootPublicKey) {
+          throw new Error(
+            "The deposit address is built from the active wallet's Taproot key, and no wallet is unlocked. Use wallet_unlock first."
+          );
+        }
+        const depositService = getSbtcDepositService(NETWORK);
+        const reclaimPublicKey = Buffer.from(account.taprootPublicKey).toString("hex");
+        const [depositAddressInfo, limits] = await Promise.all([
+          depositService.buildDepositAddress(
             account.address,
             reclaimPublicKey,
             80000, // Default max signer fee
             950 // Default reclaim lock time (blocks)
-          );
-
-          return createJsonResponse({
-            network: NETWORK,
-            depositAddress: depositAddressInfo.depositAddress,
-            maxSignerFee: `${depositAddressInfo.maxFee} satoshis`,
-            reclaimLockTime: `${depositAddressInfo.lockTime} blocks`,
-            stacksAddress: account.address,
-            instructions: [
-              "1. Send BTC to the deposit address above",
-              "2. Wait for Bitcoin block confirmations",
-              "3. sBTC tokens will be minted to your Stacks address",
-              "4. If the deposit fails, you can reclaim your BTC after the lock time expires",
-              "Alternatively, use the sbtc_deposit tool to build and broadcast the transaction automatically."
-            ],
-          });
-        }
-
-        // Wallet not unlocked - return generic instructions
-        const sbtcService = getSbtcService(NETWORK);
-        const depositInfo = await sbtcService.getDepositInfo();
+          ),
+          depositService.getLimits(),
+        ]);
 
         return createJsonResponse({
           network: NETWORK,
-          ...depositInfo,
+          depositAddress: depositAddressInfo.depositAddress,
+          maxSignerFee: `${depositAddressInfo.maxFee} satoshis`,
+          reclaimLockTime: `${depositAddressInfo.lockTime} blocks`,
+          stacksAddress: account.address,
+          limits: {
+            perDepositMinimumSats: limits.perDepositMinimum,
+            perDepositCapSats: limits.perDepositCap,
+          },
+          note:
+            "Deposit with sbtc_deposit. BTC sent to this address without registering the deposit with Emily is not minted; " +
+            "it can only be reclaimed after the lock time.",
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -543,6 +456,8 @@ Set includeOrdinals=true to allow spending ordinal UTXOs (advanced users only).`
         const depositSats = BigInt(amount);
         const btcAmount = `${depositSats / BigInt(100_000_000)}.${(depositSats % BigInt(100_000_000)).toString().padStart(8, "0")}`;
 
+        // A Bitcoin transaction: the Stacks API cannot confirm it, so report the
+        // broadcast and point to the deposit status tool (Emily tracks it).
         return createJsonResponse({
           success: true,
           txid: result.txid,
@@ -559,6 +474,7 @@ Set includeOrdinals=true to allow spending ordinal UTXOs (advanced users only).`
           },
           network: NETWORK,
           note: "sBTC tokens will be minted to your Stacks address after Bitcoin transaction confirms.",
+          nextStep: `Track with sbtc_deposit_status using txid=${result.txid}`,
         });
       } catch (error) {
         return createErrorResponse(error);

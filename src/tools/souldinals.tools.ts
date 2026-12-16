@@ -14,8 +14,10 @@
  * and Unisat Ordinals API for listing/loading inscriptions.
  */
 
+import { UnisatIndexer } from "../services/unisat-indexer.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { base64ContentSchema } from "../utils/base64.js";
 import { NETWORK } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse, resolveBtcFeeRate } from "../utils/index.js";
 import { MempoolApi, getMempoolTxUrl } from "../services/mempool-api.js";
@@ -27,6 +29,8 @@ import {
   buildChildRevealTransaction,
   deriveChildRevealScript,
   lookupParentInscription,
+  computeMaxRevealFeeRate,
+  capRevealFeeRate,
 } from "../transactions/child-inscription-builder.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
 
@@ -35,123 +39,33 @@ import { meteredBtcBroadcast } from "../services/btc-spend.js";
 // ---------------------------------------------------------------------------
 
 const SOUL_CONTENT_TYPE = "text/markdown";
-const UNISAT_API_BASE = "https://open-api.unisat.io";
 
 // ---------------------------------------------------------------------------
-// Unisat API helpers
+// Unisat reads
 // ---------------------------------------------------------------------------
 
-function unisatHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  if (process.env.UNISAT_API_KEY) {
-    headers["Authorization"] = `Bearer ${process.env.UNISAT_API_KEY}`;
-  }
-  return headers;
-}
-
-interface UnisatInscription {
-  inscriptionId: string;
-  inscriptionNumber: number;
-  contentType: string;
-  contentLength: number;
-  timestamp: number;
-  genesisBlockHeight: number;
+/** A soul is a Markdown inscription; the type may carry parameters (;charset=utf-8). */
+function isSoulContentType(contentType: string): boolean {
+  return contentType.split(";")[0].trim().toLowerCase() === SOUL_CONTENT_TYPE;
 }
 
 /**
- * Fetch soul inscriptions (text/markdown) for a Taproot address from Unisat.
+ * Soul inscriptions for a Taproot address, oldest first (by inscription number),
+ * across every page of Unisat's list.
  */
-async function fetchSoulInscriptions(
-  address: string
-): Promise<
-  Array<{
-    id: string;
-    number: number;
-    contentType: string;
-    contentLength: number;
-    timestamp: string;
-    genesisBlockHeight: number;
-  }>
-> {
-  const url = `${UNISAT_API_BASE}/v1/indexer/address/${address}/inscription-data?cursor=0&size=60`;
-  const response = await fetch(url, { headers: unisatHeaders() });
-
-  if (!response.ok) {
-    throw new Error(
-      `Unisat API error ${response.status}: ${await response.text()}`
-    );
-  }
-
-  const data = (await response.json()) as {
-    code: number;
-    data: { inscription: UnisatInscription[] };
-  };
-  const items = data.data?.inscription ?? [];
-
-  return items
-    .filter((item) => item.contentType === SOUL_CONTENT_TYPE)
+async function fetchSoulInscriptions(address: string) {
+  const all = await new UnisatIndexer(NETWORK).getInscriptionsForAddress(address);
+  return all
+    .filter((item) => isSoulContentType(item.contentType))
+    .sort((a, b) => a.inscriptionNumber - b.inscriptionNumber)
     .map((item) => ({
       id: item.inscriptionId,
       number: item.inscriptionNumber,
       contentType: item.contentType,
       contentLength: item.contentLength,
-      timestamp: new Date(item.timestamp * 1000).toISOString(),
-      genesisBlockHeight: item.genesisBlockHeight,
+      timestamp: item.timestamp ? new Date(item.timestamp * 1000).toISOString() : null,
+      genesisBlockHeight: item.height,
     }));
-}
-
-/**
- * Fetch raw inscription content from Unisat.
- */
-async function fetchInscriptionContent(
-  inscriptionId: string
-): Promise<string> {
-  const url = `${UNISAT_API_BASE}/v1/indexer/inscription/content/${encodeURIComponent(inscriptionId)}`;
-  const response = await fetch(url, { headers: unisatHeaders() });
-
-  if (!response.ok) {
-    throw new Error(
-      `Failed to fetch inscription content (${response.status}): ${await response.text()}`
-    );
-  }
-
-  return await response.text();
-}
-
-/**
- * Fetch inscription metadata from Unisat.
- */
-async function fetchInscriptionMetadata(
-  inscriptionId: string
-): Promise<{
-  contentType: string;
-  contentLength: number;
-  timestamp: string;
-  genesisBlockHeight: number;
-}> {
-  const url = `${UNISAT_API_BASE}/v1/indexer/inscription/info/${encodeURIComponent(inscriptionId)}`;
-  const response = await fetch(url, { headers: unisatHeaders() });
-
-  if (!response.ok) {
-    throw new Error(
-      `Failed to fetch inscription metadata (${response.status}): ${await response.text()}`
-    );
-  }
-
-  const data = (await response.json()) as {
-    code: number;
-    data: UnisatInscription;
-  };
-  const item = data.data;
-
-  return {
-    contentType: item.contentType,
-    contentLength: item.contentLength,
-    timestamp: new Date(item.timestamp * 1000).toISOString(),
-    genesisBlockHeight: item.genesisBlockHeight,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -360,11 +274,12 @@ export function registerSouldinalsTools(server: McpServer): void {
         const actualFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
 
         // Get UTXOs for funding
-        const utxos = await mempoolApi.getUtxos(sessionInfo.btcAddress);
+        // Only cardinal UTXOs: spending one that carries an inscription or runes would lose them.
+        const utxos = await new UnisatIndexer(NETWORK).getCardinalUtxos(sessionInfo.btcAddress);
         if (utxos.length === 0) {
           return createErrorResponse(
             new Error(
-              `No UTXOs available for address ${sessionInfo.btcAddress}. Send some BTC first.`
+              `No cardinal (inscription- and rune-free) UTXOs for ${sessionInfo.btcAddress}. Send some BTC first.`
             )
           );
         }
@@ -449,8 +364,7 @@ export function registerSouldinalsTools(server: McpServer): void {
           .describe(
             "Amount in the commit output (from souldinals_inscribe_soul response)"
           ),
-        contentBase64: z
-          .string()
+        contentBase64: base64ContentSchema
           .describe(
             "Base64-encoded soul.md content (from souldinals_inscribe_soul response)"
           ),
@@ -524,7 +438,7 @@ export function registerSouldinalsTools(server: McpServer): void {
         };
 
         const mempoolApi = new MempoolApi(NETWORK);
-        const actualFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
+        const resolvedFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
 
         // Derive the child reveal script deterministically
         const p2trReveal = deriveChildRevealScript({
@@ -532,6 +446,17 @@ export function registerSouldinalsTools(server: McpServer): void {
           parentInscriptionId,
           senderPubKey: account.btcPublicKey,
           network: NETWORK,
+        });
+
+        // The commit locked the reveal fee at its own rate plus padding, so cap
+        // a named tier at what that output can pay and refuse an explicit rate
+        // above it, as inscribe_child_reveal does.
+        const maxRevealFeeRate = computeMaxRevealFeeRate(revealAmount, p2trReveal, parentInfo.value);
+        const { feeRate: actualFeeRate, clamped: feeRateClamped } = capRevealFeeRate({
+          requested: feeRate,
+          resolvedFeeRate,
+          maxRevealFeeRate,
+          revealAmount,
         });
 
         // Build child reveal transaction
@@ -577,8 +502,14 @@ export function registerSouldinalsTools(server: McpServer): void {
           reveal: {
             txid: revealTxid,
             fee: revealResult.fee,
+            feeRate: actualFeeRate,
             explorerUrl: revealExplorerUrl,
           },
+          ...(feeRateClamped && {
+            feeRateNote:
+              `The live "${feeRate ?? "medium"}" rate was ${resolvedFeeRate} sat/vB, above the ` +
+              `${maxRevealFeeRate} sat/vB the commit output can pay, so the reveal used ${actualFeeRate}.`,
+          }),
           recipientAddress: sessionInfo.taprootAddress,
           note: "Soul inscription will appear at the recipient address once the reveal transaction confirms. The parent inscription has been returned to your address.",
         });
@@ -703,9 +634,9 @@ export function registerSouldinalsTools(server: McpServer): void {
           });
         }
 
-        // Oldest is first (sorted by genesis_block_height asc)
+        // Oldest first (sorted by inscription number)
         const oldest = inscriptions[0];
-        const content = await fetchInscriptionContent(oldest.id);
+        const content = await new UnisatIndexer(NETWORK).getInscriptionContent(oldest.id);
 
         return createJsonResponse({
           inscriptionId: oldest.id,
@@ -745,9 +676,10 @@ export function registerSouldinalsTools(server: McpServer): void {
     async ({ inscriptionId }) => {
       try {
         // Fetch metadata and content in parallel
+        const indexer = new UnisatIndexer(NETWORK);
         const [metadata, content] = await Promise.all([
-          fetchInscriptionMetadata(inscriptionId),
-          fetchInscriptionContent(inscriptionId),
+          indexer.getInscriptionInfo(inscriptionId),
+          indexer.getInscriptionContent(inscriptionId),
         ]);
 
         const traits = parseSoulTraits(content);
@@ -756,8 +688,8 @@ export function registerSouldinalsTools(server: McpServer): void {
           inscriptionId,
           contentType: metadata.contentType,
           contentLength: metadata.contentLength,
-          timestamp: metadata.timestamp,
-          genesisBlockHeight: metadata.genesisBlockHeight,
+          timestamp: metadata.timestamp ? new Date(metadata.timestamp * 1000).toISOString() : null,
+          genesisBlockHeight: metadata.height,
           traits,
           rawContent: content,
         });

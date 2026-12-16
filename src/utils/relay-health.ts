@@ -5,9 +5,10 @@
  * separate from the caller-facing x402 payment state machine.
  */
 
-import { getSponsorRelayUrl, getSponsorApiKey } from "../config/sponsor.js";
+import { getSponsorRelayUrl } from "../config/sponsor.js";
 import type { Network } from "../config/networks.js";
 import { getHiroApi } from "../services/hiro-api.js";
+import { timedFetch } from "./http.js";
 
 export interface StuckTransaction {
   txid: string;
@@ -64,18 +65,26 @@ export const SPONSOR_ADDRESSES: Partial<Record<Network, string>> = {
  * submission) where the full checkRelayHealth() diagnostics are unnecessary.
  */
 export async function isRelayHealthy(network: Network): Promise<boolean> {
+  return (await relayUnhealthyReason(network)) === null;
+}
+
+/**
+ * Why the relay is not healthy, or null when it is: its HTTP status, its reported
+ * status, its nonce pool state, or the request error.
+ */
+export async function relayUnhealthyReason(network: Network): Promise<string | null> {
   const relayUrl = getSponsorRelayUrl(network);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
 
   try {
-    const res = await fetch(`${relayUrl}/health`, {
+    const res = await timedFetch(`${relayUrl}/health`, {
       method: "GET",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
     });
 
-    if (!res.ok) return false;
+    if (!res.ok) return `relay /health HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`;
 
     const data = await res.json() as {
       status?: string;
@@ -87,19 +96,23 @@ export async function isRelayHealthy(network: Network): Promise<boolean> {
       };
     };
 
-    if (data.status !== "ok") return false;
+    if (data.status !== "ok") return `relay /health status "${data.status}"`;
 
     // Check pool state fields when present (relay v1.26.1+)
     if (data.nonce) {
-      if (data.nonce.circuitBreakerOpen) return false;
-      if (data.nonce.poolStatus === "critical") return false;
-      if (data.nonce.effectiveCapacity !== undefined && data.nonce.effectiveCapacity < 5) return false;
-      if (data.nonce.conflictsDetected !== undefined && data.nonce.conflictsDetected > 10) return false;
+      if (data.nonce.circuitBreakerOpen) return "relay nonce circuit breaker open";
+      if (data.nonce.poolStatus === "critical") return "relay nonce pool critical";
+      if (data.nonce.effectiveCapacity !== undefined && data.nonce.effectiveCapacity < 5) {
+        return `relay nonce capacity ${data.nonce.effectiveCapacity}`;
+      }
+      if (data.nonce.conflictsDetected !== undefined && data.nonce.conflictsDetected > 10) {
+        return `relay nonce conflicts ${data.nonce.conflictsDetected}`;
+      }
     }
 
-    return true;
-  } catch {
-    return false;
+    return null;
+  } catch (error) {
+    return `relay /health request failed: ${error instanceof Error ? error.message : String(error)}`;
   } finally {
     clearTimeout(timeout);
   }
@@ -114,7 +127,7 @@ export async function checkRelayHealth(network: Network): Promise<RelayHealthSta
 
   try {
     // Check basic relay health
-    const healthRes = await fetch(`${relayUrl}/health`, {
+    const healthRes = await timedFetch(`${relayUrl}/health`, {
       method: "GET",
       headers: { "Content-Type": "application/json" },
     });
@@ -236,7 +249,7 @@ export async function checkRelayHealth(network: Network): Promise<RelayHealthSta
     let stuckTransactions: StuckTransaction[] | undefined;
     try {
       const mempoolRes = await hiroApi.getMempoolTransactions({
-        sender_address: sponsorAddress,
+        sponsor_address: sponsorAddress,
         limit: 50,
       });
       const nowSeconds = Math.floor(Date.now() / 1000);
@@ -356,103 +369,4 @@ export function formatRelayHealthStatus(status: RelayHealthStatus): string {
   }
   
   return lines.join("\n");
-}
-
-export interface RelayRecoveryResult {
-  supported: boolean;
-  message?: string;
-  result?: unknown;
-}
-
-/**
- * Send a recovery request to the relay API.
- *
- * Shared implementation for RBF and gap-fill operations which differ only in
- * path, request body, and the "unsupported" message shown when the relay
- * returns 404 or 501.
- */
-async function relayRecoveryRequest(
-  network: Network,
-  relayPath: string,
-  body: Record<string, unknown>,
-  unsupportedMessage: string,
-  apiKey?: string,
-): Promise<RelayRecoveryResult> {
-  const relayUrl = getSponsorRelayUrl(network);
-  const resolvedKey = apiKey || getSponsorApiKey();
-
-  if (!resolvedKey) {
-    return {
-      supported: true,
-      message: "No sponsor API key available. Set SPONSOR_API_KEY env var or use a wallet with sponsorApiKey configured.",
-    };
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
-
-  try {
-    const res = await fetch(`${relayUrl}${relayPath}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${resolvedKey}`,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-
-    if (res.status === 404 || res.status === 501) {
-      return { supported: false, message: unsupportedMessage };
-    }
-
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Relay ${relayPath} failed: HTTP ${res.status} — ${text}`);
-    }
-
-    const result = await res.json();
-    return { supported: true, result };
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-/**
- * Attempt RBF (replace-by-fee) on stuck transactions via the relay API.
- * If txids is provided, only those transactions are bumped; otherwise the relay
- * bumps all stuck transactions it knows about.
- *
- * Gracefully returns { supported: false } if the relay returns 404 or 501.
- */
-export function attemptRbf(network: Network, txids?: string[], apiKey?: string): Promise<RelayRecoveryResult> {
-  const body: Record<string, unknown> = {};
-  if (txids && txids.length > 0) body.txids = txids;
-
-  return relayRecoveryRequest(
-    network,
-    "/recovery/rbf",
-    body,
-    "Relay does not support RBF recovery yet. Share stuck txids with the AIBTC team for manual recovery.",
-    apiKey,
-  );
-}
-
-/**
- * Attempt to fill nonce gaps on the relay by having it submit placeholder transactions.
- * If nonces is provided, only those gaps are filled; otherwise the relay fills all detected gaps.
- *
- * Gracefully returns { supported: false } if the relay returns 404 or 501.
- */
-export function attemptFillGaps(network: Network, nonces?: number[], apiKey?: string): Promise<RelayRecoveryResult> {
-  const body: Record<string, unknown> = {};
-  if (nonces && nonces.length > 0) body.nonces = nonces;
-
-  return relayRecoveryRequest(
-    network,
-    "/recovery/fill-gaps",
-    body,
-    "Relay does not support nonce gap-fill recovery yet. Share missing nonces with the AIBTC team for manual recovery.",
-    apiKey,
-  );
 }

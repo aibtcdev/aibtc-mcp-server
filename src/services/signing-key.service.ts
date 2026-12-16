@@ -175,11 +175,21 @@ export class SigningKeyService {
   // --------------------------------------------------------------------------
 
   private async readIndex(): Promise<SigningKeyIndex> {
+    let content: string;
     try {
-      const content = await fs.readFile(SIGNING_KEYS_INDEX_FILE, "utf8");
+      content = await fs.readFile(SIGNING_KEYS_INDEX_FILE, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, keys: [] };
+      throw error;
+    }
+    // An unreadable index must not read as empty: the next write would drop every key from it.
+    try {
       return JSON.parse(content) as SigningKeyIndex;
-    } catch {
-      return { version: 1, keys: [] };
+    } catch (error) {
+      throw new Error(
+        `${SIGNING_KEYS_INDEX_FILE} is not valid JSON (${error instanceof Error ? error.message : String(error)}); ` +
+          `fix or restore it before using signing keys.`
+      );
     }
   }
 

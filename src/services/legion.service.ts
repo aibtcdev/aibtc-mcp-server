@@ -1,3 +1,4 @@
+import { isInscriptionId } from "../utils/bitcoin.js";
 /**
  * AIBTC News Legion chain reads.
  *
@@ -724,7 +725,7 @@ export function predictOutcome(
  */
 export function normalizeOrdinalsLink(input: string): string {
   const trimmed = input.trim();
-  if (/^[0-9a-f]{64}i\d+$/i.test(trimmed)) {
+  if (isInscriptionId(trimmed.toLowerCase())) {
     return `${ORDINALS_INSCRIPTION_BASE}${trimmed.toLowerCase()}`;
   }
   if (/^https?:\/\//i.test(trimmed)) return trimmed;

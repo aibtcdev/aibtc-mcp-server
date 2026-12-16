@@ -1,5 +1,7 @@
+import { UnisatIndexer } from "../services/unisat-indexer.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import * as btc from "@scure/btc-signer";
+import { hex } from "@scure/base";
 import { z } from "zod";
 import { NETWORK } from "../config/networks.js";
 import {
@@ -41,7 +43,7 @@ function getInputSigningStatus(
   if (input.finalScriptSig || input.finalScriptWitness) {
     return "finalized";
   }
-  if (input.partialSig?.length || input.tapKeySig) {
+  if (input.partialSig?.length || input.tapKeySig || input.tapScriptSig?.length) {
     return "partially_signed";
   }
   return "unsigned";
@@ -151,7 +153,8 @@ export function registerPsbtTools(server: McpServer): void {
         const feeTiers = await mempool.getFeeTiers();
         const resolvedFeeRate = resolveFeeRateWithTiers(feeRate, feeTiers);
 
-        const utxos = (await mempool.getUtxos(account.btcAddress))
+        // Only cardinal UTXOs: spending one that carries an inscription or runes would lose them.
+        const utxos = (await new UnisatIndexer(NETWORK).getCardinalUtxos(account.btcAddress))
           .filter((u) => u.status.confirmed)
           .filter((u) => !(u.txid.toLowerCase() === outpoint.txid && u.vout === outpoint.vout))
           .sort((a, b) => b.value - a.value);
@@ -318,6 +321,22 @@ export function registerPsbtTools(server: McpServer): void {
 
           if (!signed && account.taprootPrivateKey) {
             try {
+              // A key-path input on this wallet's own Taproot output can arrive
+              // without tapInternalKey (psbt_create_ordinal_buy builds the
+              // seller input from witnessUtxo only), and the signer only does a
+              // key-path signature when it is set. Add it when the output is
+              // exactly this wallet's key-path output, never for anyone else's.
+              const input = tx.getInput(idx);
+              if (
+                account.taprootPublicKey &&
+                !input.tapInternalKey &&
+                !input.tapLeafScript?.length &&
+                input.witnessUtxo?.script &&
+                hex.encode(input.witnessUtxo.script) ===
+                  hex.encode(btc.p2tr(account.taprootPublicKey, undefined, getBtcNetwork(NETWORK)).script)
+              ) {
+                tx.updateInput(idx, { tapInternalKey: account.taprootPublicKey });
+              }
               signed = tx.signIdx(account.taprootPrivateKey, idx) || signed;
             } catch (e) {
               errors.push(`taproot key: ${String(e)}`);
@@ -443,11 +462,13 @@ export function registerPsbtTools(server: McpServer): void {
           };
         });
 
-        let feeSats: string | undefined;
+        // The fee needs every input's previous amount; when one is missing, say why.
+        let feeSats: string | null = null;
+        let feeUnavailable: string | undefined;
         try {
           feeSats = tx.fee.toString();
-        } catch {
-          feeSats = undefined;
+        } catch (e) {
+          feeUnavailable = e instanceof Error ? e.message : String(e);
         }
 
         return createJsonResponse({
@@ -456,8 +477,10 @@ export function registerPsbtTools(server: McpServer): void {
           isFinal: tx.isFinal,
           inputsLength: tx.inputsLength,
           outputsLength: tx.outputsLength,
-          vsize: tx.vsize,
+          // vsize is only defined once every input is finalized.
+          vsize: tx.isFinal ? tx.vsize : null,
           feeSats,
+          ...(feeUnavailable ? { feeUnavailable } : {}),
           inputs,
           outputs,
         });

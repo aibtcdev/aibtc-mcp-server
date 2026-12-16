@@ -37,7 +37,6 @@ export const SPEND_TOOLS: ReadonlySet<string> = new Set([
   "extend_stacking",
   // Zest lending
   "zest_supply",
-  "zest_borrow",
   "zest_repay",
   // Pillar smart wallet (browser-handoff)
   "pillar_supply",
@@ -62,7 +61,6 @@ export const SPEND_TOOLS: ReadonlySet<string> = new Set([
   "stackspot_start_pot",
   // sBTC peg
   "sbtc_deposit",
-  "sbtc_withdraw",
   "sbtc_initiate_withdrawal",
   // Inbox (direct sBTC send)
   "send_inbox_message_direct",

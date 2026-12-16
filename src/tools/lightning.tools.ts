@@ -7,6 +7,7 @@
  * same LightningProvider singleton to auto-pay invoice challenges on 402s.
  */
 
+import { DEFAULT_MAX_FEE_SATS } from "../services/lightning/provider.js";
 import { LightningProviderClosedError } from "../services/lightning/provider.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -397,17 +398,21 @@ export function registerLightningTools(server: McpServer): void {
         // ledger — see SECURITY.md.
         const ledgerKey =
           getWalletManager().getActiveAccount()?.address ?? "__lightning__";
+        // Read before booking, so a failed read leaves nothing booked.
+        const before = await provider.getBalance();
         // Booked before paying, and kept even if payInvoice throws: a failed
         // call does not prove the payment did not route (Spark can settle a
         // payment and still report no preimage).
+        // The routing fee leaves the wallet too: book the cap Spark will allow.
+        const feeCapSats = maxFeeSats ?? DEFAULT_MAX_FEE_SATS;
         const reservation = await getSpendLimiter().reserve(
-          [{ unit: "sats", amount: BigInt(amountSats) }],
+          [{ unit: "sats", amount: BigInt(amountSats) + BigInt(feeCapSats) }],
           ledgerKey
         );
 
         let result: { preimage: string; feesPaid: number };
         try {
-          result = await provider.payInvoice(bolt11, maxFeeSats);
+          result = await provider.payInvoice(bolt11, feeCapSats);
         } catch (payError) {
           // Refused before sending (the wallet was locked meanwhile): provably unspent.
           if (payError instanceof LightningProviderClosedError) {
@@ -416,11 +421,31 @@ export function registerLightningTools(server: McpServer): void {
           throw payError;
         }
 
+        // Spark's reported fee can be lower than what leaves the wallet, so also
+        // report the balance change the wallet itself shows. The invoice is
+        // already paid here: a failed balance read must not hide the preimage.
+        let balance: Record<string, unknown>;
+        try {
+          const after = await provider.getBalance();
+          balance = {
+            balanceBeforeSats: before.balanceSats,
+            balanceAfterSats: after.balanceSats,
+            balanceDebitSats: before.balanceSats - after.balanceSats,
+          };
+        } catch (balanceError) {
+          balance = {
+            balanceBeforeSats: before.balanceSats,
+            balanceAfterError: `The payment succeeded, but reading the balance afterwards failed: ${
+              balanceError instanceof Error ? balanceError.message : String(balanceError)
+            }`,
+          };
+        }
         return createJsonResponse({
           success: true,
           preimage: result.preimage,
-          feesPaidSats: result.feesPaid,
           amountSats,
+          feesPaidSats: result.feesPaid,
+          ...balance,
         });
       } catch (error) {
         return createErrorResponse(error);

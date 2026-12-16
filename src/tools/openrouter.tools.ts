@@ -1,6 +1,16 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createJsonResponse } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+
+const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
+
+interface OpenRouterModel {
+  id: string;
+  name: string;
+  context_length: number;
+  pricing: { prompt: string; completion: string };
+  supported_parameters?: string[];
+}
 
 export function registerOpenRouterTools(server: McpServer): void {
   server.registerTool(
@@ -42,7 +52,7 @@ API Key: Get from https://openrouter.ai/keys
 ## Request Format
 POST /chat/completions
 {
-  "model": "anthropic/claude-3-haiku",
+  "model": "anthropic/claude-haiku-5.5",
   "messages": [
     { "role": "system", "content": "You are helpful" },
     { "role": "user", "content": "Hello" }
@@ -59,37 +69,11 @@ POST /chat/completions
 `;
 
       guides.popularModels = `
-# Popular Models
+# Choosing a Model
 
-## Fast & Affordable
-- anthropic/claude-3.5-haiku - Fast, cheap, 200K context
-- openai/gpt-4o-mini - Very fast, 128K context
-- meta-llama/llama-3.3-70b-instruct - Great value, 131K context
-- google/gemini-2.5-flash - 1M context, very cheap
-- mistralai/mistral-nemo - Ultra cheap, 131K context
-
-## High Quality (Frontier)
-- anthropic/claude-sonnet-4.5 - Best overall, 1M context
-- anthropic/claude-opus-4.5 - Most capable, 200K context
-- openai/gpt-4.1 - 1M context, multimodal
-- openai/gpt-4o - Solid all-rounder, 128K context
-- google/gemini-2.5-pro - 1M context, great reasoning
-- x-ai/grok-4 - xAI flagship, 256K context
-
-## Code & Reasoning
-- deepseek/deepseek-r1 - Excellent reasoning, 163K context
-- deepseek/deepseek-v3.2 - Fast coding, very cheap
-- mistralai/mistral-large-2411 - Strong coder, 131K context
-
-## Long Context
-- x-ai/grok-4.1-fast - 2M context (!), very cheap
-- google/gemini-2.5-pro - 1M context
-- anthropic/claude-sonnet-4.5 - 1M context
-
-## Open Source
-- meta-llama/llama-3.1-405b-instruct - Largest open model
-- meta-llama/llama-3.3-70b-instruct - Best open value
-- qwen/qwen3-235b - Strong multilingual
+Model ids on OpenRouter change often. Call openrouter_models for the list
+OpenRouter serves right now, with context length, price and tool support,
+or browse https://openrouter.ai/models.
 `;
 
       // Environment-specific examples
@@ -114,7 +98,7 @@ interface OpenRouterResponse {
 
 export async function chat(
   messages: ChatMessage[],
-  model = 'anthropic/claude-3-haiku',
+  model = 'anthropic/claude-haiku-5.5',
   options: { maxTokens?: number; temperature?: number } = {}
 ): Promise<OpenRouterResponse> {
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -172,7 +156,7 @@ const openrouter = axios.create({
   },
 });
 
-export async function chat(messages: ChatMessage[], model = 'anthropic/claude-3-haiku') {
+export async function chat(messages: ChatMessage[], model = 'anthropic/claude-haiku-5.5') {
   const { data } = await openrouter.post('/chat/completions', {
     model,
     messages,
@@ -201,7 +185,7 @@ type Bindings = {
 const app = new Hono<{ Bindings: Bindings }>();
 
 app.post('/api/chat', async (c) => {
-  const { messages, model = 'anthropic/claude-3-haiku' } = await c.req.json();
+  const { messages, model = 'anthropic/claude-haiku-5.5' } = await c.req.json();
 
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
@@ -284,7 +268,7 @@ async function chat(message: string) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'anthropic/claude-3-haiku',
+      model: 'anthropic/claude-haiku-5.5',
       messages: [{ role: 'user', content: message }],
     }),
   });
@@ -310,7 +294,7 @@ const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     'Content-Type': 'application/json',
   },
   body: JSON.stringify({
-    model: 'anthropic/claude-3-haiku',
+    model: 'anthropic/claude-haiku-5.5',
     messages: [{ role: 'user', content: 'Tell me a story' }],
     stream: true,  // Enable streaming
   }),
@@ -354,7 +338,7 @@ app.post('/api/chat/stream', async (c) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'anthropic/claude-3-haiku',
+        model: 'anthropic/claude-haiku-5.5',
         messages,
         stream: true,
       }),
@@ -421,9 +405,7 @@ if (toolCall) {
 \`\`\`
 
 ## Models with Function Calling Support
-- openai/gpt-4o, gpt-4-turbo
-- anthropic/claude-3.5-sonnet, claude-3-opus
-- mistralai/mistral-large
+Call openrouter_models: each model's \`tools\` field says whether it accepts tool definitions.
 `;
       }
 
@@ -495,7 +477,7 @@ async function safeChat(messages: ChatMessage[], model: string) {
    - Cache responses when possible
 
 5. **Choose the right model**
-   - Start with claude-3-haiku or gpt-4o-mini
+   - Start with a cheap model (openrouter_models sorts by price)
    - Upgrade only if quality insufficient
 `;
 
@@ -508,180 +490,68 @@ async function safeChat(messages: ChatMessage[], model: string) {
     }
   );
 
-  // List available models
+  // List available models (live from OpenRouter)
   server.registerTool(
     "openrouter_models",
     {
-      description: `Get list of popular OpenRouter models with capabilities and context lengths.
+      description: `List the models OpenRouter serves right now, with context length and price.
 
-Use this to choose the right model for your use case. For latest pricing, check openrouter.ai/models`,
+Read live from openrouter.ai/api/v1/models (public, no API key). Filter by text in the id or name, or by a minimum context length.`,
       inputSchema: z.object({
-        category: z
-          .enum(["fast", "quality", "cheap", "code", "long-context", "all"])
+        search: z
+          .string()
           .optional()
-          .default("all")
-          .describe("Filter by model category"),
+          .describe("Only models whose id or name contains this text (case ignored), e.g. 'claude' or 'gemini'"),
+        minContextLength: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("Only models with at least this many tokens of context"),
+        sortBy: z
+          .enum(["price", "context"])
+          .optional()
+          .default("price")
+          .describe("price: cheapest input first; context: longest context first"),
+        limit: z.number().int().min(1).max(500).optional().default(30).describe("Most models to return"),
       }),
     },
-    async ({ category }) => {
-      const allModels = [
-        // Anthropic
-        {
-          id: "anthropic/claude-3.5-haiku",
-          name: "Claude 3.5 Haiku",
-          category: ["fast", "cheap"],
-          contextLength: 200000,
-          bestFor: "Fast responses, simple tasks, cost-effective",
-        },
-        {
-          id: "anthropic/claude-sonnet-4.5",
-          name: "Claude Sonnet 4.5",
-          category: ["quality", "long-context"],
-          contextLength: 1000000,
-          bestFor: "Best overall, complex reasoning, coding",
-        },
-        {
-          id: "anthropic/claude-opus-4.5",
-          name: "Claude Opus 4.5",
-          category: ["quality"],
-          contextLength: 200000,
-          bestFor: "Most capable, research, difficult tasks",
-        },
-        // OpenAI
-        {
-          id: "openai/gpt-4o",
-          name: "GPT-4o",
-          category: ["quality"],
-          contextLength: 128000,
-          bestFor: "General purpose, multimodal, function calling",
-        },
-        {
-          id: "openai/gpt-4o-mini",
-          name: "GPT-4o Mini",
-          category: ["fast", "cheap"],
-          contextLength: 128000,
-          bestFor: "Fast, cheap, good for simple tasks",
-        },
-        {
-          id: "openai/gpt-4.1",
-          name: "GPT-4.1",
-          category: ["quality", "long-context"],
-          contextLength: 1040000,
-          bestFor: "Long context, multimodal, latest OpenAI",
-        },
-        // Meta Llama
-        {
-          id: "meta-llama/llama-3.3-70b-instruct",
-          name: "Llama 3.3 70B",
-          category: ["quality", "cheap"],
-          contextLength: 131072,
-          bestFor: "Best open source value, great quality",
-        },
-        {
-          id: "meta-llama/llama-3.1-405b-instruct",
-          name: "Llama 3.1 405B",
-          category: ["quality"],
-          contextLength: 131072,
-          bestFor: "Largest open model, frontier performance",
-        },
-        {
-          id: "meta-llama/llama-3.1-8b-instruct",
-          name: "Llama 3.1 8B",
-          category: ["fast", "cheap"],
-          contextLength: 16384,
-          bestFor: "Ultra cheap, fast, simple tasks",
-        },
-        // Google
-        {
-          id: "google/gemini-2.5-pro",
-          name: "Gemini 2.5 Pro",
-          category: ["quality", "long-context"],
-          contextLength: 1000000,
-          bestFor: "1M context, great reasoning, multimodal",
-        },
-        {
-          id: "google/gemini-2.5-flash",
-          name: "Gemini 2.5 Flash",
-          category: ["fast", "cheap", "long-context"],
-          contextLength: 1000000,
-          bestFor: "Fast, 1M context, affordable",
-        },
-        // xAI Grok
-        {
-          id: "x-ai/grok-4",
-          name: "Grok 4",
-          category: ["quality"],
-          contextLength: 256000,
-          bestFor: "xAI flagship, real-time knowledge",
-        },
-        {
-          id: "x-ai/grok-4.1-fast",
-          name: "Grok 4.1 Fast",
-          category: ["fast", "long-context"],
-          contextLength: 2000000,
-          bestFor: "2M context (!), very fast",
-        },
-        {
-          id: "x-ai/grok-3",
-          name: "Grok 3",
-          category: ["quality"],
-          contextLength: 131072,
-          bestFor: "Strong reasoning, real-time data",
-        },
-        // Mistral
-        {
-          id: "mistralai/mistral-large-2411",
-          name: "Mistral Large",
-          category: ["quality", "code"],
-          contextLength: 131072,
-          bestFor: "Coding, reasoning, multilingual",
-        },
-        {
-          id: "mistralai/mistral-nemo",
-          name: "Mistral Nemo",
-          category: ["fast", "cheap"],
-          contextLength: 131072,
-          bestFor: "Ultra cheap, 131K context",
-        },
-        // DeepSeek
-        {
-          id: "deepseek/deepseek-r1",
-          name: "DeepSeek R1",
-          category: ["quality", "code"],
-          contextLength: 163000,
-          bestFor: "Excellent reasoning, chain-of-thought",
-        },
-        {
-          id: "deepseek/deepseek-v3.2",
-          name: "DeepSeek V3.2",
-          category: ["code", "cheap"],
-          contextLength: 163000,
-          bestFor: "Fast coding, affordable",
-        },
-        // Qwen
-        {
-          id: "qwen/qwen3-235b",
-          name: "Qwen3 235B",
-          category: ["quality"],
-          contextLength: 40000,
-          bestFor: "Strong multilingual, great value",
-        },
-      ];
+    async ({ search, minContextLength, sortBy, limit }) => {
+      try {
+        const res = await fetch(OPENROUTER_MODELS_URL, { signal: AbortSignal.timeout(15_000) });
+        if (!res.ok) {
+          throw new Error(`OpenRouter ${OPENROUTER_MODELS_URL} returned ${res.status}: ${await res.text()}`);
+        }
+        const body = (await res.json()) as { data: OpenRouterModel[] };
+        const needle = search?.toLowerCase();
+        const perMillion = (perToken: string) => Number(perToken) * 1_000_000;
 
-      let models = allModels;
-      if (category && category !== "all") {
-        models = allModels.filter((m) => m.category.includes(category));
+        const models = body.data
+          .filter((m) => !needle || m.id.toLowerCase().includes(needle) || m.name.toLowerCase().includes(needle))
+          .filter((m) => !minContextLength || m.context_length >= minContextLength)
+          .map((m) => ({
+            id: m.id,
+            name: m.name,
+            contextLength: m.context_length,
+            usdPerMillionInputTokens: perMillion(m.pricing.prompt),
+            usdPerMillionOutputTokens: perMillion(m.pricing.completion),
+            tools: m.supported_parameters?.includes("tools") ?? false,
+          }))
+          .sort((a, b) =>
+            sortBy === "context"
+              ? b.contextLength - a.contextLength
+              : a.usdPerMillionInputTokens - b.usdPerMillionInputTokens
+          );
+
+        return createJsonResponse({
+          source: OPENROUTER_MODELS_URL,
+          matched: models.length,
+          count: Math.min(models.length, limit),
+          models: models.slice(0, limit),
+        });
+      } catch (error) {
+        return createErrorResponse(error);
       }
-
-      return createJsonResponse({
-        category,
-        count: models.length,
-        models,
-        recommendation:
-          category === "all"
-            ? "Start with claude-3.5-haiku or gpt-4o-mini for most tasks. Use claude-sonnet-4.5 or deepseek-r1 for complex reasoning."
-            : undefined,
-      });
     }
   );
 }

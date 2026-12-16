@@ -104,6 +104,20 @@ export interface SignBtcTransactionResult {
  * at 140.5 vB and 10 sat/vB the signed transaction is 141 vB and a fee of 1405
  * is 9.96 sat/vB, under the rate the caller asked for.
  */
+/**
+ * Why coin selection found nothing to spend: no UTXOs at all, or only unconfirmed
+ * ones (named with their total), which become spendable after the next block.
+ */
+export function noConfirmedUtxosMessage(utxos: UTXO[]): string {
+  const pending = utxos.filter((u) => !u.status.confirmed);
+  if (pending.length === 0) return "No UTXOs available to spend";
+  const total = pending.reduce((sum, u) => sum + u.value, 0);
+  return (
+    `No confirmed UTXOs available: ${pending.length} unconfirmed (${total} sats) ` +
+    "become spendable once their transaction confirms"
+  );
+}
+
 export function feeForEstimatedVsize(vsize: number, feeRate: number): number {
   return Math.ceil(Math.ceil(vsize) * feeRate);
 }
@@ -222,7 +236,7 @@ export function buildBtcTransaction(
     .sort((a, b) => b.value - a.value);
 
   if (sortedUtxos.length === 0) {
-    throw new Error("No confirmed UTXOs available");
+    throw new Error(noConfirmedUtxosMessage(utxos));
   }
 
   // Calculate total available

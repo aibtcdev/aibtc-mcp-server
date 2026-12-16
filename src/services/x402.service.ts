@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_FEE_SATS } from "./lightning/provider.js";
 import { type AxiosInstance, type AxiosRequestConfig } from "axios";
 import {
   makeSTXTokenTransfer,
@@ -89,7 +90,7 @@ const l402PaymentsInFlight: Map<string, L402InFlight> = new Map();
  * before giving up without paying. The payer's paid retry after it is not
  * timed here: axios bounds it.
  */
-export const L402_INFLIGHT_WAIT_MS = 150_000;
+export const L402_INFLIGHT_WAIT_MS = 55_000;
 
 /** Wait for an in-flight L402 payment, or report "timeout" at the deadline. */
 async function waitForL402Payment(
@@ -619,7 +620,10 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       l402PaymentsInFlight.set(inFlightKey, inFlight);
       try {
         const l402Addr = getWalletManager().getActiveAccount()?.address ?? "__lightning__";
-        const reservation = await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
+        const reservation = await getSpendLimiter().reserve(
+          [{ unit: "sats", amount: BigInt(amountSats) + BigInt(DEFAULT_MAX_FEE_SATS) }],
+          l402Addr
+        );
         // reserve() can wait on a lease: pay with the session open now, not the one read before.
         const payProvider = getLightningManager().getProvider();
         if (!payProvider) {
@@ -708,6 +712,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
           ? extractPaymentIdFromPaymentSignature(paymentSignature)
           : null;
         let compatShimUsed = false;
+        let statusPollError: string | undefined;
         const canonicalStatus = await resolveCanonicalPaymentStatus({
           payload: error.response?.data,
           paymentId: paymentId ?? undefined,
@@ -720,6 +725,9 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
               checkStatusUrl,
               source,
             });
+          },
+          onPollError: ({ checkStatusUrl, error: pollError }) => {
+            statusPollError = `polling ${checkStatusUrl} failed: ${pollError}`;
           },
         });
 
@@ -752,7 +760,9 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
             ? ` Settlement response: ${JSON.stringify(error.response.data)}`
             : "";
           retryError = new Error(
-            `Payment retry limit exceeded (max 1 attempt). The endpoint returned 402 again after payment, and no canonical payment status was available.${settleDetails}`
+            `Payment retry limit exceeded (max 1 attempt). The endpoint returned 402 again after payment, and no canonical payment status was available` +
+              (statusPollError ? ` (${statusPollError})` : "") +
+              `.${settleDetails}`
           );
         }
 

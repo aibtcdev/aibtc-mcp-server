@@ -355,8 +355,9 @@ export function registerStacksSigningTools(server: McpServer): void {
         // Derive address from public key for current network
         const recoveredAddress = getAddressFromPublicKey(recoveredPubKey, NETWORK);
 
-        // Verify the signature using the encryption library
-        const signatureValid = verifyMessageSignatureRsv({
+        // Recovery succeeds for any well-formed signature over any message, so on its
+        // own it only shows the signature is consistent with *some* key.
+        const recoversConsistently = verifyMessageSignatureRsv({
           signature: normalizedSignature,
           message,
           publicKey: recoveredPubKey,
@@ -367,7 +368,9 @@ export function registerStacksSigningTools(server: McpServer): void {
           ? recoveredAddress === expectedSigner
           : undefined;
 
-        const isFullyValid = signatureValid && (expectedSigner ? signerMatches : true);
+        const isFullyValid = recoversConsistently && (expectedSigner ? signerMatches === true : true);
+        // With an expected signer, "valid" means signed by that signer over this message.
+        const signatureValid = expectedSigner ? isFullyValid : recoversConsistently;
 
         return createJsonResponse({
           success: true,
@@ -387,14 +390,16 @@ export function registerStacksSigningTools(server: McpServer): void {
                 isFullyValid,
                 message: isFullyValid
                   ? "Signature is valid and matches expected signer"
-                  : signatureValid
-                    ? "Signature is valid but does NOT match expected signer"
+                  : recoversConsistently
+                    ? `Not signed by ${expectedSigner} over this message: it recovers to ${recoveredAddress}, so the message or the signer differs`
                     : "Signature is invalid",
               }
             : undefined,
-          note:
-            "The recovered address is derived from the public key recovered from the signature. " +
-            "Compatible with SIWS (Sign In With Stacks) authentication flows.",
+          note: expectedSigner
+            ? "The recovered address is derived from the public key recovered from the signature. " +
+              "Compatible with SIWS (Sign In With Stacks) authentication flows."
+            : "No expectedSigner given: any well-formed signature recovers to some address, so this does not show " +
+              "who signed. Compare recoveredAddress with the signer you expect, or pass expectedSigner.",
         });
       } catch (error) {
         return createErrorResponse(error);

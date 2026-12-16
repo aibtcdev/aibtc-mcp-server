@@ -29,17 +29,13 @@ import { registerMempoolTools } from "./mempool.tools.js";
 import { registerNostrTools } from "./nostr.tools.js";
 import { registerRelayDiagnosticTools } from "./relay-diagnostic.tools.js";
 import { registerNonceTools } from "./nonce.tools.js";
-import { registerStacksMarketTools } from "./stacks-market.tools.js";
 import { registerTeneroTools } from "./tenero.tools.js";
-import { registerOrdinalsP2PTools } from "./ordinals-p2p.tools.js";
-import { registerOrdinalsMarketplaceTools } from "./ordinals-marketplace.tools.js";
 import { registerTaprootMultisigTools } from "./taproot-multisig.tools.js";
 import { registerPsbtTools } from "./psbt.tools.js";
 import { registerSettingsTools } from "./settings.tools.js";
 import { registerJingswapTools } from "./jingswap.tools.js";
 import { registerSigningTools } from "./signing.tools.js";
 import { registerInferenceMarketplaceTools } from "./inference-marketplace.tools.js";
-import { registerNewsTools } from "./news.tools.js";
 import { registerLegionTools } from "./legion.tools.js";
 import { registerAtStakeTools } from "./at-stake.tools.js";
 import { registerAtStakeLegionTools } from "./at-stake-legion.tools.js";
@@ -50,7 +46,6 @@ import { registerOrdinalsTools } from "./ordinals.tools.js";
 import { registerChildInscriptionTools } from "./child-inscription.tools.js";
 import { registerBountyScannerTools } from "./bounty-scanner.tools.js";
 import { registerRunesTools } from "./runes.tools.js";
-import { registerInboxTools } from "./inbox.tools.js";
 import { registerInboxX402Tools } from "./inbox-x402.tools.js";
 import { registerInboxAutoReplyTools } from "./inbox-auto-reply.tools.js";
 import { registerArxivResearchTools } from "./arxiv-research.tools.js";
@@ -121,7 +116,7 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Stacking / PoX
   inGroup("stacking", registerStackingTools);
 
-  // Dual Stacking (ended at BTC block 966,350: reward history only; enroll/opt-out refuse)
+  // Dual Stacking (ended at BTC block 966,350: status and reward history only)
   inGroup("stacking", registerDualStackingTools);
 
   // Stacking Lottery (StackSpot — pool STX, VRF picks sBTC winner)
@@ -184,22 +179,16 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Nonce Diagnostics (sender nonce health, gap-fill — issue #413)
   inGroup("stacks", registerNonceTools);
 
-  // Stacks Market prediction market trading
-  inGroup("markets", registerStacksMarketTools);
 
   // Tenero market analytics (token info, gainers/losers, trending pools, wallet trades)
   inGroup("defi", registerTeneroTools);
 
-  // Ordinals P2P trading (ledger.drx4.xyz — offers, counters, transfers, PSBT swaps)
-  inGroup("ordinals", registerOrdinalsP2PTools);
 
-  // Ordinals Marketplace (Magic Eden — browse listings, list/buy/cancel via PSBT)
-  inGroup("ordinals", registerOrdinalsMarketplaceTools);
 
   // Taproot Multisig (M-of-N coordination via OP_CHECKSIGADD, BIP-341/342)
   inGroup("ordinals", registerTaprootMultisigTools);
 
-  // PSBT sign/broadcast/decode (used by the ordinals marketplace, P2P and taproot multisig flows)
+  // PSBT sign/broadcast/decode (used by the ordinals P2P and taproot multisig flows)
   inGroup("ordinals", registerPsbtTools);
 
   // Settings (Hiro API key, custom Stacks API URL, server version)
@@ -213,9 +202,6 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
 
   // AIBTC Inference Marketplace (list/manage a paid model endpoint via wallet signature)
   inGroup("dev", registerInferenceMarketplaceTools);
-
-  // AIBTC News (deprecated — API retired; each tool redirects to legion_*)
-  inGroup("legion", registerNewsTools);
 
   // AIBTC News Legion (mainnet aibtc-news-gov — inscribe, propose, vote, conclude)
   inGroup("legion", registerLegionTools);
@@ -246,9 +232,6 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
 
   // Runes (Bitcoin-native fungible tokens — list, query, holders, activity, balances)
   inGroup("ordinals", registerRunesTools);
-
-  // Inbox (deprecated — redirects to send_inbox_message_direct)
-  inGroup("social", registerInboxTools);
 
   // Inbox direct x402 (non-sponsored — sender pays own STX gas, no relay)
   inGroup("social", registerInboxX402Tools);

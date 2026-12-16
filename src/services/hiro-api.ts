@@ -2,6 +2,7 @@ import { ClarityValue, serializeCV } from "@stacks/transactions";
 import { getApiBaseUrl, type Network } from "../config/networks.js";
 import { parseContractId } from "../config/contracts.js";
 import { getHiroApiKey, getStacksApiUrl } from "../utils/storage.js";
+import { timedFetch } from "../utils/http.js";
 
 // ============================================================================
 // Types
@@ -144,6 +145,10 @@ export interface Transaction {
     hex: string;
     repr: string;
   };
+  contract_call?: { contract_id: string; function_name: string };
+  token_transfer?: { recipient: string; amount: string; memo?: { hex: string; repr: string } };
+  /** The node's reason for an aborted transaction (v3 `vm_error`). */
+  vm_error?: string | null;
 }
 
 // ============================================================================
@@ -274,7 +279,7 @@ export interface V3MempoolTransaction {
   receipt_time_iso: string;
   status: string;
   type: string;
-  token_transfer?: { recipient: string; amount: string };
+  token_transfer?: { recipient: string; amount: string; memo?: { hex: string; repr: string } };
   contract_call?: { contract_id: string; function_name: string };
 }
 
@@ -285,6 +290,7 @@ export interface V3TransactionDetail extends V3MempoolTransaction {
   post_condition_mode?: string;
   post_conditions?: unknown[];
   result?: { hex: string; repr: string };
+  vm_error?: string | null;
 }
 
 export function mapV3MempoolTransaction(v3: V3MempoolTransaction): MempoolTransaction {
@@ -327,6 +333,9 @@ export function mapV3TransactionDetail(v3: V3TransactionDetail): Transaction {
     // v3 only serves the canonical chain.
     canonical: v3.block ? true : undefined,
     tx_result: v3.result,
+    contract_call: v3.contract_call,
+    token_transfer: v3.token_transfer,
+    vm_error: v3.vm_error,
   };
 }
 
@@ -559,6 +568,9 @@ export interface TokenMetadata {
 // Hiro API Service
 // ============================================================================
 
+/** The longest Retry-After (seconds) worth sleeping through before retrying. */
+const HIRO_MAX_RETRY_WAIT_S = 10;
+
 export class HiroApiService {
   private defaultBaseUrl: string;
   private mempoolFeesCache: { data: MempoolFeeResponse; expires: number } | null = null;
@@ -580,7 +592,7 @@ export class HiroApiService {
       ...key.headers,
       ...(options?.headers as Record<string, string>),
     };
-    const response = await fetch(url, {
+    const response = await timedFetch(url, {
       ...options,
       headers,
     });
@@ -589,8 +601,11 @@ export class HiroApiService {
       if (response.status === 429) {
         const parsed = parseInt(response.headers.get("Retry-After") ?? "", 10);
         const retryAfterSeconds = isNaN(parsed) ? 60 : parsed;
+        const keyHint = key.keySource
+          ? ""
+          : ". Call set_hiro_api_key (or set HIRO_API_KEY in the MCP client's env) for higher rate limits.";
         throw new HiroApiRateLimitError(
-          `Hiro API rate limit exceeded. Retry after ${retryAfterSeconds}s`,
+          `Hiro API rate limit exceeded. Retry after ${retryAfterSeconds}s${keyHint}`,
           retryAfterSeconds
         );
       }
@@ -609,8 +624,10 @@ export class HiroApiService {
 
   /**
    * Fetch data from the Hiro API with automatic retry on rate limits.
-   * Retries up to 3 times with exponential backoff (1s, 2s, 4s).
-   * Respects Retry-After header if present.
+   * Retries up to 3 times with backoff (1s, 2s, 4s) when Hiro asks for a
+   * short wait (Retry-After up to HIRO_MAX_RETRY_WAIT_S). A longer wait is
+   * returned at once as Hiro's rate-limit error: sleeping through it would
+   * outlast the MCP client's wait for the tool.
    */
   private async fetch<T>(path: string, options?: RequestInit): Promise<T> {
     const backoffDelays = [1000, 2000, 4000];
@@ -620,7 +637,11 @@ export class HiroApiService {
       try {
         return await this.attemptFetch<T>(path, options);
       } catch (error) {
-        if (!(error instanceof HiroApiRateLimitError) || attempt === maxAttempts - 1) {
+        if (
+          !(error instanceof HiroApiRateLimitError) ||
+          attempt === maxAttempts - 1 ||
+          error.retryAfterSeconds > HIRO_MAX_RETRY_WAIT_S
+        ) {
           throw error;
         }
 
@@ -923,6 +944,12 @@ export class HiroApiService {
     return this.fetch(`/v2/contracts/source/${address}/${name}`);
   }
 
+  /** A contract data variable, as the hex-serialized Clarity value. */
+  async getDataVar(contractId: string, varName: string): Promise<{ data: string }> {
+    const { address, name } = parseContractId(contractId);
+    return this.fetch(`/v2/data_var/${address}/${name}/${varName}?proof=0`);
+  }
+
   async callReadOnlyFunction(
     contractId: string,
     functionName: string,
@@ -983,6 +1010,7 @@ export class HiroApiService {
     status: string;
     block_height?: number;
     tx_result?: unknown;
+    vm_error?: string | null;
   }> {
     try {
       const tx = await this.getTransaction(txid);
@@ -990,10 +1018,13 @@ export class HiroApiService {
         status: tx.tx_status,
         block_height: tx.block_height,
         tx_result: tx.tx_result,
+        vm_error: tx.vm_error,
       };
     } catch (error) {
       if (error instanceof Error && error.message.includes("404")) {
-        return { status: "pending" };
+        // Neither mined nor in the mempool the API indexes. A just-broadcast
+        // transaction can briefly look like this; an invalid txid always does.
+        return { status: "not_found" };
       }
       throw error;
     }
@@ -1011,11 +1042,21 @@ export class HiroApiService {
    * more throws rather than return a short page or a wrong total.
    */
   async getMempoolTransactions(
-    options?: { sender_address?: string; limit?: number; offset?: number }
+    options?: { sender_address?: string; sponsor_address?: string; limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: MempoolTransaction[] }> {
     const limit = options?.limit ?? 20;
     const offset = options?.offset ?? 0;
-    const sender = options?.sender_address;
+    if (options?.sender_address && options?.sponsor_address) {
+      throw new Error("getMempoolTransactions: pass sender_address or sponsor_address, not both");
+    }
+    // The per-principal route lists every transaction that involves the
+    // address; keep the rows where it is the sender, or where it sponsors
+    // (a relay pays for transactions other wallets send).
+    const sender = options?.sender_address ?? options?.sponsor_address;
+    const keep = (row: V3MempoolTransaction): boolean =>
+      options?.sponsor_address
+        ? row.sponsor?.address === options.sponsor_address
+        : row.sender.address === sender;
     const path = sender
       ? `/extended/v3/principals/${sender}/mempool/transactions`
       : "/extended/v3/mempool/transactions";
@@ -1035,7 +1076,7 @@ export class HiroApiService {
       pages++;
       total = page.total;
       for (const row of page.results) {
-        if (sender && row.sender.address !== sender) continue;
+        if (sender && !keep(row)) continue;
         matched++;
         if (skipped < offset) {
           skipped++;

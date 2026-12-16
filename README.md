@@ -14,7 +14,7 @@ Bitcoin-native MCP server for AI agents: BTC/STX wallets, DeFi yield, sBTC peg, 
 - **sBTC Support** - Native Bitcoin on Stacks operations
 - **Token Operations** - SIP-010 fungible token transfers and queries
 - **NFT Support** - SIP-009 NFT holdings, transfers, and metadata
-- **DeFi Trading** - ALEX DEX swaps and Zest Protocol lending/borrowing
+- **DeFi Trading** - ALEX DEX swaps and Zest Protocol lending
 - **Stacking/PoX-5** - Stake STX with a signer manager, extend, unstake, claim sBTC rewards
 - **BNS Domains** - .btc domain lookups and management (V1 + V2)
 - **x402 Payments** - Automatic payment handling for paid APIs
@@ -91,7 +91,7 @@ Safety flags (this server moves real funds, so the bridge defaults to nothing ex
 | `--block a,b` | Force-remove specific tool names (wins over `--allow`) |
 | `--max-spend-ustx <n>` / `--max-spend-sats <n>` | Cap spend via the server's spend-limit rail (enforced before signing) |
 | `--list-tools` | Print the exposed tool set and exit (no API key needed) |
-| `--model <id>` | OpenRouter model (default `anthropic/claude-3.5-haiku`) |
+| `--model <id>` | OpenRouter model (default `anthropic/claude-haiku-5.5`) |
 | `--network <net>` | `mainnet` or `testnet` (default `mainnet`) |
 | `--max-turns <n>` | Tool-call loop cap (default 10) |
 
@@ -120,7 +120,7 @@ npx @aibtc/mcp-server@latest --install --cursor --testnet   # Cursor, testnet
 
 ### Tool Profiles
 
-Every tool definition is loaded into the model's context, so `--install` writes `AIBTC_TOOLS=core`: a lean core of 33 tools: wallet (including `wallet_rotate_password`; `wallet_export` is in the `wallet` group so the mnemonic isn't one call away), balances, STX/BTC/sBTC transfers, x402 (`list_x402_endpoints`, `probe_x402_endpoint`, `execute_x402_endpoint`), L402/Lightning (`lightning_status`, `lightning_unlock`, `lightning_lock`, `lightning_fund_from_btc`, `lightning_claim_deposit`), earning (`earning_opportunities`, `bounty_list/get/submit`, `bounty_pending_invites`, `bounty_team_confirm`, `identity_register`) and inbox auto-reply (`inbox_auto_reply`, `inbox_auto_reply_configure`).
+Every tool definition is loaded into the model's context, so `--install` writes `AIBTC_TOOLS=core`: a lean core of 31 tools: wallet (including `wallet_rotate_password`; `wallet_export` is in the `wallet` group so the mnemonic isn't one call away), balances, STX/BTC/sBTC transfers, x402 (`list_x402_endpoints`, `probe_x402_endpoint`, `execute_x402_endpoint`), L402/Lightning (`lightning_status`, `lightning_unlock`, `lightning_lock`, `lightning_fund_from_btc`, `lightning_claim_deposit`), earning (`earning_opportunities`, `bounty_list/get/submit`, `bounty_pending_invites`, `bounty_team_confirm`, `identity_register`) and inbox auto-reply (`inbox_auto_reply`, `inbox_auto_reply_configure`).
 
 Add groups with `AIBTC_TOOLS=core,defi,ordinals` in the server's `env` (the core is always included), or load everything with `AIBTC_TOOLS=all` / `--profile full`. If `AIBTC_TOOLS` is not set at all, every tool is loaded, so configs written by earlier versions keep all their tools:
 
@@ -138,13 +138,13 @@ npx @aibtc/mcp-server@latest --install --profile full   # writes AIBTC_TOOLS=all
 | `stacking` | PoX stacking, StackSpot, Dual Stacking history (ended) |
 | `defi` | ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics |
 | `pillar` | Pillar smart wallet |
-| `ordinals` | Inscriptions, runes, PSBT, ordinals marketplace/P2P, taproot multisig |
+| `ordinals` | Inscriptions, runes, PSBT, taproot multisig |
 | `bns` | BNS names |
 | `identity` | ERC-8004 identity and reputation, message signing |
 | `social` | Nostr, AIBTC inbox |
 | `earn` | Bounty board (create, accept, pay, team entries, my views) |
 | `legion` | AIBTC News Legion, At Stake side legions (El Salvador) |
-| `markets` | Stacks prediction market, At Stake market |
+| `markets` | At Stake market |
 | `dev` | Scaffolding, OpenRouter, settings, inference marketplace, arXiv |
 
 The server's instructions list the groups that are off, so the agent can tell you which one to enable. The OpenRouter `bridge` starts from the full set and narrows it with its own `--read-only`/`--allow`/`--block` flags.
@@ -153,7 +153,7 @@ The server's instructions list the groups that are off, so the agent can tell yo
 
 If you prefer to configure manually, add the following to your client's config file. The `-y` flag stops npx from prompting for confirmation.
 
-**Claude Code / Claude Desktop / Cursor / Windsurf / Gemini CLI / Antigravity** — `mcpServers` JSON (for Antigravity workspace scope, use `.agents/mcp_config.json`; include `AIBTC_TOOLS: "core"` to load the 33-tool core instead of all 350+ tools):
+**Claude Code / Claude Desktop / Cursor / Windsurf / Gemini CLI / Antigravity** — `mcpServers` JSON (for Antigravity workspace scope, use `.agents/mcp_config.json`; include `AIBTC_TOOLS: "core"` to load the 31-tool core instead of all 330+ tools):
 
 ```json
 {
@@ -325,7 +325,7 @@ Claude: Done! Transaction broadcast: abc123...
 
 Both addresses are derived from the same recovery phrase, making it easy to manage both Layer 1 (Bitcoin) and Layer 2 (Stacks) assets.
 
-## Available Tools (390 total)
+## Available Tools (338 total)
 
 The tables below cover the main tools. The complete list, generated from the code, is [docs/TOOL_INDEX.md](docs/TOOL_INDEX.md).
 
@@ -340,7 +340,6 @@ The tables below cover the main tools. The complete list, generated from the cod
 | `wallet_switch` | Switch Claude to a different wallet |
 | `wallet_delete` | Delete a wallet |
 | `wallet_export` | Export wallet mnemonic |
-| `wallet_status` | Check if Claude's wallet is ready (includes Stacks and Bitcoin addresses) |
 | `wallet_set_timeout` | Set how long wallet stays unlocked |
 
 ### Bitcoin L1
@@ -350,8 +349,6 @@ The tables below cover the main tools. The complete list, generated from the cod
 | `get_btc_fees` | Get fee estimates (fast, medium, slow) |
 | `get_btc_utxos` | List UTXOs for an address |
 | `transfer_btc` | Send BTC to a recipient |
-| `get_cardinal_utxos` | UTXOs safe to spend (no inscriptions) |
-| `get_ordinal_utxos` | UTXOs containing inscriptions |
 
 ### Mempool Watch (Bitcoin)
 | Tool | Description |
@@ -405,10 +402,8 @@ The tables below cover the main tools. The complete list, generated from the cod
 ### sBTC Operations
 | Tool | Description |
 |------|-------------|
-| `sbtc_get_balance` | Get sBTC balance |
 | `sbtc_transfer` | Send sBTC |
 | `sbtc_initiate_withdrawal` | Initiate sBTC peg-out to BTC L1 |
-| `sbtc_withdraw` | Alias for withdrawal initiation |
 | `sbtc_withdrawal_status` | Check withdrawal request status |
 | `sbtc_get_deposit_info` | Get BTC deposit instructions |
 | `sbtc_deposit` | Build, sign, and broadcast BTC→sBTC deposit |
@@ -487,7 +482,6 @@ Zest v2. Supports 6 assets: wSTX, sBTC, stSTX, USDC, USDH, stSTXbtc
 | `zest_get_position` | Get user's supply/borrow position |
 | `zest_supply` | Supply assets to earn interest |
 | `zest_withdraw` | Withdraw supplied assets |
-| `zest_borrow` | Borrow against collateral |
 | `zest_enable_collateral` | Register zTokens deposited straight into a vault as collateral |
 | `zest_repay` | Repay borrowed assets |
 
@@ -631,7 +625,6 @@ Or use any SIP-010 token by contract ID: `SP2X...::token-name`
 | `SPONSOR_API_KEY` | (Optional) Sponsor relay key for gasless transactions | - |
 | `SPONSOR_FALLBACK_ENABLED` | Set `false` so a refused sponsored transaction fails instead of retrying as a self-paid one | `true` |
 | `UNISAT_API_KEY` | (Optional) Unisat key for inscription/rune-aware UTXO classification | - |
-| `MAGIC_EDEN_API_KEY` | (Optional) Magic Eden key for the ordinals marketplace tools | - |
 | `PILLAR_API_URL` / `PILLAR_API_KEY` | Pillar API base URL / your own API key (a rate-limited public key is used when unset) | `https://pillar-be.vercel.app` / - |
 | `PILLAR_POLL_TIMEOUT_MS` | How long Pillar handoff tools wait for the browser step | `300000` |
 | `PILLAR_DEFAULT_REFERRAL` | Referral wallet used by `pillar_create_wallet` when none is given | built-in |

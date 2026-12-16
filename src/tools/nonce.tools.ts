@@ -7,6 +7,7 @@
  * @see https://github.com/aibtcdev/aibtc-mcp-server/issues/413
  */
 
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
@@ -25,12 +26,21 @@ import {
   broadcastTransaction,
 } from "@stacks/transactions";
 import { getStacksNetwork, getExplorerTxUrl } from "../config/networks.js";
+import { stacksNodeClient } from "../utils/stacks-node.js";
 import { resolveDefaultFee } from "../utils/fee.js";
 import { getSpendLimiter, SpendLimitError } from "../services/spend-limiter.js";
 import { SPONSOR_ADDRESSES } from "../utils/relay-health.js";
 
-/** PoX burn address used as the recipient for gap-fill/RBF self-transfers. */
-const POX_BURN_ADDRESS = "SP000000000000000000002Q6VF78";
+/** A txid without its 0x prefix, for comparing ids from different sources. */
+function bareTxid(txid: string): string {
+  return txid.startsWith("0x") ? txid.slice(2) : txid;
+}
+
+/** The zero (burn) address, per network: a mainnet address is invalid on testnet. */
+const BURN_ADDRESS: Record<"mainnet" | "testnet", string> = {
+  mainnet: "SP000000000000000000002Q6VF78",
+  testnet: "ST000000000000000000002AMW42",
+};
 
 /** Result of a single gap-fill broadcast attempt. */
 interface GapFillResult {
@@ -101,7 +111,7 @@ async function broadcastGapFill(
   let transaction;
   try {
     transaction = await makeSTXTokenTransfer({
-      recipient: POX_BURN_ADDRESS,
+      recipient: BURN_ADDRESS[NETWORK],
       amount: 1n,
       senderKey: privateKey,
       network: networkName,
@@ -119,6 +129,7 @@ async function broadcastGapFill(
   const broadcastResponse = await broadcastTransaction({
     transaction,
     network: networkName,
+    client: await stacksNodeClient(NETWORK),
   });
 
   if ("error" in broadcastResponse) {
@@ -192,8 +203,7 @@ Returns:
         const [localState, nonceInfo] = await Promise.all([
           getAddressState(address),
           getHiroApi(NETWORK)
-            .getNonceInfo(address)
-            .catch(() => null),
+            .getNonceInfo(address),
         ]);
 
         const issues: string[] = [];
@@ -230,21 +240,13 @@ Returns:
         }
 
         // Build chain status
-        const chain = nonceInfo
-          ? {
-              possibleNextNonce: nonceInfo.possible_next_nonce,
-              lastExecutedNonce: nonceInfo.last_executed_tx_nonce,
-              lastMempoolNonce: nonceInfo.last_mempool_tx_nonce,
-              missingNonces: nonceInfo.detected_missing_nonces ?? [],
-              mempoolNonces: nonceInfo.detected_mempool_nonces ?? [],
-            }
-          : null;
-
-        if (!chain) {
-          issues.push(
-            "Could not fetch chain nonce info from Hiro API. The API may be temporarily unavailable."
-          );
-        }
+        const chain = {
+          possibleNextNonce: nonceInfo.possible_next_nonce,
+          lastExecutedNonce: nonceInfo.last_executed_tx_nonce,
+          lastMempoolNonce: nonceInfo.last_mempool_tx_nonce,
+          missingNonces: nonceInfo.detected_missing_nonces ?? [],
+          mempoolNonces: nonceInfo.detected_mempool_nonces ?? [],
+        };
 
         // Cross-check local vs chain
         if (localState && chain) {
@@ -319,7 +321,7 @@ Only use this after confirming the gap persists via nonce_health.
 When transactions are pending but a gap exists in the nonce sequence (e.g., nonces
 5 and 7 are pending but 6 is missing), the Stacks mempool will not process nonces
 7+ until 6 is filled. This tool fills the gap with a 1 micro-STX transfer to the
-PoX burn address.
+burn (zero) address.
 
 Use nonce_health first to identify gaps, then call this tool for each missing nonce.
 
@@ -352,7 +354,7 @@ Requires the wallet to be unlocked. The fee is auto-estimated.`,
           fee,
         );
 
-        if (result.status === "failed") {
+        if (result.status === "failed" || !result.txid) {
           return createJsonErrorResponse({
             success: false,
             nonce,
@@ -360,11 +362,8 @@ Requires the wallet to be unlocked. The fee is auto-estimated.`,
           });
         }
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.txid, {
           nonce,
-          txid: result.txid,
-          explorer: result.explorer,
           message: `Gap-fill transaction sent at nonce ${nonce}. txid: ${result.txid}`,
         });
       } catch (error) {
@@ -457,14 +456,15 @@ Returns structured JSON with pendingSlots, sponsorMissingNonces, and summary cou
           // Fetch sponsor mempool txs and nonce gaps in parallel
           const [sponsorMempoolResult, sponsorNonceInfo] = await Promise.all([
             hiroApi
-              .getMempoolTransactions({ sender_address: sponsorAddress, limit: 200 })
-              .catch(() => null),
-            hiroApi.getNonceInfo(sponsorAddress).catch(() => null),
+              .getMempoolTransactions({ sponsor_address: sponsorAddress, limit: 200 }),
+            hiroApi.getNonceInfo(sponsorAddress),
           ]);
 
           if (sponsorMempoolResult) {
             for (const tx of sponsorMempoolResult.results) {
-              sponsorMempoolIndex.set(tx.tx_id, {
+              // Keyed without 0x: Hiro returns 0x-prefixed ids, the local
+              // tracker stores the broadcast txid without it.
+              sponsorMempoolIndex.set(bareTxid(tx.tx_id), {
                 nonce: tx.nonce,
                 sponsor_nonce: tx.sponsor_nonce,
                 fee_rate: tx.fee_rate ?? "unknown",
@@ -509,7 +509,7 @@ Returns structured JSON with pendingSlots, sponsorMissingNonces, and summary cou
           const candidates: typeof pendingSlots[0]["candidates"] = [];
 
           for (const entry of entries) {
-            const sponsorTx = sponsorMempoolIndex.get(entry.txid);
+            const sponsorTx = sponsorMempoolIndex.get(bareTxid(entry.txid));
             const inSponsorMempool = !!sponsorTx;
             const isSponsored = inSponsorMempool ? (sponsorTx!.sponsored || sponsorTx!.sponsor_nonce !== undefined) : false;
 
@@ -579,8 +579,9 @@ Handles 90% of stuck-tx cases automatically:
 1. Fetches current nonce state from Hiro API (gaps, mempool)
 2. In dryRun mode: shows what would happen without broadcasting
 3. In execute mode (dryRun=false):
-   - Fills every gap with a 1 uSTX self-transfer to the PoX burn address
-   - Optionally RBF-bumps the chain head (lowest non-gap pending tx) to kick off processing
+   - Fills every gap with a 1 uSTX self-transfer to the burn (zero) address
+   - Optionally RBF-bumps the chain head (lowest non-gap pending tx) to kick off processing:
+     the same transfer (recipient, amount, memo) rebuilt at a higher fee
 
 RBF bump behavior:
 - Token-transfer txs: rebuilt at same nonce with fee * feeMultiplier and rebroadcast
@@ -705,8 +706,7 @@ Returns:
           if (bumpHead && chainHeadNonce !== undefined) {
             // Find the chain head tx to inspect its type
             const mempoolResult = await getHiroApi(NETWORK)
-              .getMempoolTransactions({ sender_address: address, limit: 50 })
-              .catch(() => null);
+              .getMempoolTransactions({ sender_address: address, limit: 50 });
 
             const headTx = mempoolResult?.results.find((tx) => tx.nonce === chainHeadNonce);
 
@@ -727,8 +727,7 @@ Returns:
             } else {
               // Fetch the full tx for tx_type
               const fullTx = await getHiroApi(NETWORK)
-                .getTransaction(headTx.tx_id)
-                .catch(() => null);
+                .getTransaction(headTx.tx_id);
               if (fullTx?.tx_type === "token_transfer") {
                 const bump = rbfFee(headTx.fee_rate, feeMultiplier ?? 1.5);
                 if ("error" in bump) {
@@ -817,8 +816,7 @@ Returns:
         // RBF bump chain head
         if (bumpHead && chainHeadNonce !== undefined && !spendLimitStop) {
           const mempoolResult = await getHiroApi(NETWORK)
-            .getMempoolTransactions({ sender_address: address, limit: 50 })
-            .catch(() => null);
+            .getMempoolTransactions({ sender_address: address, limit: 50 });
 
           const headTx = mempoolResult?.results.find(
             (tx) => tx.nonce === chainHeadNonce
@@ -840,32 +838,39 @@ Returns:
             });
           } else {
             const fullTx = await getHiroApi(NETWORK)
-              .getTransaction(headTx.tx_id)
-              .catch(() => null);
+              .getTransaction(headTx.tx_id);
 
             if (fullTx?.tx_type === "token_transfer") {
               try {
+                const original = fullTx.token_transfer;
+                if (!original) {
+                  throw new Error(`Hiro returned no token_transfer details for ${headTx.tx_id}`);
+                }
                 const bump = rbfFee(headTx.fee_rate, feeMultiplier ?? 1.5);
                 if ("error" in bump) throw new Error(bump.error);
                 const newFee = bump.fee;
 
-                // Safety rail: the replacement's 1 uSTX plus its whole fee is
-                // what leaves the wallet if it lands, so book it before signing.
+                // The replacement is the same transfer (recipient, amount, memo)
+                // at a higher fee, so only one of the two can land. The amount
+                // was booked when the original was sent; book the new fee.
                 // A refusal throws into the catch below and is reported as failed.
                 const limiter = getSpendLimiter();
                 const reservation = await limiter.reserve(
-                  [{ unit: "ustx", amount: 1n + BigInt(newFee) }],
+                  [{ unit: "ustx", amount: BigInt(newFee) }],
                   walletAccount!.address
                 );
+                const rawMemo = original.memo?.hex ?? "";
+                const memoHex = rawMemo.startsWith("0x") ? rawMemo.slice(2) : rawMemo;
+                const memo = Buffer.from(memoHex, "hex").toString("utf8").split("\0").join("");
 
                 let rbfTx;
                 try {
                   rbfTx = await makeSTXTokenTransfer({
-                    recipient: POX_BURN_ADDRESS,
-                    amount: 1n,
+                    recipient: original.recipient,
+                    amount: BigInt(original.amount),
                     senderKey: walletAccount!.privateKey,
                     network: getStacksNetwork(NETWORK),
-                    memo: `rbf-bump:${chainHeadNonce}`,
+                    memo,
                     nonce: BigInt(chainHeadNonce),
                     fee: BigInt(newFee),
                   });
@@ -877,6 +882,7 @@ Returns:
                 const rbfBroadcast = await broadcastTransaction({
                   transaction: rbfTx,
                   network: getStacksNetwork(NETWORK),
+                  client: await stacksNodeClient(NETWORK),
                 });
 
                 if ("error" in rbfBroadcast) {

@@ -1,9 +1,9 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getAlexDexService } from "../services/alex.service.js";
 import { getZestProtocolService } from "../services/zest.service.js";
-import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
 export function registerDefiTools(server: McpServer): void {
@@ -24,7 +24,7 @@ Note: ALEX DEX is only available on mainnet.`,
       inputSchema: z.object({
         tokenX: z.string().describe("Input token contract ID"),
         tokenY: z.string().describe("Output token contract ID"),
-        amountIn: z.string().describe("Amount of tokenX to swap (in smallest units)"),
+        amountIn: z.string().describe("Amount of tokenX to swap, in its smallest units (micro-STX for STX)"),
       }),
     },
     async ({ tokenX, tokenY, amountIn }) => {
@@ -74,7 +74,7 @@ Note: ALEX DEX is only available on mainnet.`,
       inputSchema: z.object({
         tokenX: z.string().describe("Input token contract ID"),
         tokenY: z.string().describe("Output token contract ID"),
-        amountIn: z.string().describe("Amount of tokenX to swap (in smallest units)"),
+        amountIn: z.string().describe("Amount of tokenX to swap, in its smallest units (micro-STX for STX)"),
         minAmountOut: z
           .string()
           .optional()
@@ -101,9 +101,7 @@ Note: ALEX DEX is only available on mainnet.`,
           BigInt(minAmountOut || "0")
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           swap: {
             tokenIn: tokenX,
             tokenOut: tokenY,
@@ -111,7 +109,6 @@ Note: ALEX DEX is only available on mainnet.`,
             minAmountOut: minAmountOut || "0",
           },
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -143,12 +140,13 @@ Note: ALEX DEX is only available on mainnet.`,
         }
 
         const alexService = getAlexDexService(NETWORK);
-        const walletAddress = await getWalletAddress();
-        const poolInfo = await alexService.getPoolInfo(tokenX, tokenY, walletAddress);
+        const poolInfo = await alexService.getPoolInfo(tokenX, tokenY);
 
         if (!poolInfo) {
           return createJsonErrorResponse({
-            error: "Pool not found or no liquidity",
+            error:
+              "ALEX amm-pool-v2-01 returned (err u2001): no pool for this pair in this order at factor 1e8. " +
+              "Pools are keyed by token order; try tokenX and tokenY swapped, or see alex_list_pools.",
             tokenX,
             tokenY,
           });
@@ -215,14 +213,14 @@ Note: ALEX DEX is only available on mainnet.`,
   );
 
   // ==========================================================================
-  // Zest Protocol Tools (v0-4-market + v0-market-vault)
+  // Zest Protocol Tools (v0-8-market + v0-market-vault)
   // ==========================================================================
 
   // List available assets
   server.registerTool(
     "zest_list_assets",
     {
-      description: `List all supported assets on Zest Protocol (v0-4-market).
+      description: `List all supported assets on Zest Protocol (v0-8-market).
 
 Returns the list of assets that can be supplied, borrowed, or used as collateral.
 Each asset includes its symbol, name, and contract ID.
@@ -246,7 +244,7 @@ Note: Zest Protocol is only available on mainnet.`,
 
         return createJsonResponse({
           network: NETWORK,
-          version: "v0-4-market",
+          version: "v0-8-market",
           assetCount: assets.length,
           assets: assets.map((a) => ({
             symbol: a.symbol,
@@ -266,7 +264,7 @@ Note: Zest Protocol is only available on mainnet.`,
   server.registerTool(
     "zest_get_position",
     {
-      description: `Get user's lending position on Zest Protocol (v0-4-market).
+      description: `Get user's lending position on Zest Protocol (v0-8-market).
 
 Returns collateral, debt, health factor, and LTV data across all assets.
 The position query returns USD-denominated totals.
@@ -305,7 +303,7 @@ Note: Zest Protocol is only available on mainnet.`,
 
         return createJsonResponse({
           network: NETWORK,
-          version: "v0-4-market",
+          version: "v0-8-market",
           address: userAddress,
           position,
         });
@@ -319,7 +317,7 @@ Note: Zest Protocol is only available on mainnet.`,
   server.registerTool(
     "zest_supply",
     {
-      description: `Supply assets to Zest Protocol (v0-4-market).
+      description: `Supply assets to Zest Protocol (v0-8-market).
 
 Deposits assets and adds them as collateral in one atomic operation.
 The supplied assets earn yield AND provide borrowing power.
@@ -351,14 +349,11 @@ Note: Zest Protocol is only available on mainnet.`,
           BigInt(amount),
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "supply",
           asset: resolvedAsset,
           amount,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -370,7 +365,7 @@ Note: Zest Protocol is only available on mainnet.`,
   server.registerTool(
     "zest_withdraw",
     {
-      description: `Withdraw assets from Zest Protocol (v0-4-market).
+      description: `Withdraw assets from Zest Protocol (v0-8-market).
 
 Removes collateral and redeems for underlying assets in one atomic operation.
 You can use the asset symbol (e.g., 'sBTC', 'USDC') or full contract ID.
@@ -395,61 +390,11 @@ Note: Amount is in zToken shares. Zest Protocol is only available on mainnet.`,
         const account = await getAccount();
         const result = await zestService.withdraw(account, resolvedAsset, BigInt(amount));
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "withdraw",
           asset: resolvedAsset,
           amount,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
-        });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
-  // Borrow from Zest v2
-  server.registerTool(
-    "zest_borrow",
-    {
-      description: `Borrow assets from Zest Protocol (v0-4-market).
-
-Borrows assets against your supplied collateral.
-Ensure you have sufficient collateral to maintain a healthy LTV.
-You can use the asset symbol (e.g., 'USDC', 'sBTC') or full contract ID.
-
-Three LTV tiers: ~75% (borrow limit), ~85% (partial liquidation), ~95% (full liquidation).
-
-Note: Zest Protocol is only available on mainnet.`,
-      inputSchema: z.object({
-        asset: z.string().describe("Asset symbol (e.g., 'sBTC', 'USDC') or full contract ID"),
-        amount: z.string().describe("Amount to borrow (in smallest units)"),
-      }),
-    },
-    async ({ asset, amount }) => {
-      try {
-        if (NETWORK !== "mainnet") {
-          return createJsonErrorResponse({
-            error: "Zest Protocol is only available on mainnet",
-            network: NETWORK,
-          });
-        }
-
-        const zestService = getZestProtocolService(NETWORK);
-        const resolvedAsset = await zestService.resolveAsset(asset);
-        const account = await getAccount();
-        const result = await zestService.borrow(account, resolvedAsset, BigInt(amount));
-
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          action: "borrow",
-          asset: resolvedAsset,
-          amount,
-          network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -489,14 +434,11 @@ Mainnet only.`,
         const account = await getAccount();
         const result = await zestService.enableCollateral(account, resolvedAsset, BigInt(amount));
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "enable_collateral",
           asset: resolvedAsset,
           amount,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -508,7 +450,7 @@ Mainnet only.`,
   server.registerTool(
     "zest_repay",
     {
-      description: `Repay borrowed assets to Zest Protocol (v0-4-market).
+      description: `Repay borrowed assets to Zest Protocol (v0-8-market).
 
 Repays borrowed assets plus accrued interest.
 You can use the asset symbol (e.g., 'USDC', 'sBTC') or full contract ID.
@@ -542,15 +484,12 @@ Note: Zest Protocol is only available on mainnet.`,
           onBehalfOf
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "repay",
           asset: resolvedAsset,
           amount,
           onBehalfOf: onBehalfOf || account.address,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

@@ -10,7 +10,7 @@ import {
   type VerifiedEvent,
 } from "nostr-tools/pure";
 import * as nip19 from "nostr-tools/nip19";
-import { SimplePool } from "nostr-tools/pool";
+import { SimplePool, useWebSocketImplementation } from "nostr-tools/pool";
 import type { Filter } from "nostr-tools/filter";
 
 // ---------------------------------------------------------------------------
@@ -47,10 +47,23 @@ function resolveHexPubkey(input: string): string {
   return input;
 }
 
-function createPool(): SimplePool {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (globalThis as any).WebSocket = WebSocket;
+useWebSocketImplementation(WebSocket);
+
+export function createPool(): SimplePool {
+  // nostr-tools defaults to Node's built-in WebSocket, which recurses until
+  // the stack overflows when a relay connection fails, crashing the server.
+  // The ws package (set below with useWebSocketImplementation) handles it.
   return new SimplePool();
+}
+
+/** Run with a relay pool, closing its connections even when the call throws. */
+async function withPool<T>(relays: string[], fn: (pool: SimplePool) => Promise<T>): Promise<T> {
+  const pool = createPool();
+  try {
+    return await fn(pool);
+  } finally {
+    pool.close(relays);
+  }
 }
 
 async function publishToRelays(
@@ -78,20 +91,39 @@ async function publishToRelays(
   return results;
 }
 
-async function queryRelays(
+export async function queryRelays(
   pool: SimplePool,
   relays: string[],
   filter: Filter
-): Promise<VerifiedEvent[]> {
-  return Promise.race([
-    pool.querySync(relays, filter) as Promise<VerifiedEvent[]>,
-    new Promise<VerifiedEvent[]>((_, reject) =>
-      setTimeout(
-        () => reject(new Error("query timeout")),
-        WS_TIMEOUT_MS * 2
-      )
-    ),
-  ]);
+): Promise<{ events: VerifiedEvent[]; unreachable: string[] }> {
+  // Connect first, so a relay that cannot be reached is reported rather
+  // than read as "no events".
+  const connections = await Promise.allSettled(
+    relays.map((url) => pool.ensureRelay(url, { connectionTimeout: WS_TIMEOUT_MS }))
+  );
+  const unreachable = relays.flatMap((url, i) => {
+    const c = connections[i];
+    return c.status === "rejected" ? [`${url}: ${c.reason instanceof Error ? c.reason.message : String(c.reason)}`] : [];
+  });
+  const live = relays.filter((_, i) => connections[i].status === "fulfilled");
+  if (live.length === 0) {
+    throw new Error(`No Nostr relay could be reached: ${unreachable.join("; ")}`);
+  }
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    const events = await Promise.race([
+      pool.querySync(live, filter) as Promise<VerifiedEvent[]>,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`No answer from ${live.join(", ")} within ${(WS_TIMEOUT_MS * 2) / 1000} s`)),
+          WS_TIMEOUT_MS * 2
+        );
+      }),
+    ]);
+    return { events, unreachable };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -170,9 +202,7 @@ export function registerNostrTools(server: McpServer): void {
         };
 
         const event = finalizeEvent(template, sk);
-        const pool = createPool();
-        const publishResults = await publishToRelays(pool, event, targetRelays);
-        pool.close(targetRelays);
+        const publishResults = await withPool(targetRelays, (pool) => publishToRelays(pool, event, targetRelays));
 
         return createJsonResponse({
           eventId: event.id,
@@ -218,7 +248,6 @@ export function registerNostrTools(server: McpServer): void {
     },
     async ({ pubkey, limit, relay }) => {
       try {
-        const pool = createPool();
         const targetRelays = relay ? [relay] : DEFAULT_RELAYS;
         const queryLimit = limit ?? 20;
 
@@ -231,8 +260,7 @@ export function registerNostrTools(server: McpServer): void {
           filter.authors = [resolveHexPubkey(pubkey)];
         }
 
-        const events = await queryRelays(pool, targetRelays, filter);
-        pool.close(targetRelays);
+        const { events, unreachable } = await withPool(targetRelays, (pool) => queryRelays(pool, targetRelays, filter));
 
         // Sort descending by created_at
         const sorted = events
@@ -248,6 +276,7 @@ export function registerNostrTools(server: McpServer): void {
           }));
 
         return createJsonResponse({
+            ...(unreachable.length > 0 ? { unreachableRelays: unreachable } : {}),
           count: sorted.length,
           events: sorted,
         });
@@ -288,7 +317,6 @@ export function registerNostrTools(server: McpServer): void {
     },
     async ({ tags, limit, relay }) => {
       try {
-        const pool = createPool();
         const targetRelays = relay ? [relay] : DEFAULT_RELAYS;
         const queryLimit = limit ?? 20;
 
@@ -303,8 +331,7 @@ export function registerNostrTools(server: McpServer): void {
           limit: queryLimit,
         };
 
-        const events = await queryRelays(pool, targetRelays, filter);
-        pool.close(targetRelays);
+        const { events, unreachable } = await withPool(targetRelays, (pool) => queryRelays(pool, targetRelays, filter));
 
         const sorted = events
           .sort((a, b) => b.created_at - a.created_at)
@@ -319,6 +346,7 @@ export function registerNostrTools(server: McpServer): void {
           }));
 
         return createJsonResponse({
+            ...(unreachable.length > 0 ? { unreachableRelays: unreachable } : {}),
           searchTags: tagList,
           count: sorted.length,
           events: sorted,
@@ -351,7 +379,6 @@ export function registerNostrTools(server: McpServer): void {
     },
     async ({ pubkey, relay }) => {
       try {
-        const pool = createPool();
         const targetRelays = relay ? [relay] : DEFAULT_RELAYS;
         const hexPubkey = resolveHexPubkey(pubkey);
 
@@ -361,11 +388,11 @@ export function registerNostrTools(server: McpServer): void {
           limit: 1,
         };
 
-        const events = await queryRelays(pool, targetRelays, filter);
-        pool.close(targetRelays);
+        const { events, unreachable } = await withPool(targetRelays, (pool) => queryRelays(pool, targetRelays, filter));
 
         if (events.length === 0) {
           return createJsonResponse({
+            ...(unreachable.length > 0 ? { unreachableRelays: unreachable } : {}),
             pubkey: hexPubkey,
             npub: nip19.npubEncode(hexPubkey),
             found: false,
@@ -384,6 +411,7 @@ export function registerNostrTools(server: McpServer): void {
         }
 
         return createJsonResponse({
+            ...(unreachable.length > 0 ? { unreachableRelays: unreachable } : {}),
           pubkey: hexPubkey,
           npub: nip19.npubEncode(hexPubkey),
           found: true,
@@ -435,22 +463,34 @@ export function registerNostrTools(server: McpServer): void {
       try {
         const { sk, pubkey } = deriveNostrKeys();
         const targetRelays = relays && relays.length > 0 ? relays : DEFAULT_RELAYS;
-        const pool = createPool();
 
         // Fetch existing profile to preserve fields
+        // A kind-0 event replaces the whole profile, so publishing without the current
+        // fields would erase them: a failed read stops here.
         let existingProfile: Record<string, unknown> = {};
+        let existing: VerifiedEvent[];
         try {
-          const existing = await queryRelays(pool, targetRelays, {
+          existing = (await withPool(targetRelays, (pool) => queryRelays(pool, targetRelays, {
             kinds: [0],
             authors: [pubkey],
             limit: 1,
-          });
-          if (existing.length > 0) {
-            const latest = existing.sort((a, b) => b.created_at - a.created_at)[0];
+          }))).events;
+        } catch (error) {
+          throw new Error(
+            `Could not read the current Nostr profile from ${targetRelays.join(", ")}: ` +
+              `${error instanceof Error ? error.message : String(error)}. Not publishing, since that would replace it with only the new fields.`
+          );
+        }
+        if (existing.length > 0) {
+          const latest = existing.sort((a, b) => b.created_at - a.created_at)[0];
+          try {
             existingProfile = JSON.parse(latest.content) as Record<string, unknown>;
+          } catch (error) {
+            throw new Error(
+              `The current Nostr profile (event ${latest.id}) is not valid JSON ` +
+                `(${error instanceof Error ? error.message : String(error)}). Not publishing, since that would replace it with only the new fields.`
+            );
           }
-        } catch {
-          // Ignore fetch errors — publish with just the new fields
         }
 
         // Merge: only override fields that were explicitly provided
@@ -472,8 +512,7 @@ export function registerNostrTools(server: McpServer): void {
         };
 
         const event = finalizeEvent(template, sk);
-        const publishResults = await publishToRelays(pool, event, targetRelays);
-        pool.close(targetRelays);
+        const publishResults = await withPool(targetRelays, (pool) => publishToRelays(pool, event, targetRelays));
 
         return createJsonResponse({
           eventId: event.id,

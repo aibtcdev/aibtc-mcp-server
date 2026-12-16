@@ -18,7 +18,6 @@
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
   // Wallet
   "get_wallet_info",
-  "wallet_status",
   "wallet_create",
   "wallet_import",
   "wallet_unlock",
@@ -27,7 +26,6 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   // Balances
   "get_stx_balance",
   "get_btc_balance",
-  "sbtc_get_balance",
   "get_token_balance",
   // Move funds
   "transfer_stx",
@@ -69,13 +67,13 @@ export const TOOL_GROUPS = {
   stacking: "PoX stacking, StackSpot, Dual Stacking history (ended)",
   defi: "ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics",
   pillar: "Pillar smart wallet",
-  ordinals: "Inscriptions, runes, PSBT, ordinals marketplace/P2P, taproot multisig",
+  ordinals: "Inscriptions, runes, PSBT, taproot multisig",
   bns: "BNS names",
   identity: "ERC-8004 identity and reputation, message signing",
   social: "Nostr, AIBTC inbox",
   earn: "Bounty board (create, accept, pay, team entries, my views)",
   legion: "AIBTC News Legion, At Stake side legions (El Salvador)",
-  markets: "Stacks prediction market, At Stake market",
+  markets: "At Stake market",
   dev: "Scaffolding, OpenRouter, settings, inference marketplace, arXiv",
 } as const;
 

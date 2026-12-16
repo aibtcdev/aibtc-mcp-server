@@ -22,7 +22,7 @@ const mockPayInvoice = vi.fn();
 let providerLocked = false;
 vi.mock("../../src/services/lightning-manager.js", () => ({
   getLightningManager: () => ({
-    getProvider: () => (providerLocked ? null : { payInvoice: mockPayInvoice }),
+    getProvider: () => (providerLocked ? null : { payInvoice: mockPayInvoice, getBalance: async () => ({ balanceSats: 1000 }) }),
   }),
 }));
 
@@ -104,9 +104,10 @@ describe("lightning_pay_invoice spending limit (#572)", () => {
 
     expect(body.success).toBe(true);
     expect(body.amountSats).toBe(2500);
-    // reserve() ran with the decoded amount and the active Stacks address.
+    // reserve() ran with the decoded amount plus the default 10-sat routing-fee
+    // cap, and the active Stacks address.
     expect(mockReserve).toHaveBeenCalledWith(
-      [{ unit: "sats", amount: 2500n }],
+      [{ unit: "sats", amount: 2510n }],
       "SP000000000000000000002Q6VF78"
     );
     // It ran before payInvoice, and the paid spend is not given back.
@@ -172,7 +173,7 @@ describe("lightning_pay_invoice spending limit (#572)", () => {
     const body = parse(res);
 
     expect(body.success).toBe(true);
-    expect(mockReserve).toHaveBeenCalledWith([{ unit: "sats", amount: 1000n }], "__lightning__");
+    expect(mockReserve).toHaveBeenCalledWith([{ unit: "sats", amount: 1010n }], "__lightning__");
   });
 
   it("errors clearly when the Lightning wallet is locked", async () => {

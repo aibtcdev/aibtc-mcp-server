@@ -7,7 +7,9 @@ import {
   scaffoldAIProject,
   type EndpointConfig,
   type AIEndpointConfig,
+  getEndpointAmount,
 } from "../services/scaffold.service.js";
+import { getSponsorRelayUrl } from "../config/sponsor.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletAddress } from "../services/x402.service.js";
 
@@ -172,13 +174,12 @@ npm run dev
           endpoints: endpoints as EndpointConfig[],
           recipientAddress: finalRecipientAddress,
           network: network || "mainnet",
-          relayUrl: relayUrl || "https://x402-relay.aibtc.com",
+          relayUrl: relayUrl || getSponsorRelayUrl(network || "mainnet"),
         });
 
         const responseEndpoints = endpoints.map((ep) => {
-          const cost = ep.tier
-            ? `tier: ${ep.tier}`
-            : `${ep.amount || "0.001"} ${ep.tokenType}`;
+          const amount = `${getEndpointAmount(ep as EndpointConfig)} ${ep.tokenType}`;
+          const cost = ep.tier ? `${amount} (tier: ${ep.tier})` : amount;
           return {
             path: ep.path,
             method: ep.method,
@@ -265,7 +266,7 @@ npm run dev
               model: z
                 .string()
                 .optional()
-                .describe("OpenRouter model (e.g., 'anthropic/claude-3-haiku')"),
+                .describe("OpenRouter model (e.g., 'anthropic/claude-haiku-5.5')"),
               systemPrompt: z
                 .string()
                 .optional()
@@ -292,8 +293,8 @@ npm run dev
         defaultModel: z
           .string()
           .optional()
-          .default("anthropic/claude-3-haiku")
-          .describe("Default OpenRouter model for all endpoints (default: anthropic/claude-3-haiku)"),
+          .default("anthropic/claude-haiku-5.5")
+          .describe("Default OpenRouter model for all endpoints (default: anthropic/claude-haiku-5.5)"),
       }),
     },
     async ({
@@ -319,8 +320,8 @@ npm run dev
           endpoints: endpoints as AIEndpointConfig[],
           recipientAddress: finalRecipientAddress,
           network: network || "mainnet",
-          relayUrl: relayUrl || "https://x402-relay.aibtc.com",
-          defaultModel: defaultModel || "anthropic/claude-3-haiku",
+          relayUrl: relayUrl || getSponsorRelayUrl(network || "mainnet"),
+          defaultModel: defaultModel || "anthropic/claude-haiku-5.5",
         });
 
         return createJsonResponse({
@@ -333,7 +334,7 @@ npm run dev
           endpoints: endpoints.map((ep) => ({
             path: ep.path,
             aiType: ep.aiType,
-            model: ep.model || defaultModel || "anthropic/claude-3-haiku",
+            model: ep.model || defaultModel || "anthropic/claude-haiku-5.5",
             cost: `${ep.amount} ${ep.tokenType}`,
           })),
         });

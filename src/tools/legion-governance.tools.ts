@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
@@ -128,10 +129,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
         const wasMember = num(weightBefore) >= params.minWeightToAct;
         const willBeMember = weightAfter >= params.minWeightToAct;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           address: account.address,
           contributedSats: sats,
           expectedWeightMinted: quotedWeight,
@@ -153,7 +151,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
                 `legion reaches ${membership.membersToActivate} members (u441).`
             : `You will still be below minWeightToAct (${params.minWeightToAct}) — contribute ` +
               `more to vote or propose.`,
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -247,10 +245,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           from: account.address,
           sponsoredSats: sats,
           name,
@@ -264,7 +259,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           note:
             "How long a sponsor badge shows is decided off-chain by the reader at " +
             `${LEGION_SITE_URL}, not by the contract.`,
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -354,10 +349,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
         const votingOpensAt = clock.height + params.voteDelay;
         const voteEnd = votingOpensAt + params.voteWindow;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           proposer: account.address,
           link: normalizedLink,
           inscriptionId: inscriptionIdFromLink(normalizedLink),
@@ -383,7 +375,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
               `you cannot vote for your own piece, so that weight must come from others`,
             "Someone must call legion_conclude inside the conclude window or the piece expires and pays nobody",
           ],
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -507,10 +499,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
         const yesAfter = support ? story.yesWeight + num(weight) : story.yesWeight;
         const yesNeeded = story.payout * params.yesMultiple;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           proposalId,
           era: LIVE_ERA.version,
           support,
@@ -524,7 +513,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           yesWeightNeeded: yesNeeded,
           yesWeightMet: yesAfter >= yesNeeded,
           note: "One vote per principal — this cannot be changed or withdrawn.",
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -612,10 +601,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           proposalId,
           concludedBy: account.address,
           network: LEGION_NETWORK,
@@ -634,7 +620,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           note:
             "Expected outcome is computed from the tally as of now with the contract's own " +
             "decision order; the chain decides for real at the block that mines this tx.",
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }

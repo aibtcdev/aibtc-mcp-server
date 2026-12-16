@@ -20,9 +20,10 @@
  * - reputation_approve_client    - Approve a client with index limit
  */
 
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
+import { NETWORK } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { Erc8004Service } from "../services/erc8004.service.js";
@@ -91,23 +92,28 @@ export function registerReputationTools(server: McpServer): void {
     "reputation_read_feedback",
     {
       description:
-        "Read a specific feedback entry for an agent by index from the ERC-8004 reputation registry. " +
-        "Returns client address, value, decimals, tags, and timestamp. " +
+        "Read a specific feedback entry for an agent from the ERC-8004 reputation registry. " +
+        "On v2 contracts, feedback indexes are 1-based per client; pass `client` for a direct " +
+        "on-chain lookup, or omit `client` to scan all feedback for that index. " +
         "No wallet required.",
       inputSchema: z.object({
         agentId: z.number().int().min(0).describe("Agent ID to read feedback for"),
-        index: z.number().int().min(0).describe("Feedback index to read"),
+        client: stacksAddressSchema
+          .optional()
+          .describe("Client Stacks address that submitted the feedback (recommended for v2 lookups)"),
+        index: z.number().int().min(0).describe("Feedback index to read (1-based per client on v2)"),
       }),
     },
-    async ({ agentId, index }) => {
+    async ({ agentId, client, index }) => {
       try {
         const callerAddress = getCallerAddress();
-        const feedback = await service.getFeedback(agentId, index, callerAddress);
+        const feedback = await service.getFeedback(agentId, index, callerAddress, client);
 
         if (!feedback) {
           return createJsonErrorResponse({
             success: false,
             agentId,
+            ...(client ? { client } : {}),
             index,
             message: "Feedback entry not found",
             network: NETWORK,
@@ -124,7 +130,8 @@ export function registerReputationTools(server: McpServer): void {
           wadValue: feedback.wadValue,
           tag1: feedback.tag1 || "(none)",
           tag2: feedback.tag2 || "(none)",
-          timestamp: feedback.timestamp,
+          ...(feedback.isRevoked !== undefined ? { revoked: feedback.isRevoked } : {}),
+          ...(feedback.timestamp !== undefined ? { timestamp: feedback.timestamp } : {}),
           network: NETWORK,
         });
       } catch (error) {
@@ -138,10 +145,8 @@ export function registerReputationTools(server: McpServer): void {
     "reputation_read_all_feedback",
     {
       description:
-        "Read all feedback entries for an agent with optional tag filtering and pagination. " +
-        "Returns up to 20 entries per page. Pass nextCursor from the previous response to page. " +
-        "WARNING: Uses one RPC call per entry (N+1 pattern) — avoid calling for agents with " +
-        "large feedback sets without using cursor-based pagination. " +
+        "Read all feedback entries for an agent with optional tag filtering and on-chain pagination. " +
+        "Returns up to 14 entries per page in a single contract read. Pass nextCursor from the previous response to page. " +
         "No wallet required.",
       inputSchema: z.object({
         agentId: z.number().int().min(0).describe("Agent ID to read all feedback for"),
@@ -385,15 +390,12 @@ export function registerReputationTools(server: McpServer): void {
           sponsored
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: "Feedback submitted successfully",
           agentId,
           value,
           valueDecimals,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -430,14 +432,11 @@ export function registerReputationTools(server: McpServer): void {
         const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.revokeFeedback(account, agentId, index, feeAmount, sponsored);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: "Feedback revocation submitted successfully",
           agentId,
           index,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -488,15 +487,12 @@ export function registerReputationTools(server: McpServer): void {
           sponsored
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: "Response appended successfully",
           agentId,
           client,
           index,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -545,15 +541,12 @@ export function registerReputationTools(server: McpServer): void {
           sponsored
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: "Client approved successfully",
           agentId,
           client,
           indexLimit,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

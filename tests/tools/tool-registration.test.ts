@@ -111,7 +111,7 @@ describe("tool registration smoke test", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     registerAllTools(server as any, ALL_TOOLS);
 
-    const sbtcTools = ["sbtc_get_balance"];
+    const sbtcTools = ["sbtc_transfer", "sbtc_initiate_withdrawal", "sbtc_withdrawal_status"];
     for (const name of sbtcTools) {
       expect(tools.has(name), `expected sBTC tool '${name}' to be registered`).toBe(true);
     }
