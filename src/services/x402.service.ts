@@ -26,7 +26,7 @@ import type { Account } from "../transactions/builder.js";
 import { getNextNonce } from "../transactions/builder.js";
 import { recordNonceUsed } from "./nonce-tracker.js";
 import { getWalletManager } from "./wallet-manager.js";
-import { getSpendLimiter, type SpendReservation } from "./spend-limiter.js";
+import { getSpendLimiter, SpendLimitError, type SpendReservation } from "./spend-limiter.js";
 import { getHiroApi } from "./hiro-api.js";
 import { getContracts, parseContractId } from "../config/contracts.js";
 import { resolveDefaultFee } from "../utils/fee.js";
@@ -193,6 +193,8 @@ export interface PaymentRequirements {
   account: Account;
   /** True when the endpoint advertised `extra.feePayer` or `extra.sponsored` — the relay pays the STX fee. */
   sponsored: boolean;
+  /** The selected payment requirement from the 402 `accepts` list. */
+  accepted?: PaymentRequirementsV2;
 }
 
 /**
@@ -315,6 +317,13 @@ function canonicalRequestUrl(config: unknown): string {
 class X402RetryError extends Error {
   constructor(readonly cause: unknown) {
     super("x402 paid request failed");
+  }
+}
+
+/** Carries a failure of the caller's onBeforePayment hook past the wrapper catch. */
+class X402BeforePaymentError extends Error {
+  constructor(readonly cause: unknown) {
+    super("x402 before-payment check failed");
   }
 }
 
@@ -834,14 +843,19 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         // Invoke pre-payment callback (e.g. balance check) before signing/broadcasting.
         // If the callback throws, the payment is aborted and the error propagates to the caller.
         if (options?.onBeforePayment) {
-          await options.onBeforePayment({
-            amount: selectedOption.amount,
-            asset: selectedOption.asset,
-            recipient: selectedOption.payTo,
-            network: paymentNetwork ?? acct.network,
-            account: acct,
-            sponsored,
-          });
+          try {
+            await options.onBeforePayment({
+              amount: selectedOption.amount,
+              asset: selectedOption.asset,
+              recipient: selectedOption.payTo,
+              network: paymentNetwork ?? acct.network,
+              account: acct,
+              sponsored,
+              accepted: selectedOption,
+            });
+          } catch (beforeError) {
+            throw new X402BeforePaymentError(beforeError);
+          }
         }
 
         // Clamped fee — do NOT let @stacks auto-estimate, since Hiro's
@@ -978,6 +992,8 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         // A failure of the paid request itself surfaces unchanged.
         if (paymentError instanceof X402RetryError) return Promise.reject(paymentError.cause);
         if (reservation) await getSpendLimiter().release(reservation);
+        if (paymentError instanceof X402BeforePaymentError) return Promise.reject(paymentError.cause);
+        if (paymentError instanceof SpendLimitError) return Promise.reject(paymentError);
         return Promise.reject(
           new Error(
             `x402 payment failed: ${paymentError instanceof Error ? paymentError.message : String(paymentError)}`

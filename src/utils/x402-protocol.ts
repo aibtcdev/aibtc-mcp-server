@@ -117,7 +117,7 @@ export const X402_HEADERS = {
 
 /**
  * Headers that carry a signed payment: the V2 header and the V1 `X-PAYMENT`
- * that x402-stacks' `wrapAxiosWithPayment` can send. Passed to axios'
+ * header. Passed to axios'
  * `sensitiveHeaders` so a redirect to another origin drops them
  * (follow-redirects only drops Authorization, Proxy-Authorization and Cookie).
  */

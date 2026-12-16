@@ -1,25 +1,57 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { SpendLimitError } from "../../src/services/spend-limiter.js";
 
 const mockReserve = vi.fn();
 const mockRelease = vi.fn();
+const mockGetNextNonce = vi.fn();
+const mockRecordNonceUsed = vi.fn();
 
-vi.mock("../../src/services/spend-limiter.js", () => ({
-  getSpendLimiter: () => ({ reserve: mockReserve, release: mockRelease }),
+vi.mock("../../src/services/spend-limiter.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/services/spend-limiter.js")>();
+  return {
+    ...actual,
+    getSpendLimiter: () => ({ reserve: mockReserve, release: mockRelease }),
+  };
+});
+
+vi.mock("../../src/transactions/builder.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/transactions/builder.js")>();
+  return {
+    ...actual,
+    getNextNonce: (...args: unknown[]) => mockGetNextNonce(...args),
+  };
+});
+
+vi.mock("../../src/services/nonce-tracker.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/services/nonce-tracker.js")>();
+  return {
+    ...actual,
+    recordNonceUsed: (...args: unknown[]) => mockRecordNonceUsed(...args),
+  };
+});
+
+vi.mock("../../src/utils/x402-sender-hold.js", () => ({
+  assertNoSenderHold: vi.fn(async () => {}),
+  recordSenderHold: vi.fn(),
 }));
 
 // Throwaway key: deterministic, never funded.
-vi.mock("../../src/services/x402.service.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/services/x402.service.js")>()),
-  getAccount: async () => ({
-    address: "SP3FBR2AGK5H9QBDH3EEN6DF8EK8JY7RX8QJ5SVTE",
-    privateKey: "edf9aee84d9b7abc145504dde6726c64f369d37ee34ded868fabd876c26570bc01",
-    network: "mainnet",
+vi.mock("../../src/services/wallet-manager.js", () => ({
+  getWalletManager: () => ({
+    isUnlocked: () => true,
+    getActiveAccount: () => ({
+      address: "SP3FBR2AGK5H9QBDH3EEN6DF8EK8JY7RX8QJ5SVTE",
+      privateKey: "edf9aee84d9b7abc145504dde6726c64f369d37ee34ded868fabd876c26570bc01",
+      network: "mainnet",
+    }),
   }),
 }));
 
-const { assertSameRequirement, postWithX402Payment } = await import("../../src/services/x402-post.js");
+const { postWithX402Payment, paymentWasSent } = await import(
+  "../../src/services/x402-post.js"
+);
 
 const SBTC = "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token";
 const PAY_TO = "SP2J6ZY48GV1EZ5V2V5RB9MP66SW86PYKKNRV9EJ7";
@@ -38,93 +70,176 @@ function requirement(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** A real HTTP endpoint that answers each request with the next 402 in `quotes`. */
-async function startEndpoint(quotes: Array<Record<string, unknown>>) {
+/** Local HTTP server that answers 402 on first POST and 200 once `payment-signature` is sent. */
+async function startEndpoint(options: {
+  free?: boolean;
+  quote?: Record<string, unknown>;
+}) {
   const seen: Array<{ paid: boolean }> = [];
   const server = http.createServer((req, res) => {
     req.resume();
     req.on("end", () => {
-      seen.push({ paid: req.headers["payment-signature"] !== undefined });
-      const quote = quotes[Math.min(seen.length - 1, quotes.length - 1)];
-      const body = { x402Version: 2, resource: { url: "http://local/paid" }, accepts: [quote] };
-      res.writeHead(402, { "payment-required": Buffer.from(JSON.stringify(body)).toString("base64") });
+      const paid = req.headers["payment-signature"] !== undefined;
+      seen.push({ paid });
+      if (options.free || paid) {
+        const settlement = {
+          success: true,
+          transaction: "0x" + "ab".repeat(32),
+          payer: "SP3FBR2AGK5H9QBDH3EEN6DF8EK8JY7RX8QJ5SVTE",
+          network: "stacks:1",
+        };
+        res.writeHead(200, {
+          "content-type": "application/json",
+          ...(paid && {
+            "payment-response": Buffer.from(JSON.stringify(settlement)).toString("base64"),
+          }),
+        });
+        res.end(JSON.stringify({ ok: true }));
+        return;
+      }
+      const body = {
+        x402Version: 2,
+        resource: { url: "http://local/paid" },
+        accepts: [options.quote ?? requirement()],
+      };
+      res.writeHead(402, {
+        "payment-required": Buffer.from(JSON.stringify(body)).toString("base64"),
+      });
       res.end("{}");
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/paid`;
-  return { url, seen, close: () => new Promise((resolve) => server.close(resolve)) };
+  return { url, seen, close: () => new Promise<void>((resolve) => server.close(() => resolve())) };
 }
 
-describe("assertSameRequirement", () => {
-  const probed = requirement() as never;
-
-  it("accepts the requirement the probe quoted", () => {
-    expect(() => assertSameRequirement(probed, requirement() as never)).not.toThrow();
-  });
-
-  it.each([
-    ["amount", { amount: "100000" }],
-    ["asset", { asset: "STX" }],
-    ["payTo", { payTo: FEE_PAYER }],
-    ["network", { network: "stacks:2147483648" }],
-    ["extra.feePayer", { extra: { feePayer: PAY_TO } }],
-  ])("refuses a changed %s", (field, change) => {
-    expect(() => assertSameRequirement(probed, requirement(change) as never)).toThrow(
-      new RegExp(`changed its payment request.*${field.replace(".", "\\.")}`)
-    );
-  });
-
-  it("refuses when the option is gone", () => {
-    expect(() => assertSameRequirement(probed, undefined)).toThrow(/no longer offers/);
+describe("paymentWasSent", () => {
+  it("detects payment-signature on error.config or error.cause.config", () => {
+    expect(paymentWasSent({ config: { headers: { "payment-signature": "abc" } } })).toBe(true);
+    expect(
+      paymentWasSent({ cause: { config: { headers: { "Payment-Signature": "abc" } } } })
+    ).toBe(true);
+    expect(paymentWasSent({ config: { headers: {} } })).toBe(false);
+    expect(paymentWasSent(new Error("network"))).toBe(false);
   });
 });
 
-describe("postWithX402Payment, sponsored path against a real endpoint", () => {
-  let endpoint: Awaited<ReturnType<typeof startEndpoint>>;
+describe("postWithX402Payment unified createApiClient path", () => {
+  let endpoint: Awaited<ReturnType<typeof startEndpoint>> | undefined;
 
   beforeEach(() => {
+    endpoint = undefined;
     mockReserve.mockReset().mockResolvedValue({ id: "reservation" });
     mockRelease.mockReset();
+    mockGetNextNonce.mockReset().mockResolvedValue(7n);
+    mockRecordNonceUsed.mockReset().mockResolvedValue(undefined);
   });
+
   afterEach(async () => {
-    await endpoint.close();
+    if (endpoint) await endpoint.close();
   });
 
-  const send = () =>
-    postWithX402Payment({ baseUrl: endpoint.url, url: endpoint.url, body: { hi: 1 }, toolName: "test" });
+  it("returns { paid: false } on a free 2xx response without reserving spend", async () => {
+    endpoint = await startEndpoint({ free: true });
+    const result = await postWithX402Payment({
+      baseUrl: endpoint.url,
+      url: endpoint.url,
+      body: { hi: 1 },
+      toolName: "test",
+    });
 
-  it("signs nothing when the paying request is quoted more than the probe was", async () => {
-    endpoint = await startEndpoint([requirement(), requirement({ amount: "100000" })]);
+    expect(result.paid).toBe(false);
+    if (!result.paid) {
+      expect(result.status).toBe(200);
+      expect(result.text).toContain('"ok":true');
+    }
+    expect(mockReserve).not.toHaveBeenCalled();
+    expect(endpoint.seen).toEqual([{ paid: false }]);
+  });
 
-    await expect(send()).rejects.toThrow(/changed its payment request.*amount.*Nothing was signed/);
+  it("handles a sponsored 402 in a single POST flow, calls beforePay once, and returns settlement", async () => {
+    const quote = requirement();
+    endpoint = await startEndpoint({ quote });
+    const beforePay = vi.fn(async () => {});
 
-    // Booked from the probe's quote, then given back: no payment left.
+    const result = await postWithX402Payment({
+      baseUrl: endpoint.url,
+      url: endpoint.url,
+      body: { hi: 1 },
+      toolName: "test",
+      beforePay,
+    });
+
+    expect(beforePay).toHaveBeenCalledOnce();
+    expect(beforePay).toHaveBeenCalledWith(quote, true);
     expect(mockReserve).toHaveBeenCalledWith(
       [{ unit: "sats", amount: 100n }],
       "SP3FBR2AGK5H9QBDH3EEN6DF8EK8JY7RX8QJ5SVTE"
     );
-    expect(mockRelease).toHaveBeenCalledOnce();
-    expect(endpoint.seen).toEqual([{ paid: false }, { paid: false }]);
+    expect(mockRelease).not.toHaveBeenCalled();
+    expect(endpoint.seen).toEqual([{ paid: false }, { paid: true }]);
+    expect(result.paid).toBe(true);
+    if (result.paid) {
+      expect(result.sponsored).toBe(true);
+      expect(result.accept).toEqual(quote);
+      expect(result.txid).toBe("0x" + "ab".repeat(32));
+      expect(result.payer).toBe("SP3FBR2AGK5H9QBDH3EEN6DF8EK8JY7RX8QJ5SVTE");
+    }
   });
 
-  it("signs nothing when the paying request names another recipient", async () => {
-    endpoint = await startEndpoint([requirement(), requirement({ payTo: FEE_PAYER })]);
-    await expect(send()).rejects.toThrow(/changed its payment request.*payTo/);
-    expect(endpoint.seen.some((request) => request.paid)).toBe(false);
+  it("aborts before reserving spend and preserves custom errors thrown by beforePay", async () => {
+    class CustomPrecheckError extends Error {}
+    endpoint = await startEndpoint({});
+
+    await expect(
+      postWithX402Payment({
+        baseUrl: endpoint.url,
+        url: endpoint.url,
+        body: { hi: 1 },
+        toolName: "test",
+        beforePay: async () => {
+          throw new CustomPrecheckError("insufficient balance");
+        },
+      })
+    ).rejects.toBeInstanceOf(CustomPrecheckError);
+
+    expect(mockReserve).not.toHaveBeenCalled();
+    expect(endpoint.seen).toEqual([{ paid: false }]);
   });
 
-  it("hands an unchanged quote on to the x402-stacks signer", async () => {
-    endpoint = await startEndpoint([requirement()]);
-    // The signer then asks the chain for a nonce, which tests/setup.ts blocks:
-    // reaching that error is the proof the check let the quote through.
-    await expect(send()).rejects.toThrow(/Payment signing failed/);
-    expect(mockRelease).toHaveBeenCalledOnce();
+  it("surfaces SpendLimitError unchanged and signs nothing", async () => {
+    endpoint = await startEndpoint({});
+    mockReserve.mockRejectedValueOnce(new SpendLimitError("limit reached", "sats", 100, 0, "day"));
+
+    await expect(
+      postWithX402Payment({
+        baseUrl: endpoint.url,
+        url: endpoint.url,
+        body: { hi: 1 },
+        toolName: "test",
+      })
+    ).rejects.toBeInstanceOf(SpendLimitError);
+
+    expect(endpoint.seen).toEqual([{ paid: false }]);
   });
 
-  it("refuses a sponsored quote in an asset the sats ledger cannot meter", async () => {
-    endpoint = await startEndpoint([requirement({ asset: "SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE.usdcx" })]);
-    await expect(send()).rejects.toThrow(/is not sBTC/);
+  it("refuses an unsupported asset before calling beforePay or reserve", async () => {
+    endpoint = await startEndpoint({
+      quote: requirement({ asset: "SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE.usdcx" }),
+    });
+    const beforePay = vi.fn(async () => {});
+
+    await expect(
+      postWithX402Payment({
+        baseUrl: endpoint.url,
+        url: endpoint.url,
+        body: { hi: 1 },
+        toolName: "test",
+        beforePay,
+      })
+    ).rejects.toThrow(/No payable asset offered/);
+
+    expect(beforePay).not.toHaveBeenCalled();
     expect(mockReserve).not.toHaveBeenCalled();
     expect(endpoint.seen).toEqual([{ paid: false }]);
   });
