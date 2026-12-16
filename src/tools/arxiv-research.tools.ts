@@ -24,7 +24,8 @@ import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 
 const ARXIV_API = "https://export.arxiv.org/api/query";
 // export.arxiv.org regularly takes over 30 s to answer a category query.
-const ARXIV_TIMEOUT_MS = 90_000;
+// Under the 60 s request timeout many MCP clients use.
+const ARXIV_TIMEOUT_MS = 50_000;
 const DEFAULT_CATEGORIES = ["cs.AI", "cs.CL", "cs.LG", "cs.MA"];
 const DEFAULT_MAX = 50;
 const DEFAULT_MIN_SCORE = 3;

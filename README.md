@@ -325,7 +325,7 @@ Claude: Done! Transaction broadcast: abc123...
 
 Both addresses are derived from the same recovery phrase, making it easy to manage both Layer 1 (Bitcoin) and Layer 2 (Stacks) assets.
 
-## Available Tools (390 total)
+## Available Tools (347 total)
 
 The tables below cover the main tools. The complete list, generated from the code, is [docs/TOOL_INDEX.md](docs/TOOL_INDEX.md).
 

@@ -4,7 +4,6 @@ import { z } from "zod";
 import { getAccount, NETWORK } from "../services/x402.service.js";
 import { transferStx, broadcastSignedTransaction, type TransferResult } from "../transactions/builder.js";
 import { sponsoredStxTransfer } from "../transactions/sponsor-builder.js";
-import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 import { sponsoredSchema } from "./schemas.js";
 

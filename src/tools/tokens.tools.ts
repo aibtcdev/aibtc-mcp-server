@@ -3,7 +3,6 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getTokensService } from "../services/tokens.service.js";
-import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 
 export function registerTokenTools(server: McpServer): void {

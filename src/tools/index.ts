@@ -238,8 +238,6 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Runes (Bitcoin-native fungible tokens — list, query, holders, activity, balances)
   inGroup("ordinals", registerRunesTools);
 
-  // Inbox (deprecated — redirects to send_inbox_message_direct)
-
   // Inbox direct x402 (non-sponsored — sender pays own STX gas, no relay)
   inGroup("social", registerInboxX402Tools);
 

@@ -356,7 +356,6 @@ Requires the wallet to be unlocked. The fee is auto-estimated.`,
 
         return await confirmedTxResponse(result.txid, {
           nonce,
-          explorer: result.explorer,
           message: `Gap-fill transaction sent at nonce ${nonce}. txid: ${result.txid}`,
         });
       } catch (error) {

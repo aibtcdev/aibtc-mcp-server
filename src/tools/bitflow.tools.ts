@@ -400,7 +400,7 @@ No API key required. Requires an unlocked wallet holding the input amount. Mainn
 
 Keeper contracts enable scheduled/automated token swaps.
 Returns an existing Keeper contract if present; creating a new contract requires an unlocked wallet (Bitflow Keeper requires signed requests).
-No API key required — uses public endpoints (500 req/min).
+No API key required (public rate limits); BITFLOW_KEEPER_API_KEY raises them.
 
 Note: Bitflow is only available on mainnet.`,
       inputSchema: z.object({
@@ -453,7 +453,7 @@ Note: Bitflow is only available on mainnet.`,
 
 Creates a pending order that will be executed by the Keeper service.
 Requires an unlocked wallet (Bitflow Keeper requires signed requests).
-No API key required — uses public endpoints (500 req/min).
+No API key required (public rate limits); BITFLOW_KEEPER_API_KEY raises them.
 
 Note: Bitflow is only available on mainnet.`,
       inputSchema: z.object({
@@ -521,7 +521,7 @@ Note: Bitflow is only available on mainnet.`,
       description: `Get details of a Bitflow Keeper order.
 
 Retrieves the status and details of a specific order.
-No API key required — uses public endpoints (500 req/min).
+No API key required (public rate limits); BITFLOW_KEEPER_API_KEY raises them.
 
 Note: Bitflow is only available on mainnet.`,
       inputSchema: z.object({
@@ -559,7 +559,7 @@ Note: Bitflow is only available on mainnet.`,
 
 Cancels a pending order before execution.
 Requires an unlocked wallet (Bitflow Keeper requires signed requests).
-No API key required — uses public endpoints (500 req/min).
+No API key required (public rate limits); BITFLOW_KEEPER_API_KEY raises them.
 
 Note: Bitflow is only available on mainnet.`,
       inputSchema: z.object({
@@ -598,7 +598,7 @@ Note: Bitflow is only available on mainnet.`,
       description: `Get Bitflow Keeper user info and orders.
 
 Retrieves user's keeper contracts and order history.
-No API key required — uses public endpoints (500 req/min).
+No API key required (public rate limits); BITFLOW_KEEPER_API_KEY raises them.
 
 Note: Bitflow is only available on mainnet.`,
       inputSchema: z.object({

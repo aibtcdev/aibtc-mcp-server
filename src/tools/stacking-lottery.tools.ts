@@ -12,7 +12,6 @@ import {
 import { getAccount, NETWORK } from "../services/x402.service.js";
 import { getHiroApi, isNotFoundError } from "../services/hiro-api.js";
 import { callContract } from "../transactions/builder.js";
-import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
 // ---------------------------------------------------------------------------

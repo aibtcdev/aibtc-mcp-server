@@ -11,7 +11,6 @@ import { getHiroApi } from "../services/hiro-api.js";
 import { simplifyCV } from "../services/legion.service.js";
 import { getAccount, NETWORK } from "../services/x402.service.js";
 import { callContract } from "../transactions/builder.js";
-import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { stacksPrincipalSchema, principalPathSegment } from "../utils/stacks-address.js";
 

@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
-import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
+import { NETWORK } from "../config/networks.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { MAINNET_CONTRACTS } from "../config/contracts.js";
 import {
