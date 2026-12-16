@@ -397,6 +397,8 @@ export function registerLightningTools(server: McpServer): void {
         // ledger — see SECURITY.md.
         const ledgerKey =
           getWalletManager().getActiveAccount()?.address ?? "__lightning__";
+        // Read before booking, so a failed read leaves nothing booked.
+        const before = await provider.getBalance();
         // Booked before paying, and kept even if payInvoice throws: a failed
         // call does not prove the payment did not route (Spark can settle a
         // payment and still report no preimage).
@@ -405,7 +407,6 @@ export function registerLightningTools(server: McpServer): void {
           ledgerKey
         );
 
-        const before = await provider.getBalance();
         let result: { preimage: string; feesPaid: number };
         try {
           result = await provider.payInvoice(bolt11, maxFeeSats);
@@ -418,16 +419,30 @@ export function registerLightningTools(server: McpServer): void {
         }
 
         // Spark's reported fee can be lower than what leaves the wallet, so also
-        // report the balance change the wallet itself shows.
-        const after = await provider.getBalance();
+        // report the balance change the wallet itself shows. The invoice is
+        // already paid here: a failed balance read must not hide the preimage.
+        let balance: Record<string, unknown>;
+        try {
+          const after = await provider.getBalance();
+          balance = {
+            balanceBeforeSats: before.balanceSats,
+            balanceAfterSats: after.balanceSats,
+            balanceDebitSats: before.balanceSats - after.balanceSats,
+          };
+        } catch (balanceError) {
+          balance = {
+            balanceBeforeSats: before.balanceSats,
+            balanceAfterError: `The payment succeeded, but reading the balance afterwards failed: ${
+              balanceError instanceof Error ? balanceError.message : String(balanceError)
+            }`,
+          };
+        }
         return createJsonResponse({
           success: true,
           preimage: result.preimage,
           amountSats,
           feesPaidSats: result.feesPaid,
-          balanceBeforeSats: before.balanceSats,
-          balanceAfterSats: after.balanceSats,
-          balanceDebitSats: before.balanceSats - after.balanceSats,
+          ...balance,
         });
       } catch (error) {
         return createErrorResponse(error);
