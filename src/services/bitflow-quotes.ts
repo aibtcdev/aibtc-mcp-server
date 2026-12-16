@@ -345,12 +345,26 @@ export function buildSwapArgs(params: BitflowV2SwapParams, fn: AbiFunction): Cla
   );
 }
 
+/**
+ * Turn `/swap`'s post conditions into Stacks post conditions.
+ *
+ * On XYK routes Bitflow returns the output condition with sender `tx-sender`
+ * (the wallet "sends >= min-out" of the token it receives), which aborts
+ * on-chain. The output is paid by the route's last pool, as Bitflow's DLMM
+ * responses and successful mainnet XYK swaps show, so a `>=` condition on
+ * `tx-sender` for the output token is attributed to `outputPool`.
+ */
 export function buildSwapPostConditions(
   conditions: BitflowV2PostCondition[],
-  caller: string
+  caller: string,
+  output: { token: string; pool: string }
 ): PostCondition[] {
   return conditions.map((pc, i) => {
-    const sender = pc.sender_address === "tx-sender" ? caller : pc.sender_address;
+    const pays =
+      pc.sender_address === "tx-sender" &&
+      pc.condition_code === "greater_than_or_equal_to" &&
+      pc.token_contract === output.token;
+    const sender = pays ? output.pool : pc.sender_address === "tx-sender" ? caller : pc.sender_address;
     const amount = BigInt(pc.amount);
     const p = Pc.principal(sender);
     const cmp =

@@ -297,7 +297,14 @@ export class BitflowService {
       throw new Error(`${params.swap_contract} has no public function ${params.function_name}`);
     }
     const functionArgs = buildSwapArgs(params, fn as unknown as AbiFunction);
-    const postConditions = buildSwapPostConditions(params.post_conditions, account.address);
+    const lastHop = route.execution_path[route.execution_path.length - 1];
+    if (!lastHop?.pool_id) {
+      throw new Error(`Bitflow route has no execution_path pool: ${JSON.stringify(route.execution_path).slice(0, 300)}`);
+    }
+    const postConditions = buildSwapPostConditions(params.post_conditions, account.address, {
+      token: tokenY.contract_address,
+      pool: lastHop.pool_id,
+    });
     const [contractAddress, contractName] = params.swap_contract.split(".");
     const result = await callContract(account, {
       contractAddress,
