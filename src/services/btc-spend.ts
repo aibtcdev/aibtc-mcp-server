@@ -92,6 +92,11 @@ export async function btcTxOutflowSats(
  * at signing, because a signed PSBT can be broadcast by anyone. Every signed
  * input must carry its prevout amount (witnessUtxo); one without it cannot be
  * metered, so signing is refused.
+ *
+ * The change coming back to the wallet is credited only when this call signs
+ * every input the wallet owns. Signing a subset (one input per call) books the
+ * signed inputs in full; otherwise each call would subtract the same change
+ * output and the PSBT could leave the wallet without being metered.
  */
 export function psbtOutflowSats(
   tx: btc.Transaction,
@@ -109,6 +114,12 @@ export function psbtOutflowSats(
       );
     }
     ownIn += amount;
+  }
+  const own = new Set(ownScripts(spender, network));
+  const signed = new Set(signedInputs);
+  for (let i = 0; i < tx.inputsLength; i++) {
+    const script = tx.getInput(i).witnessUtxo?.script;
+    if (script && own.has(hex.encode(script)) && !signed.has(i)) return ownIn;
   }
   const outflow = ownIn - ownOutputSats(tx, spender, network);
   return outflow > 0n ? outflow : 0n;

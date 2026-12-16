@@ -8,7 +8,7 @@
 
 import { SparkWallet } from "@buildonspark/spark-sdk";
 import type { Network } from "../../config/networks.js";
-import { LightningProviderClosedError, type LightningProvider } from "./provider.js";
+import { DEFAULT_MAX_FEE_SATS, LightningProviderClosedError, type LightningProvider } from "./provider.js";
 
 /**
  * Map aibtc Network to Spark SDK network type.
@@ -35,7 +35,6 @@ function toSparkNetwork(network: Network): "MAINNET" {
  * Default max routing fee used when the caller does not pass one.
  * 10 sats covers typical small-invoice routing without being permissive.
  */
-const DEFAULT_MAX_FEE_SATS = 10;
 
 /**
  * Spark's CurrencyAmount as exposed by the SDK type definitions:

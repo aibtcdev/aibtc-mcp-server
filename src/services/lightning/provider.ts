@@ -5,6 +5,9 @@
  * expose a uniform shape the L402 interceptor and lightning tools can depend on.
  */
 
+/** Routing-fee cap used when the caller gives none; the spending limit books it too. */
+export const DEFAULT_MAX_FEE_SATS = 10;
+
 /** payInvoice on a provider being closed: nothing was sent. */
 export class LightningProviderClosedError extends Error {
   constructor() {

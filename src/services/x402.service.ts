@@ -1,3 +1,4 @@
+import { DEFAULT_MAX_FEE_SATS } from "./lightning/provider.js";
 import { type AxiosInstance, type AxiosRequestConfig } from "axios";
 import {
   makeSTXTokenTransfer,
@@ -619,7 +620,10 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
       l402PaymentsInFlight.set(inFlightKey, inFlight);
       try {
         const l402Addr = getWalletManager().getActiveAccount()?.address ?? "__lightning__";
-        const reservation = await getSpendLimiter().reserve([{ unit: "sats", amount: BigInt(amountSats) }], l402Addr);
+        const reservation = await getSpendLimiter().reserve(
+          [{ unit: "sats", amount: BigInt(amountSats) + BigInt(DEFAULT_MAX_FEE_SATS) }],
+          l402Addr
+        );
         // reserve() can wait on a lease: pay with the session open now, not the one read before.
         const payProvider = getLightningManager().getProvider();
         if (!payProvider) {

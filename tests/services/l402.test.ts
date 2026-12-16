@@ -572,7 +572,8 @@ describe("L402 interceptor reports the payment on the request config", () => {
       feesPaidSats: 2,
       reusedCachedCredential: false,
     });
-    expect(mockReserve).toHaveBeenCalledWith([{ unit: "sats", amount: 120n }], "__lightning__");
+    // Invoice amount plus the default 10-sat routing-fee cap.
+    expect(mockReserve).toHaveBeenCalledWith([{ unit: "sats", amount: 130n }], "__lightning__");
 
     const second = await client.get("/report");
     expect(getL402Payment(second.config)).toEqual({
