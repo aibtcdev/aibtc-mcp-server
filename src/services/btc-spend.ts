@@ -94,10 +94,13 @@ export async function btcTxOutflowSats(
  * metered, so signing is refused.
  *
  * The change coming back to the wallet is credited only when this call signs
- * every input the wallet owns, and every other input is known not to be ours
- * (a previous output with a script that is not ours, and no script path). Signing a subset (one input per call) books the
- * signed inputs in full; otherwise each call would subtract the same change
- * output and the PSBT could leave the wallet without being metered.
+ * every input of the transaction. A segwit signature commits only to its own
+ * input's script and amount, so anything the PSBT says about the other inputs
+ * (whose they are, whether they are signed) can be changed between calls, or
+ * signatures stripped and put back; trusting it would let each call subtract
+ * the same change output. When other inputs remain (an ordinal buy, a
+ * split-signed PSBT), the signed inputs are booked in full: over-counting the
+ * change is the safe direction.
  */
 export function psbtOutflowSats(
   tx: btc.Transaction,
@@ -116,18 +119,7 @@ export function psbtOutflowSats(
     }
     ownIn += amount;
   }
-  const own = new Set(ownScripts(spender, network));
-  const signed = new Set(signedInputs);
-  for (let i = 0; i < tx.inputsLength; i++) {
-    if (signed.has(i)) continue;
-    const input = tx.getInput(i);
-    const script = input.witnessUtxo?.script;
-    // An unsigned input that could still be this wallet's: its previous
-    // output is unknown, it is one of our scripts, or it carries a script
-    // path we may sign later. Crediting the change now would let a later
-    // call credit it again.
-    if (!script || own.has(hex.encode(script)) || (input.tapLeafScript?.length ?? 0) > 0) return ownIn;
-  }
+  if (new Set(signedInputs).size !== tx.inputsLength) return ownIn;
   const outflow = ownIn - ownOutputSats(tx, spender, network);
   return outflow > 0n ? outflow : 0n;
 }

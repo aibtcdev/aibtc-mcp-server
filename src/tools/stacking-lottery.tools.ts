@@ -19,8 +19,6 @@ import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from
 // ---------------------------------------------------------------------------
 
 const POT_DEPLOYER = "SPT4SQP5RC1BFAJEQKBHZMXQ8NQ7G118F335BD85";
-const PLATFORM_ADDRESS = "SP7FSE31MWSJJFTQBEQ1TT6TF3G4J6GDKE81SWD9";
-const PLATFORM_CONTRACT = "stackspots";
 
 interface PotInfo {
   name: string;
@@ -374,13 +372,13 @@ Note: Stackspot is only available on mainnet.`,
         const parsed = parseContractName(contractName);
         const account = await getAccount();
 
+        // The pot contract defines start-stackspot-jackpot and requires
+        // itself as pot-contract (pot-treasury-address).
         const result = await callContract(account, {
-          contractAddress: PLATFORM_ADDRESS,
-          contractName: PLATFORM_CONTRACT,
+          contractAddress: parsed.deployer,
+          contractName: parsed.contractName,
           functionName: "start-stackspot-jackpot",
-          functionArgs: [
-            contractPrincipalCV(parsed.deployer, parsed.contractName),
-          ],
+          functionArgs: [contractPrincipalCV(parsed.deployer, parsed.contractName)],
           postConditionMode: PostConditionMode.Allow,
           // Caller spend caps (stacks the pot's own STX).
           callerSpendCaps: { ustx: 0n, sats: 0n },
@@ -440,7 +438,8 @@ Note: Stackspot is only available on mainnet.`,
           contractAddress: parsed.deployer,
           contractName: parsed.contractName,
           functionName: "claim-pot-reward",
-          functionArgs: [],
+          // pot-contract must be the pot itself.
+          functionArgs: [contractPrincipalCV(parsed.deployer, parsed.contractName)],
           // PostConditionMode.Allow is intentional: the pot contract transfers
           // STX back to each participant and sBTC to the winner. The exact amounts
           // are not known client-side until the contract executes, so strict
@@ -503,7 +502,8 @@ Note: Stackspot is only available on mainnet.`,
           contractAddress: parsed.deployer,
           contractName: parsed.contractName,
           functionName: "cancel-pot",
-          functionArgs: [],
+          // pot-contract must be the pot itself.
+          functionArgs: [contractPrincipalCV(parsed.deployer, parsed.contractName)],
           // PostConditionMode.Allow is intentional: the pot contract returns STX
           // to contributors on cancel. The amount is not known client-side without
           // an additional read-only query, so strict post-conditions are deferred.

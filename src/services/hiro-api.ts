@@ -768,11 +768,17 @@ export class HiroApiService {
   // Token Operations
   // ==========================================================================
 
+  /**
+   * Balance of one fungible token. A contract id is resolved to its token
+   * (sbtc-token defines both sbtc-token and sbtc-token-locked, so a prefix
+   * match could return the locked one); the holding must match exactly.
+   */
   async getTokenBalance(address: string, contractId: string): Promise<string> {
-    const holdings = await this.getFungibleTokenBalances(address);
-    const holding = holdings.find(
-      (h) => h.asset_identifier.startsWith(contractId + "::") || h.asset_identifier === contractId
-    );
+    const [assetId, holdings] = await Promise.all([
+      this.resolveAssetIdentifier(contractId, "ft"),
+      this.getFungibleTokenBalances(address),
+    ]);
+    const holding = holdings.find((h) => h.asset_identifier === assetId);
     return holding ? holding.balance : "0";
   }
 
@@ -999,6 +1005,16 @@ export class HiroApiService {
   // ==========================================================================
   // Transaction Operations
   // ==========================================================================
+
+  /** A transaction's serialized bytes as hex (no 0x), as the node received them. */
+  async getRawTransaction(txid: string): Promise<string> {
+    const id = txid.startsWith("0x") ? txid : `0x${txid}`;
+    const res = await this.fetch<{ raw_tx?: unknown }>(`/extended/v1/tx/${id}/raw`);
+    if (typeof res.raw_tx !== "string") {
+      throw new Error(`Hiro returned no raw_tx for ${id}`);
+    }
+    return res.raw_tx.startsWith("0x") ? res.raw_tx.slice(2) : res.raw_tx;
+  }
 
   async getTransaction(txid: string): Promise<Transaction> {
     const id = txid.startsWith("0x") ? txid : `0x${txid}`;

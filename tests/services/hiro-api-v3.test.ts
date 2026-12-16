@@ -515,8 +515,21 @@ describe("hiro-api-v3-principals", () => {
         case `${base}/transactions`:
           body = V3_TRANSACTIONS;
           break;
-        default:
+        default: {
+          // Contract interfaces: the fungible tokens each contract defines.
+          const prefix = "/v2/contracts/interface/";
+          if (url.pathname.startsWith(prefix)) {
+            const contractName = url.pathname.slice(prefix.length).split("/")[1];
+            const tokens: Record<string, string[]> = {
+              "sbtc-token": ["sbtc-token", "sbtc-token-locked"],
+              "welshcorgicoin-token": ["welshcorgicoin"],
+              "not-held": ["not-held"],
+            };
+            body = { fungible_tokens: (tokens[contractName] ?? []).map((name) => ({ name })) };
+            break;
+          }
           return new Response(JSON.stringify({ message: "unexpected path" }), { status: 404 });
+        }
       }
       return new Response(JSON.stringify(body), { status: 200 });
     });
@@ -602,6 +615,31 @@ describe("hiro-api-v3-principals", () => {
         await hiro.getTokenBalance(ADDR, "SP3NE50GEXFG9SZGTT51P40X2CKYSZ5CC4ZTZ7A2G.welshcorgicoin-token")
       ).toBe("10254761984");
       expect(await hiro.getTokenBalance(ADDR, "SP000000000000000000002Q6VF78.not-held")).toBe("0");
+    });
+
+    it("returns the sBTC balance, not sbtc-token-locked listed before it", async () => {
+      stubHiro();
+      const fetchMock = vi.mocked(fetch);
+      const inner = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/balances/ft")) {
+          return new Response(
+            JSON.stringify({
+              total: 2,
+              limit: 200,
+              cursor: { next: null, previous: null, current: null },
+              results: [
+                { asset_identifier: `${SBTC}::sbtc-token-locked`, balance: "900000" },
+                { asset_identifier: `${SBTC}::sbtc-token`, balance: "1000" },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return inner(input as never);
+      });
+      expect(await new HiroApiService("mainnet").getTokenBalance(ADDR, SBTC)).toBe("1000");
     });
 
     it("maps /nonces to the v1 NonceInfo field names", async () => {
