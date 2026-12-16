@@ -14,6 +14,7 @@
  * and Unisat Ordinals API for listing/loading inscriptions.
  */
 
+import { UnisatIndexer } from "../services/unisat-indexer.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { base64ContentSchema } from "../utils/base64.js";
@@ -385,11 +386,12 @@ export function registerSouldinalsTools(server: McpServer): void {
         const actualFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
 
         // Get UTXOs for funding
-        const utxos = await mempoolApi.getUtxos(sessionInfo.btcAddress);
+        // Only cardinal UTXOs: spending one that carries an inscription or runes would lose them.
+        const utxos = await new UnisatIndexer(NETWORK).getCardinalUtxos(sessionInfo.btcAddress);
         if (utxos.length === 0) {
           return createErrorResponse(
             new Error(
-              `No UTXOs available for address ${sessionInfo.btcAddress}. Send some BTC first.`
+              `No cardinal (inscription- and rune-free) UTXOs for ${sessionInfo.btcAddress}. Send some BTC first.`
             )
           );
         }

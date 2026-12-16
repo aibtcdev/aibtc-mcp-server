@@ -37,6 +37,13 @@ vi.mock("../../src/services/spend-limiter.js", () => ({
   }),
 }));
 
+// Funding UTXOs come from the cardinal (inscription-free) set.
+vi.mock("../../src/services/unisat-indexer.js", () => ({
+  UnisatIndexer: class {
+    getCardinalUtxos = mockGetUtxos;
+  },
+}));
+
 vi.mock("../../src/services/mempool-api.js", () => ({
   MempoolApi: class {
     getTxHex = mockGetTxHex;

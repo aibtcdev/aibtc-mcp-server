@@ -11,6 +11,7 @@
  * - inscribe_child_reveal: Step 2 - Broadcast reveal tx after commit confirms
  */
 
+import { UnisatIndexer } from "../services/unisat-indexer.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { base64ContentSchema } from "../utils/base64.js";
@@ -226,11 +227,12 @@ export function registerChildInscriptionTools(server: McpServer): void {
         }
 
         // Get UTXOs for funding (from BIP84 address)
-        const utxos = await mempoolApi.getUtxos(sessionInfo.btcAddress);
+        // Only cardinal UTXOs: spending one that carries an inscription or runes would lose them.
+        const utxos = await new UnisatIndexer(NETWORK).getCardinalUtxos(sessionInfo.btcAddress);
         if (utxos.length === 0) {
           return createErrorResponse(
             new Error(
-              `No UTXOs available for address ${sessionInfo.btcAddress}. Send some BTC first.`
+              `No cardinal (inscription- and rune-free) UTXOs for ${sessionInfo.btcAddress}. Send some BTC first.`
             )
           );
         }

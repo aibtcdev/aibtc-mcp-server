@@ -1,3 +1,4 @@
+import { UnisatIndexer } from "../services/unisat-indexer.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import * as btc from "@scure/btc-signer";
 import { z } from "zod";
@@ -151,7 +152,8 @@ export function registerPsbtTools(server: McpServer): void {
         const feeTiers = await mempool.getFeeTiers();
         const resolvedFeeRate = resolveFeeRateWithTiers(feeRate, feeTiers);
 
-        const utxos = (await mempool.getUtxos(account.btcAddress))
+        // Only cardinal UTXOs: spending one that carries an inscription or runes would lose them.
+        const utxos = (await new UnisatIndexer(NETWORK).getCardinalUtxos(account.btcAddress))
           .filter((u) => u.status.confirmed)
           .filter((u) => !(u.txid.toLowerCase() === outpoint.txid && u.vout === outpoint.vout))
           .sort((a, b) => b.value - a.value);
