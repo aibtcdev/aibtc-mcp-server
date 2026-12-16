@@ -25,7 +25,8 @@ export function registerBnsTools(server: McpServer): void {
           return createJsonResponse({
             name,
             found: false,
-            message: "Name not found or not registered",
+            message:
+              "The BNS V2 API (api.bnsv2.com) has no record of this name. A name registered in the last few minutes may not be indexed yet.",
           });
         }
 
