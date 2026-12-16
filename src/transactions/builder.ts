@@ -13,7 +13,8 @@ import {
   type StacksTransactionWire,
 } from "@stacks/transactions";
 import { hexToBytes } from "@stacks/common";
-import { getStacksNetwork, getApiBaseUrl, type Network } from "../config/networks.js";
+import { getStacksNetwork, type Network } from "../config/networks.js";
+import { stacksNodeClient } from "../utils/stacks-node.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { estimateFeeForTransaction, type FeeSetting } from "../utils/fee.js";
 import {
@@ -226,29 +227,6 @@ export function withFee(
  * Transfer STX tokens to a recipient
  * @param fee Optional fee in micro-STX. If omitted, it is sized to this transaction from the node's estimate.
  */
-/**
- * Fetch for stacks.js `broadcastTransaction`. stacks.js parses a rejected
- * broadcast's body as JSON; when the node answers with text it throws "unable
- * to parse node response" and the text is lost. This turns such a reply into
- * the `{ error, reason }` shape callers already treat as an explicit rejection,
- * with the node's own status and text.
- */
-export const nodeBroadcastClient = {
-  fetch: async (url: string, init?: RequestInit): Promise<Response> => {
-    const res = await fetch(url, init);
-    if (res.ok) return res;
-    const text = await res.clone().text();
-    try {
-      JSON.parse(text);
-      return res;
-    } catch {
-      return new Response(
-        JSON.stringify({ error: `HTTP ${res.status} ${res.statusText}`.trim(), reason: text.slice(0, 2000) }),
-        { status: res.status, headers: { "Content-Type": "application/json" } }
-      );
-    }
-  },
-};
 
 export async function transferStx(
   account: Account,
@@ -307,7 +285,7 @@ export async function transferStx(
   const broadcastResponse = await broadcastTransaction({
     transaction,
     network: networkName,
-    client: nodeBroadcastClient,
+    client: await stacksNodeClient(account.network),
   });
 
   if ("error" in broadcastResponse) {
@@ -392,7 +370,7 @@ export async function callContract(
   const broadcastResponse = await broadcastTransaction({
     transaction,
     network: networkName,
-    client: nodeBroadcastClient,
+    client: await stacksNodeClient(account.network),
   });
 
   if ("error" in broadcastResponse) {
@@ -466,7 +444,7 @@ export async function deployContract(
   const broadcastResponse = await broadcastTransaction({
     transaction,
     network: networkName,
-    client: nodeBroadcastClient,
+    client: await stacksNodeClient(account.network),
   });
 
   if ("error" in broadcastResponse) {
@@ -549,7 +527,7 @@ export async function broadcastSignedTransaction(
   signedTx: string,
   network: Network
 ): Promise<{ txid: string }> {
-  const baseUrl = getApiBaseUrl(network);
+  const { baseUrl } = await stacksNodeClient(network);
   const txBytes = Buffer.from(hexToBytes(signedTx));
 
   const response = await fetch(`${baseUrl}/v2/transactions`, {

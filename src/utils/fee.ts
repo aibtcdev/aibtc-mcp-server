@@ -17,6 +17,7 @@ import { bytesToHex } from "@stacks/common";
 import { getHiroApi, type MempoolFeePriorities, type MempoolFeeResponse } from "../services/hiro-api.js";
 import type { MempoolApi } from "../services/mempool-api.js";
 import { getStacksNetwork, type Network } from "../config/networks.js";
+import { stacksNodeClient } from "./stacks-node.js";
 
 /**
  * Fee floor and ceiling clamps by transaction type (in micro-STX).
@@ -191,6 +192,7 @@ async function fetchNodeEstimates(
       payload: bytesToHex(serializePayloadBytes(transaction.payload)),
       estimatedLength: estimateTransactionByteLength(transaction),
       network: stacksNetwork,
+      client: await stacksNodeClient(network),
     });
     return {
       low: BigInt(estimations[0].fee),
@@ -201,7 +203,11 @@ async function fetchNodeEstimates(
     // Early in a node's life it has no cost estimate; stacks.js falls back to the flat transfer rate.
     // stacks.js does not export the error class, only its name.
     if (!(error instanceof Error && error.name === "NoEstimateAvailableError")) throw error;
-    const flat = await fetchFeeEstimateTransfer({ transaction, network: stacksNetwork });
+    const flat = await fetchFeeEstimateTransfer({
+      transaction,
+      network: stacksNetwork,
+      client: await stacksNodeClient(network),
+    });
     return { low: flat, medium: flat, high: flat };
   }
 }
