@@ -72,11 +72,13 @@ export class ZestPythUnavailableError extends Error {
   readonly feedId: string;
   readonly status?: number;
   constructor(feedId: string, status?: number) {
-    super(
-      status
-        ? `Hermes ${status} for feed ${feedId.slice(0, 8)} — use borrow-helper-v2-1-7 direct-broadcast as workaround`
-        : `No VAA data returned for feed ${feedId.slice(0, 8)} — use borrow-helper-v2-1-7 direct-broadcast as workaround`
-    );
+    const message =
+      status === 401 || status === 403
+        ? `Hermes ${status} for feed ${feedId.slice(0, 8)} — set PYTH_API_KEY in .env (Pyth Hermes requires Bearer token authentication) or use borrow-helper-v2-1-7 direct-broadcast as workaround`
+        : status
+          ? `Hermes ${status} for feed ${feedId.slice(0, 8)} — use borrow-helper-v2-1-7 direct-broadcast as workaround`
+          : `No VAA data returned for feed ${feedId.slice(0, 8)} — use borrow-helper-v2-1-7 direct-broadcast as workaround`;
+    super(message);
     this.name = "ZestPythUnavailableError";
     this.feedId = feedId;
     this.status = status;
@@ -115,13 +117,16 @@ export class ZestProtocolService {
       return this.vaaInFlight;
     }
 
+    const pythApiKey = process.env.PYTH_API_KEY?.trim();
+
     this.vaaInFlight = (async () => {
       try {
         const vaas = await Promise.all(
           ZEST_PYTH_FEED_IDS.map(async (id) => {
-            const res = await fetch(
-              `https://hermes.pyth.network/v2/updates/price/latest?ids[]=${id}&encoding=hex`
-            );
+            const url = `https://hermes.pyth.network/v2/updates/price/latest?ids[]=${id}&encoding=hex`;
+            const res = pythApiKey
+              ? await fetch(url, { headers: { Authorization: `Bearer ${pythApiKey}` } })
+              : await fetch(url);
             if (!res.ok) throw new ZestPythUnavailableError(id, res.status);
             const data = await res.json() as { binary: { data: string[] } };
             const hex = data?.binary?.data?.[0];
@@ -194,7 +199,7 @@ export class ZestProtocolService {
   }
 
   /**
-   * Get user's full position on Zest via the protocol-data helper contract.
+   * Get user's full position on Zest via v0-5-data.get-user-position(account, price-feeds).
    * Returns collateral, debt, health factor, and LTV data in a single call.
    */
   async getUserPosition(
@@ -209,36 +214,21 @@ export class ZestProtocolService {
       const result = await this.hiro.callReadOnlyFunction(
         this.contracts!.data,
         "get-user-position",
-        [principalCV(userAddress)],
+        [principalCV(userAddress), noneCV()],
         userAddress
       );
 
-      let position: Record<string, any> | undefined;
-      if (result.okay && result.result) {
-        const decoded = cvToJSON(hexToCV(result.result));
-        if (decoded && decoded.success !== false) {
-          position = decoded.value?.value ?? decoded.value;
-        }
+      if (!result.okay || !result.result) {
+        return null;
       }
 
-      // Fallback to v0-market-vault.get-position when protocol-data fails (e.g., err u900003)
-      if (!position) {
-        const vaultResult = await this.hiro.callReadOnlyFunction(
-          this.contracts!.marketVault,
-          "get-position",
-          [principalCV(userAddress), uintCV(0xffffffffn)],
-          userAddress
-        );
-        if (!vaultResult.okay || !vaultResult.result) {
-          return null;
-        }
-        const vaultDecoded = cvToJSON(hexToCV(vaultResult.result));
-        if (!vaultDecoded || vaultDecoded.success === false) {
-          return null;
-        }
-        position = vaultDecoded.value?.value ?? vaultDecoded.value;
+      const decoded = cvToJSON(hexToCV(result.result));
+      if (!decoded || decoded.success === false) {
+        return null;
       }
 
+      // Unwrap (ok ...) → tuple with nested .value from cvToJSON
+      const position = decoded.value?.value ?? decoded.value;
       if (!position) {
         return null;
       }
@@ -254,7 +244,6 @@ export class ZestProtocolService {
       const suppliedShares = collateralEntry?.value?.amount?.value ?? "0";
 
       // Extract debt for this asset from debt list
-      // protocol-data returns { actual-debt, asset-id }; v0-market-vault returns { aid, scaled }
       const debtList: any[] = position["debt"]?.value ?? [];
       const debtEntry = debtList.find(
         (d: any) =>
@@ -276,6 +265,30 @@ export class ZestProtocolService {
       if (isNotFoundError(error)) return null;
       throw error;
     }
+  }
+
+  /**
+   * Check whether an account currently has any open debt positions in v0-market-vault.
+   * Used by withdraw() because v0-8-market.collateral-remove only loads Pyth price feeds
+   * when (len (get debt position)) > 0.
+   */
+  private async hasOpenDebt(userAddress: string): Promise<boolean> {
+    const vaultResult = await this.hiro.callReadOnlyFunction(
+      this.contracts!.marketVault,
+      "get-position",
+      [principalCV(userAddress), uintCV(0xffffffffn)],
+      userAddress
+    );
+    if (!vaultResult.okay || !vaultResult.result) {
+      return false;
+    }
+    const decoded = cvToJSON(hexToCV(vaultResult.result));
+    if (!decoded || decoded.success === false) {
+      return false;
+    }
+    const position = decoded.value?.value ?? decoded.value;
+    const debtList: unknown[] = position?.["debt"]?.value ?? [];
+    return Array.isArray(debtList) && debtList.length > 0;
   }
 
   /**
@@ -520,19 +533,16 @@ export class ZestProtocolService {
     // Shares appreciate over time, so underlying > shares amount.
     const expectedUnderlying = await this.getExpectedUnderlying(assetConfig, amount, account.address);
 
-    let priceFeeds: ClarityValue = noneCV();
-    try {
-      priceFeeds = await this.fetchZestPriceFeeds();
-    } catch (error) {
-      if (!(error instanceof ZestPythUnavailableError)) throw error;
-    }
+    // v0-8-market.collateral-remove only loads Pyth price feeds when the user has open debt.
+    const hasDebt = await this.hasOpenDebt(account.address);
+    const priceFeeds = hasDebt ? await this.fetchZestPriceFeeds() : noneCV();
 
     const functionArgs: ClarityValue[] = [
       contractPrincipalCV(vaultAddr, vaultName),    // ft (zToken / vault contract, NOT underlying)
       uintCV(amount),                                // amount (zToken shares)
       uintCV(expectedUnderlying > 0n ? (expectedUnderlying * 95n) / 100n : 0n),  // min-underlying (5% slippage tolerance)
       noneCV(),                                      // receiver (none = tx-sender)
-      priceFeeds,                                    // price-feeds: fresh Pyth VAAs or none if Hermes unavailable
+      priceFeeds,                                    // price-feeds: fresh Pyth VAAs when indebted, none when debt=0
     ];
 
     // Post-conditions (Deny mode requires ALL ft-transfers to be covered):

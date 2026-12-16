@@ -363,22 +363,18 @@ describe("tool audit regression fixes", () => {
     expect(typeof cancelCall?.body?.publicKey).toBe("string");
   });
 
-  it("ZestProtocolService.getUserPosition falls back to v0-market-vault when protocol-data errs", async () => {
-    const { responseErrorCV, responseOkCV, tupleCV, listCV, uintCV, principalCV, serializeCV } =
+  it("ZestProtocolService.getUserPosition queries v0-5-data.get-user-position with (account, none)", async () => {
+    const { responseOkCV, tupleCV, listCV, uintCV, principalCV, serializeCV } =
       await import("@stacks/transactions");
-    const errHex = "0x" + serializeCV(responseErrorCV(uintCV(900003n)));
-    const vaultOkHex =
+    const okHex =
       "0x" +
       serializeCV(
         responseOkCV(
           tupleCV({
             account: principalCV("SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1"),
-            collateral: listCV([tupleCV({ aid: uintCV(3n), amount: uintCV(598n) })]),
+            collateral: listCV([tupleCV({ aid: uintCV(3n), amount: uintCV(499n) })]),
             debt: listCV([]),
-            id: uintCV(994n),
-            "last-borrow-block": uintCV(0n),
-            "last-update": uintCV(1797409358n),
-            mask: uintCV(8n),
+            "health-factor": uintCV(100000000n),
           })
         )
       );
@@ -387,10 +383,8 @@ describe("tool audit regression fixes", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        calledUrls.push(url);
-        const result = url.includes("/v0-market-vault/get-position") ? vaultOkHex : errHex;
-        return new Response(JSON.stringify({ okay: true, result }), { status: 200 });
+        calledUrls.push(String(input));
+        return new Response(JSON.stringify({ okay: true, result: okHex }), { status: 200 });
       })
     );
 
@@ -398,8 +392,109 @@ describe("tool audit regression fixes", () => {
     const zest = new ZestProtocolService("mainnet");
     const pos = await zest.getUserPosition("sBTC", "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1");
     expect(pos).not.toBeNull();
-    expect(pos?.suppliedShares).toBe("598");
+    expect(pos?.suppliedShares).toBe("499");
     expect(pos?.borrowed).toBe("0");
-    expect(calledUrls.some((u) => u.includes("/v0-market-vault/get-position"))).toBe(true);
+    expect(pos?.healthFactor).toBe("100000000");
+    expect(calledUrls.some((u) => u.includes("/v0-5-data/get-user-position"))).toBe(true);
+  });
+
+  it("ZestProtocolService sends PYTH_API_KEY Bearer header and skips Hermes when withdraw has zero debt", async () => {
+    const { responseOkCV, tupleCV, listCV, uintCV, principalCV, serializeCV, randomPrivateKey, getAddressFromPrivateKey } =
+      await import("@stacks/transactions");
+    const priv = randomPrivateKey();
+    const addr = getAddressFromPrivateKey(priv, "mainnet");
+
+    process.env.PYTH_API_KEY = "test-pyth-key";
+    const hermesAuthHeaders: Array<string | undefined> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        if (url.includes("hermes.pyth.network")) {
+          hermesAuthHeaders.push(headers.Authorization);
+          return new Response(JSON.stringify({ binary: { data: ["aabb"] } }), { status: 200 });
+        }
+        return new Response("unexpected", { status: 500 });
+      })
+    );
+
+    const { ZestProtocolService, ZestPythUnavailableError } = await import(
+      "../../src/services/zest.service.js"
+    );
+    const zest = new ZestProtocolService("mainnet");
+    await (zest as any).fetchZestPriceFeeds();
+    expect(hermesAuthHeaders).toEqual([
+      "Bearer test-pyth-key",
+      "Bearer test-pyth-key",
+      "Bearer test-pyth-key",
+    ]);
+
+    // Without PYTH_API_KEY on 401 -> error includes PYTH_API_KEY guidance
+    delete process.env.PYTH_API_KEY;
+    const zestNoKey = new ZestProtocolService("mainnet");
+    const noDebtVaultHex =
+      "0x" +
+      serializeCV(
+        responseOkCV(
+          tupleCV({
+            account: principalCV(addr),
+            collateral: listCV([tupleCV({ aid: uintCV(3n), amount: uintCV(100n) })]),
+            debt: listCV([]),
+          })
+        )
+      );
+    const withDebtVaultHex =
+      "0x" +
+      serializeCV(
+        responseOkCV(
+          tupleCV({
+            account: principalCV(addr),
+            collateral: listCV([tupleCV({ aid: uintCV(3n), amount: uintCV(100n) })]),
+            debt: listCV([tupleCV({ aid: uintCV(0n), scaled: uintCV(50n) })]),
+          })
+        )
+      );
+
+    let debtMode = true;
+    let hermesCalled = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.includes("hermes.pyth.network")) {
+          hermesCalled++;
+          return new Response("unauthorized", { status: 401 });
+        }
+        if (url.includes("/convert-to-assets")) {
+          return new Response(
+            JSON.stringify({ okay: true, result: "0x" + serializeCV(responseOkCV(uintCV(100n))) }),
+            { status: 200 }
+          );
+        }
+        if (url.includes("/v0-market-vault/get-position")) {
+          return new Response(
+            JSON.stringify({ okay: true, result: debtMode ? withDebtVaultHex : noDebtVaultHex }),
+            { status: 200 }
+          );
+        }
+        return new Response("unexpected " + url, { status: 500 });
+      })
+    );
+
+    // Indebted user must hit Hermes and surface PYTH_API_KEY hint on 401
+    await expect(
+      zestNoKey.withdraw({ address: addr, privateKey: priv, network: "mainnet" }, "sBTC", 50n)
+    ).rejects.toThrow(/PYTH_API_KEY/);
+    expect(hermesCalled).toBe(3);
+
+    // Zero-debt user skips Hermes completely (no 401 failure) — fails only at broadcast mock if reached
+    debtMode = false;
+    hermesCalled = 0;
+    const err = await zestNoKey
+      .withdraw({ address: addr, privateKey: priv, network: "mainnet" }, "sBTC", 50n)
+      .catch((e) => e);
+    expect(err).not.toBeInstanceOf(ZestPythUnavailableError);
+    expect(hermesCalled).toBe(0);
   });
 });
