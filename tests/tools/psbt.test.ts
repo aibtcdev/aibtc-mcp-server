@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as btc from "@scure/btc-signer";
-import { secp256k1 } from "@noble/curves/secp256k1.js";
+import { secp256k1, schnorr } from "@noble/curves/secp256k1.js";
 import { hex } from "@scure/base";
 
 const BUYER_PRIVATE_KEY = hex.decode("11".repeat(32));
@@ -170,6 +170,50 @@ describe("PSBT tools", () => {
     const broadcastBody = JSON.parse(broadcast.content[0].text);
     expect(broadcastBody.txid).toBe("ff".repeat(32));
     expect(mockBroadcastTransaction).toHaveBeenCalledWith(expect.stringMatching(/^[0-9a-f]+$/));
+  });
+
+  it("signs this wallet's own key-path Taproot input that lacks tapInternalKey", async () => {
+    const trPriv = hex.decode("33".repeat(32));
+    const trPub = schnorr.getPublicKey(trPriv);
+    const trOut = btc.p2tr(trPub, undefined, btc.NETWORK);
+    const other = btc.p2tr(schnorr.getPublicKey(hex.decode("44".repeat(32))), undefined, btc.NETWORK);
+    mockGetActiveAccount.mockReturnValue({
+      address: "SP000000000000000000002Q6VF78",
+      btcAddress: BUYER_ADDRESS,
+      btcPublicKey: BUYER_PUBLIC_KEY,
+      btcPrivateKey: BUYER_PRIVATE_KEY,
+      taprootAddress: trOut.address,
+      taprootPublicKey: trPub,
+      taprootPrivateKey: trPriv,
+    });
+    // As psbt_create_ordinal_buy builds a seller input: witnessUtxo only.
+    const tx = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
+    tx.addInput({ txid: "cc".repeat(32), index: 0, witnessUtxo: { amount: 546n, script: trOut.script } });
+    tx.addInput({ txid: "dd".repeat(32), index: 0, witnessUtxo: { amount: 546n, script: other.script } });
+    tx.addOutputAddress(BUYER_ADDRESS, 546n, btc.NETWORK);
+    const psbtBase64 = Buffer.from(tx.toPSBT()).toString("base64");
+
+    const res = await setupPsbtTools().get("psbt_sign")!({ psbtBase64, signInputs: [0, 1] });
+    const body = JSON.parse(res.content[0].text);
+    expect(body.signedInputs).toEqual([0]);
+    // Someone else's Taproot output is never given this wallet's key.
+    expect(body.skippedInputs.map((x: { index: number }) => x.index)).toEqual([1]);
+  });
+
+  it("reports a script-path multisig input with one signature as partially signed", async () => {
+    const privs = ["55", "66", "77"].map((b) => hex.decode(b.repeat(32)));
+    const ms = btc.p2tr_ms(2, privs.map((k) => schnorr.getPublicKey(k)));
+    const out = btc.p2tr(undefined, ms, btc.NETWORK, true);
+    const tx = new btc.Transaction({ allowUnknownInputs: true, allowUnknownOutputs: true });
+    tx.addInput({ txid: "ee".repeat(32), index: 0, witnessUtxo: { amount: 10_000n, script: out.script }, ...out });
+    tx.addOutputAddress(BUYER_ADDRESS, 9_000n, btc.NETWORK);
+    tx.signIdx(privs[0], 0);
+    expect(tx.getInput(0).tapScriptSig?.length).toBe(1);
+
+    const res = await setupPsbtTools().get("psbt_decode")!({
+      psbtBase64: Buffer.from(tx.toPSBT()).toString("base64"),
+    });
+    expect(res.content[0].text).toContain("partially_signed");
   });
 
   it("returns an error in psbt_sign when no input matches or wallet is locked", async () => {
