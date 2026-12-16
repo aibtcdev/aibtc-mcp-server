@@ -62,6 +62,13 @@ describe("parseMppLightningChallenge", () => {
     expect(c.invoice.startsWith("lnbc10n1")).toBe(true);
   });
 
+  it("reads only the first challenge when the header carries two", () => {
+    const second = 'Payment id="other", method="tempo", intent="session", request="e30"';
+    const c = parseMppLightningChallenge(`${CHALLENGE}, ${second}`)!;
+    expect(c.params.id).toBe(parseMppLightningChallenge(CHALLENGE)!.params.id);
+    expect(c.params.method).toBe("lightning");
+  });
+
   it("returns null for other schemes, methods and intents", () => {
     expect(parseMppLightningChallenge(null)).toBeNull();
     expect(parseMppLightningChallenge('L402 macaroon="m", invoice="lnbc1"')).toBeNull();

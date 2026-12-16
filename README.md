@@ -325,7 +325,7 @@ Claude: Done! Transaction broadcast: abc123...
 
 Both addresses are derived from the same recovery phrase, making it easy to manage both Layer 1 (Bitcoin) and Layer 2 (Stacks) assets.
 
-## Available Tools (338 total)
+## Available Tools (337 total)
 
 The tables below cover the main tools. The complete list, generated from the code, is [docs/TOOL_INDEX.md](docs/TOOL_INDEX.md).
 
@@ -347,7 +347,7 @@ The tables below cover the main tools. The complete list, generated from the cod
 |------|-------------|
 | `get_btc_balance` | Get BTC balance (total, confirmed, unconfirmed) |
 | `get_btc_fees` | Get fee estimates (fast, medium, slow) |
-| `get_btc_utxos` | List UTXOs for an address |
+| `get_btc_utxos` | List UTXOs for an address; `type` `cardinal` or `ordinal` filters by inscriptions/runes (Unisat) |
 | `transfer_btc` | Send BTC to a recipient |
 
 ### Mempool Watch (Bitcoin)

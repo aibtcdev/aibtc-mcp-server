@@ -50,7 +50,7 @@ Tools for Bitcoin L1 blockchain operations via mempool.space API:
 **Read Operations:**
 - `get_btc_balance` - Get BTC balance for any Bitcoin address (total, confirmed, unconfirmed)
 - `get_btc_fees` - Get current fee estimates (fast ~10min, medium ~30min, slow ~1hr) in sat/vB
-- `get_btc_utxos` - List UTXOs for a Bitcoin address (useful for debugging/transparency)
+- `get_btc_utxos` - List UTXOs for a Bitcoin address. `type`: `all` (default, mempool.space), `cardinal` (safe to spend: no inscriptions or runes) or `ordinal` (carrying inscriptions), the last two via Unisat
 
 **Write Operations:**
 - `transfer_btc` - Transfer BTC to a recipient address (requires unlocked wallet)

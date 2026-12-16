@@ -154,6 +154,28 @@ async function broadcastGapFill(
   };
 }
 
+/**
+ * The original transfer's memo as the string stacks.js re-encodes, so the
+ * replacement carries the same bytes. The 34-byte field is zero-padded at the
+ * end; anything else that does not decode as UTF-8 cannot be written back
+ * (stacks.js memos are UTF-8 strings), so that is refused rather than changed.
+ */
+export function memoForReplacement(memoHexWithPrefix: string): string {
+  const memoHex = memoHexWithPrefix.startsWith("0x") ? memoHexWithPrefix.slice(2) : memoHexWithPrefix;
+  let bytes = Buffer.from(memoHex, "hex");
+  let end = bytes.length;
+  while (end > 0 && bytes[end - 1] === 0) end--;
+  bytes = bytes.subarray(0, end);
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(
+      `The original transfer's memo (0x${bytes.toString("hex")}) is not UTF-8 text, and a replacement can only ` +
+        `carry a UTF-8 memo, so it would not be the same transfer. Not replaced.`
+    );
+  }
+}
+
 export function registerNonceTools(server: McpServer): void {
   // ============================================================================
   // nonce_health — surface local tracker state vs chain
@@ -858,12 +880,9 @@ Returns:
                   [{ unit: "ustx", amount: BigInt(newFee) }],
                   walletAccount!.address
                 );
-                const rawMemo = original.memo?.hex ?? "";
-                const memoHex = rawMemo.startsWith("0x") ? rawMemo.slice(2) : rawMemo;
-                const memo = Buffer.from(memoHex, "hex").toString("utf8").split("\0").join("");
-
                 let rbfTx;
                 try {
+                  const memo = memoForReplacement(original.memo?.hex ?? "");
                   rbfTx = await makeSTXTokenTransfer({
                     recipient: original.recipient,
                     amount: BigInt(original.amount),
