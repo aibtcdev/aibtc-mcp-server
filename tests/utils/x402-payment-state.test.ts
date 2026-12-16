@@ -154,6 +154,8 @@ describe("resolveCanonicalPaymentStatus", () => {
 
   it("polls the canonical checkStatusUrl when only paymentId data is embedded", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
       json: async () => ({
         paymentId: "pay_polled",
         status: "failed",
@@ -191,6 +193,8 @@ describe("resolveCanonicalPaymentStatus", () => {
 
   it("prefers canonical checkStatusUrl hints over compat fallback synthesis", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
       json: async () => ({
         paymentId: "pay_canonical",
         status: "queued",
@@ -232,6 +236,8 @@ describe("resolveCanonicalPaymentStatus", () => {
 
   it("normalizes relative canonical poll URLs from upstream headers", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
       json: async () => ({
         paymentId: "pay_header",
         status: "replaced",

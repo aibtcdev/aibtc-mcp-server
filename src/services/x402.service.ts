@@ -708,6 +708,7 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
           ? extractPaymentIdFromPaymentSignature(paymentSignature)
           : null;
         let compatShimUsed = false;
+        let statusPollError: string | undefined;
         const canonicalStatus = await resolveCanonicalPaymentStatus({
           payload: error.response?.data,
           paymentId: paymentId ?? undefined,
@@ -720,6 +721,9 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
               checkStatusUrl,
               source,
             });
+          },
+          onPollError: ({ checkStatusUrl, error: pollError }) => {
+            statusPollError = `polling ${checkStatusUrl} failed: ${pollError}`;
           },
         });
 
@@ -752,7 +756,9 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
             ? ` Settlement response: ${JSON.stringify(error.response.data)}`
             : "";
           retryError = new Error(
-            `Payment retry limit exceeded (max 1 attempt). The endpoint returned 402 again after payment, and no canonical payment status was available.${settleDetails}`
+            `Payment retry limit exceeded (max 1 attempt). The endpoint returned 402 again after payment, and no canonical payment status was available` +
+              (statusPollError ? ` (${statusPollError})` : "") +
+              `.${settleDetails}`
           );
         }
 
