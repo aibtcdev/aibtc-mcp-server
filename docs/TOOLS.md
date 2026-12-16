@@ -290,20 +290,18 @@ scaffold_x402_ai_endpoint({
 ```
 
 **Popular OpenRouter Models:**
-- `anthropic/claude-sonnet-4.5` - Best overall, 1M context
-- `anthropic/claude-3.5-haiku` - Fast and affordable
+Model ids change often: `openrouter_models` lists the ones OpenRouter serves now. For example:
+- `anthropic/claude-haiku-5.5` - The scaffold default: fast and affordable
+- `anthropic/claude-sonnet-4.5` - Stronger, 1M context
 - `openai/gpt-4o-mini` - Fast and cheap
-- `google/gemini-2.5-flash` - 1M context, fast
-- `x-ai/grok-4` - xAI flagship, real-time knowledge
-- `deepseek/deepseek-r1` - Excellent reasoning
-- `meta-llama/llama-3.3-70b-instruct` - Best open source value
+- `meta-llama/llama-3.3-70b-instruct` - Open model
 
 ### OpenRouter Integration (AI Features)
 
 Tools for implementing AI features using OpenRouter in any project:
 
 - `openrouter_integration_guide` - Get code examples and patterns for integrating OpenRouter
-- `openrouter_models` - List available models with capabilities
+- `openrouter_models` - List the models OpenRouter serves now (live), with context length, price and tool support
 
 **Usage:** When implementing AI features:
 1. Call `openrouter_integration_guide` to get code examples for the target environment

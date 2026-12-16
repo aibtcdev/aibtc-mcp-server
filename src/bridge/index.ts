@@ -25,7 +25,7 @@
  *   --allow-env-unlock     pass AIBTC_WALLET_PASSWORD(_FILE), CLIENT_MNEMONIC and ARC_CREDS_PASSWORD to the spawned
  *                          server so the model can use the wallet without the password (off by default)
  *   --list-tools           print the exposed tool set and exit (no API key needed)
- *   --model <id>           OpenRouter model (default anthropic/claude-3.5-haiku)
+ *   --model <id>           OpenRouter model (default anthropic/claude-haiku-5.5)
  *   --network <net>        mainnet|testnet for the spawned server (default mainnet)
  *   --max-turns <n>        tool-call loop cap (default 10)
  */
@@ -36,7 +36,7 @@ import { STATIC_ENDPOINTS } from "../endpoints/registry.js";
 import { redactSensitive } from "../utils/redact.js";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const DEFAULT_MODEL = "anthropic/claude-3.5-haiku";
+const DEFAULT_MODEL = "anthropic/claude-haiku-5.5";
 
 interface BridgeOptions {
   prompt: string;

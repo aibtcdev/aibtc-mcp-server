@@ -457,7 +457,7 @@ Scaffolding, OpenRouter, settings, inference marketplace, arXiv.
 | `inference_reveal_key` | Reveal or rotate your provider's shared key — the gateway↔endpoint credential the gateway presents when it calls your endpoint (NOT an ownership token; owner... |
 | `inference_update_provider` | Update your marketplace listing in place — name, models, payout address, endpoint, description, price, or accepted token — no delete/re-add. |
 | `openrouter_integration_guide` | Get OpenRouter integration examples and code patterns for implementing AI features. |
-| `openrouter_models` | Get list of popular OpenRouter models with capabilities and context lengths. |
+| `openrouter_models` | List the models OpenRouter serves right now, with context length and price. |
 | `scaffold_x402_ai_endpoint` | Create a complete x402 paid AI API project with OpenRouter integration. |
 | `scaffold_x402_endpoint` | Create a complete x402 paid API project as a Cloudflare Worker. |
 | `set_hiro_api_key` | Save a Hiro API key to ~/.aibtc/config.json for authenticated Hiro API requests. |

@@ -1446,13 +1446,10 @@ Supported values: \`STX\`, \`sBTC\`, \`USDCx\`
 ## OpenRouter Models
 
 Popular options:
-- \`anthropic/claude-sonnet-4.5\` - Best overall, 1M context
-- \`anthropic/claude-3.5-haiku\` - Fast and affordable
-- \`openai/gpt-4o\` - OpenAI's latest
+- \`anthropic/claude-haiku-5.5\` - The default: fast and affordable
+- \`anthropic/claude-sonnet-4.5\` - Stronger, 1M context
 - \`openai/gpt-4o-mini\` - Fast and cheap
-- \`google/gemini-2.5-flash\` - 1M context, fast
-- \`deepseek/deepseek-r1\` - Excellent reasoning
-- \`meta-llama/llama-3.3-70b-instruct\` - Best open source
+- \`meta-llama/llama-3.3-70b-instruct\` - Open model
 
 See all models: https://openrouter.ai/models
 

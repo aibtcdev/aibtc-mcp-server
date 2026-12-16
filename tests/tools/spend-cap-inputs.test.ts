@@ -45,6 +45,7 @@ const ALLOWED_GROUPS: Record<string, string[]> = {
     "tenero_wallet_trades.limit",
     "tenero_whale_trades.limit",
     "legion_list_stories.limit",
+    "openrouter_models.limit",
     "bounty_list.limit",
     "bounty_submissions.limit",
     "runes_list_etchings.limit",

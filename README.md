@@ -91,7 +91,7 @@ Safety flags (this server moves real funds, so the bridge defaults to nothing ex
 | `--block a,b` | Force-remove specific tool names (wins over `--allow`) |
 | `--max-spend-ustx <n>` / `--max-spend-sats <n>` | Cap spend via the server's spend-limit rail (enforced before signing) |
 | `--list-tools` | Print the exposed tool set and exit (no API key needed) |
-| `--model <id>` | OpenRouter model (default `anthropic/claude-3.5-haiku`) |
+| `--model <id>` | OpenRouter model (default `anthropic/claude-haiku-5.5`) |
 | `--network <net>` | `mainnet` or `testnet` (default `mainnet`) |
 | `--max-turns <n>` | Tool-call loop cap (default 10) |
 
