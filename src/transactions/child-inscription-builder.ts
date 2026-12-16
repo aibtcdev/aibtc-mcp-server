@@ -26,6 +26,7 @@ import { getBtcNetwork, noConfirmedUtxosMessage } from "./bitcoin-builder.js";
 import {
   estimateRevealVsize,
   revealWitnessVsize,
+  selectCommitInputs,
   type InscriptionData,
 } from "./inscription-builder.js";
 
@@ -207,59 +208,11 @@ export function buildChildCommitTransaction(
   // Amount to send to reveal address must cover reveal fee + dust for both outputs
   const revealAmount = revealFee + DUST_THRESHOLD * 2 + 1000;
 
-  // Calculate total available
-  const totalAvailable = sortedUtxos.reduce((sum, utxo) => sum + utxo.value, 0);
-
-  // Estimate commit transaction size with change output
-  const estimatedVsize =
-    TX_OVERHEAD_VBYTES +
-    sortedUtxos.length * P2WPKH_INPUT_VBYTES +
-    P2TR_OUTPUT_VBYTES + // Reveal output
-    P2WPKH_OUTPUT_VBYTES; // Change output
-
-  const estimatedFee = Math.ceil(estimatedVsize * feeRate);
-
-  const requiredTotal = revealAmount + estimatedFee;
-  if (totalAvailable < requiredTotal) {
-    throw new Error(
-      `Insufficient funds: have ${totalAvailable} sats, need ${requiredTotal} sats (${revealAmount} reveal + ${estimatedFee} commit fee)`
-    );
-  }
-
-  // Select UTXOs
-  let selectedTotal = 0;
-  const selectedUtxos: UTXO[] = [];
-
-  for (const utxo of sortedUtxos) {
-    selectedUtxos.push(utxo);
-    selectedTotal += utxo.value;
-
-    if (selectedTotal >= requiredTotal) {
-      break;
-    }
-  }
-
-  // Final calculation
-  const finalVsize =
-    TX_OVERHEAD_VBYTES +
-    selectedUtxos.length * P2WPKH_INPUT_VBYTES +
-    P2TR_OUTPUT_VBYTES +
-    P2WPKH_OUTPUT_VBYTES;
-
-  const finalFee = Math.ceil(finalVsize * feeRate);
-  const changeAmount = selectedTotal - revealAmount - finalFee;
-
-  if (selectedTotal < revealAmount + finalFee) {
-    throw new Error(
-      `Insufficient funds after UTXO selection: have ${selectedTotal} sats, need ${revealAmount + finalFee} sats`
-    );
-  }
-
-  if (changeAmount < DUST_THRESHOLD) {
-    throw new Error(
-      `Change amount ${changeAmount} is below dust threshold (${DUST_THRESHOLD} sats). Need more UTXOs or lower fee rate.`
-    );
-  }
+  const { selectedUtxos, fee: finalFee, changeAmount } = selectCommitInputs(
+    sortedUtxos,
+    revealAmount,
+    feeRate
+  );
 
   // Build the commit transaction
   const tx = new btc.Transaction();
@@ -280,8 +233,10 @@ export function buildChildCommitTransaction(
   // Reveal output (Taproot address from child reveal script)
   tx.addOutputAddress(p2trReveal.address, BigInt(revealAmount), btcNetwork);
 
-  // Change output
-  tx.addOutputAddress(senderAddress, BigInt(changeAmount), btcNetwork);
+  // Change output, unless it would be dust (then it went to the fee)
+  if (changeAmount > 0) {
+    tx.addOutputAddress(senderAddress, BigInt(changeAmount), btcNetwork);
+  }
 
   return {
     tx,
