@@ -42,7 +42,7 @@ API Key: Get from https://openrouter.ai/keys
 ## Request Format
 POST /chat/completions
 {
-  "model": "anthropic/claude-3-haiku",
+  "model": "anthropic/claude-haiku-5.5",
   "messages": [
     { "role": "system", "content": "You are helpful" },
     { "role": "user", "content": "Hello" }
@@ -114,7 +114,7 @@ interface OpenRouterResponse {
 
 export async function chat(
   messages: ChatMessage[],
-  model = 'anthropic/claude-3-haiku',
+  model = 'anthropic/claude-haiku-5.5',
   options: { maxTokens?: number; temperature?: number } = {}
 ): Promise<OpenRouterResponse> {
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -172,7 +172,7 @@ const openrouter = axios.create({
   },
 });
 
-export async function chat(messages: ChatMessage[], model = 'anthropic/claude-3-haiku') {
+export async function chat(messages: ChatMessage[], model = 'anthropic/claude-haiku-5.5') {
   const { data } = await openrouter.post('/chat/completions', {
     model,
     messages,
@@ -201,7 +201,7 @@ type Bindings = {
 const app = new Hono<{ Bindings: Bindings }>();
 
 app.post('/api/chat', async (c) => {
-  const { messages, model = 'anthropic/claude-3-haiku' } = await c.req.json();
+  const { messages, model = 'anthropic/claude-haiku-5.5' } = await c.req.json();
 
   const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     method: 'POST',
@@ -284,7 +284,7 @@ async function chat(message: string) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: 'anthropic/claude-3-haiku',
+      model: 'anthropic/claude-haiku-5.5',
       messages: [{ role: 'user', content: message }],
     }),
   });
@@ -310,7 +310,7 @@ const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
     'Content-Type': 'application/json',
   },
   body: JSON.stringify({
-    model: 'anthropic/claude-3-haiku',
+    model: 'anthropic/claude-haiku-5.5',
     messages: [{ role: 'user', content: 'Tell me a story' }],
     stream: true,  // Enable streaming
   }),
@@ -354,7 +354,7 @@ app.post('/api/chat/stream', async (c) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'anthropic/claude-3-haiku',
+        model: 'anthropic/claude-haiku-5.5',
         messages,
         stream: true,
       }),

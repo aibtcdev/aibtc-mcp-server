@@ -261,7 +261,7 @@ scaffold_x402_endpoint({
   amount: "0.01",
   tokenType: "STX" | "sBTC" | "USDCx",
   aiType: "chat" | "completion" | "summarize" | "translate" | "custom",
-  model?: "anthropic/claude-3-haiku",  // Optional, uses defaultModel
+  model?: "anthropic/claude-haiku-5.5",  // Optional, uses defaultModel
   systemPrompt?: "You are..."          // Optional, for custom prompts
 }
 ```
@@ -285,7 +285,7 @@ scaffold_x402_ai_endpoint({
     aiType: "summarize"
   }],
   recipientAddress: "ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM",
-  defaultModel: "anthropic/claude-3-haiku"
+  defaultModel: "anthropic/claude-haiku-5.5"
 })
 ```
 
