@@ -328,7 +328,8 @@ No authentication required.`,
     async ({ status, poster, submitter, tag, limit, offset }) => {
       try {
         const params = new URLSearchParams();
-        if (status) params.set("status", status);
+        // The API answers a bare GET with its own documentation, so always send the status filter.
+        params.set("status", status ?? "active");
         if (poster) params.set("poster", poster);
         if (submitter) params.set("submitter", submitter);
         if (tag) params.set("tag", tag);
