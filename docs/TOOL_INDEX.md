@@ -104,7 +104,7 @@ sBTC deposit/withdraw, Styx BTC→sBTC.
 |------|--------------|
 | `sbtc_deposit` | Deposit BTC to receive sBTC on Stacks L2. |
 | `sbtc_deposit_status` | Check the status of an sBTC deposit transaction from Emily API. |
-| `sbtc_get_deposit_info` | Get information about how to deposit BTC to receive sBTC. |
+| `sbtc_get_deposit_info` | sBTC deposit details for the active wallet: the deposit address built from its Taproot key, the signer fee cap and reclaim lock time, and the live per-deposi... |
 | `sbtc_get_peg_info` | Get sBTC peg information including total supply and peg ratio. |
 | `sbtc_initiate_withdrawal` | Initiate an sBTC peg-out to a Bitcoin L1 address. |
 | `sbtc_withdrawal_status` | Check status of an sBTC withdrawal request by requestId or initiating txid. |

@@ -40,7 +40,7 @@ export async function checkDirectInboxBalance(
     const shortfall = required - sbtcBalance;
     throw new InsufficientBalanceError(
       `Insufficient sBTC balance: need ${formatSbtc(amount)}, have ${formatSbtc(sbtcBalance.toString())} (shortfall: ${formatSbtc(shortfall.toString())}). ` +
-        `Deposit more sBTC via the bridge at https://bridge.stx.eco or use a different wallet.`,
+        `Deposit BTC as sBTC with sbtc_deposit, or use a different wallet.`,
       "sBTC",
       sbtcBalance.toString(),
       amount,

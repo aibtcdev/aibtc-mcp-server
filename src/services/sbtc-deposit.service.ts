@@ -342,6 +342,16 @@ export class SbtcDepositService {
     }
   }
 
+  /** Deposit and peg limits from the Emily API (`GET /limits`), in sats. */
+  async getLimits(): Promise<{ perDepositMinimum: number; perDepositCap: number; pegCap: number }> {
+    const url = `${this.apiClient.config.sbtcApiUrl}/limits`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) {
+      throw new Error(`Emily ${url} returned ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    }
+    return res.json();
+  }
+
   /**
    * Get deposit status from Emily API
    *

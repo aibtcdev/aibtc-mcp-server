@@ -34,13 +34,6 @@ export interface SbtcPegInfo {
   pegRatio: string;
 }
 
-export interface SbtcDepositInfo {
-  depositAddress: string;
-  minDeposit: string;
-  maxDeposit: string;
-  instructions: string[];
-}
-
 export interface SbtcWithdrawalRecipient {
   version: number;
   hashbytesHex: string;
@@ -134,25 +127,6 @@ export class SbtcService {
     }
 
     return callContract(account, contractCallOptions);
-  }
-
-  /**
-   * Get sBTC deposit instructions
-   * Note: sBTC deposits require interacting with the Bitcoin network directly
-   */
-  async getDepositInfo(): Promise<SbtcDepositInfo> {
-    return {
-      depositAddress: "Use sBTC bridge at https://bridge.stx.eco",
-      minDeposit: "0.0001 BTC",
-      maxDeposit: "No limit",
-      instructions: [
-        "1. Visit the sBTC bridge at https://bridge.stx.eco",
-        "2. Connect your Bitcoin and Stacks wallets",
-        "3. Follow the bridge UI to deposit BTC",
-        "4. Wait for Bitcoin block confirmations",
-        "5. sBTC will be minted to your Stacks address",
-      ],
-    };
   }
 
   /**

@@ -257,49 +257,44 @@ Signers later process the request and send BTC on L1.`,
   server.registerTool(
     "sbtc_get_deposit_info",
     {
-      description: "Get information about how to deposit BTC to receive sBTC.",
+      description:
+        "sBTC deposit details for the active wallet: the deposit address built from its Taproot key, the " +
+        "signer fee cap and reclaim lock time, and the live per-deposit limits from the Emily API. " +
+        "To deposit, use sbtc_deposit: it broadcasts and registers the deposit with Emily, which minting needs.",
     },
     async () => {
       try {
-        // getActiveAccount returns null when locked - generic instructions then
-        const walletManager = getWalletManager();
-        const account = walletManager.getActiveAccount();
-
-        // If wallet is unlocked and has Taproot keys, generate real deposit address
-        if (account?.taprootPublicKey) {
-          const depositService = getSbtcDepositService(NETWORK);
-          const reclaimPublicKey = Buffer.from(account.taprootPublicKey).toString("hex");
-
-          const depositAddressInfo = await depositService.buildDepositAddress(
+        const account = getWalletManager().getActiveAccount();
+        if (!account?.taprootPublicKey) {
+          throw new Error(
+            "The deposit address is built from the active wallet's Taproot key, and no wallet is unlocked. Use wallet_unlock first."
+          );
+        }
+        const depositService = getSbtcDepositService(NETWORK);
+        const reclaimPublicKey = Buffer.from(account.taprootPublicKey).toString("hex");
+        const [depositAddressInfo, limits] = await Promise.all([
+          depositService.buildDepositAddress(
             account.address,
             reclaimPublicKey,
             80000, // Default max signer fee
             950 // Default reclaim lock time (blocks)
-          );
-
-          return createJsonResponse({
-            network: NETWORK,
-            depositAddress: depositAddressInfo.depositAddress,
-            maxSignerFee: `${depositAddressInfo.maxFee} satoshis`,
-            reclaimLockTime: `${depositAddressInfo.lockTime} blocks`,
-            stacksAddress: account.address,
-            instructions: [
-              "1. Send BTC to the deposit address above",
-              "2. Wait for Bitcoin block confirmations",
-              "3. sBTC tokens will be minted to your Stacks address",
-              "4. If the deposit fails, you can reclaim your BTC after the lock time expires",
-              "Alternatively, use the sbtc_deposit tool to build and broadcast the transaction automatically."
-            ],
-          });
-        }
-
-        // Wallet not unlocked - return generic instructions
-        const sbtcService = getSbtcService(NETWORK);
-        const depositInfo = await sbtcService.getDepositInfo();
+          ),
+          depositService.getLimits(),
+        ]);
 
         return createJsonResponse({
           network: NETWORK,
-          ...depositInfo,
+          depositAddress: depositAddressInfo.depositAddress,
+          maxSignerFee: `${depositAddressInfo.maxFee} satoshis`,
+          reclaimLockTime: `${depositAddressInfo.lockTime} blocks`,
+          stacksAddress: account.address,
+          limits: {
+            perDepositMinimumSats: limits.perDepositMinimum,
+            perDepositCapSats: limits.perDepositCap,
+          },
+          note:
+            "Deposit with sbtc_deposit. BTC sent to this address without registering the deposit with Emily is not minted; " +
+            "it can only be reclaimed after the lock time.",
         });
       } catch (error) {
         return createErrorResponse(error);
