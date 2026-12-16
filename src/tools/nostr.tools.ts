@@ -438,19 +438,25 @@ export function registerNostrTools(server: McpServer): void {
         const pool = createPool();
 
         // Fetch existing profile to preserve fields
+        // A kind-0 event replaces the whole profile, so publishing without the current
+        // fields would erase them: a failed read stops here.
         let existingProfile: Record<string, unknown> = {};
+        let existing: VerifiedEvent[];
         try {
-          const existing = await queryRelays(pool, targetRelays, {
+          existing = await queryRelays(pool, targetRelays, {
             kinds: [0],
             authors: [pubkey],
             limit: 1,
           });
-          if (existing.length > 0) {
-            const latest = existing.sort((a, b) => b.created_at - a.created_at)[0];
-            existingProfile = JSON.parse(latest.content) as Record<string, unknown>;
-          }
-        } catch {
-          // Ignore fetch errors — publish with just the new fields
+        } catch (error) {
+          throw new Error(
+            `Could not read the current Nostr profile from ${targetRelays.join(", ")}: ` +
+              `${error instanceof Error ? error.message : String(error)}. Not publishing, since that would replace it with only the new fields.`
+          );
+        }
+        if (existing.length > 0) {
+          const latest = existing.sort((a, b) => b.created_at - a.created_at)[0];
+          existingProfile = JSON.parse(latest.content) as Record<string, unknown>;
         }
 
         // Merge: only override fields that were explicitly provided

@@ -261,16 +261,18 @@ If your version is outdated, clear the npx cache and restart your MCP client: np
 
         // Fetch latest version from npm registry
         let latestVersion = "unknown";
+        let latestVersionError: string | undefined;
 
         try {
           const response = await fetch("https://registry.npmjs.org/@aibtc/mcp-server/latest");
           if (response.ok) {
             const data = await response.json() as { version: string };
             latestVersion = data.version;
+          } else {
+            latestVersionError = `npm registry HTTP ${response.status}: ${(await response.text()).slice(0, 300)}`;
           }
         } catch (fetchError) {
-          // Network error or npm registry unavailable - non-fatal
-          console.error("Failed to fetch latest version from npm:", fetchError);
+          latestVersionError = `npm registry request failed: ${fetchError instanceof Error ? fetchError.message : String(fetchError)}`;
         }
 
         // Compare versions numerically (handles dev > published correctly)
@@ -294,11 +296,12 @@ If your version is outdated, clear the npx cache and restart your MCP client: np
           isLatest,
           updateAvailable,
           package: "@aibtc/mcp-server",
+          ...(latestVersionError ? { latestVersionError } : {}),
           hint: updateAvailable
             ? "⚠️  Update available! Clear the npx cache and restart your MCP client: npx clear-npx-cache (config already points at @latest, so the next launch pulls the newest version)."
             : fetched
               ? "✅ Running the latest version"
-              : "Unable to verify latest version (network error)",
+              : "Unable to verify the latest version; see latestVersionError.",
         });
       } catch (error) {
         return createErrorResponse(error);

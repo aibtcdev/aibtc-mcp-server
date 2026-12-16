@@ -113,6 +113,8 @@ export class BitflowService {
   private sdkInitialized = false;
   private tokenCache: Token[] | null = null;
 
+  private sdkInitError: string | null = null;
+
   constructor(private network: Network) {
     this.initializeSdk();
   }
@@ -133,8 +135,8 @@ export class BitflowService {
         KEEPER_API_HOST: config.keeperApiHost,
       });
     } catch (error) {
-      console.error("Failed to initialize Bitflow SDK:", error);
       this.sdk = null;
+      this.sdkInitError = error instanceof Error ? error.message : String(error);
     }
   }
 
@@ -146,9 +148,7 @@ export class BitflowService {
 
   private ensureSdk(): BitflowSDK {
     if (!this.sdk) {
-      throw new Error(
-        "Bitflow SDK failed to initialize. See server logs."
-      );
+      throw new Error(`Bitflow SDK failed to initialize: ${this.sdkInitError ?? "unknown error"}`);
     }
     return this.sdk;
   }
