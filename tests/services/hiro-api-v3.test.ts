@@ -1081,6 +1081,18 @@ describe("hiro-api-v3-transactions", () => {
       expect(byOther.results.every((tx) => tx.sender_address === other)).toBe(true);
     });
 
+    it("keeps the rows a sponsor pays for, which other wallets send", async () => {
+      stubHiro();
+      const sponsor = "SP000013DA8672SJ8FMNDV50D6MNM0NMZT5BQE";
+      const page = await new HiroApiService("mainnet").getMempoolTransactions({
+        sponsor_address: sponsor,
+      });
+      expect(page.total).toBe(1);
+      expect(page.results).toHaveLength(1);
+      expect(page.results[0]).toMatchObject({ sponsored: true, sponsor_address: sponsor });
+      expect(page.results[0].sender_address).not.toBe(sponsor);
+    });
+
     it("stops after the first page when the offset is past the mempool total", async () => {
       const urls = stubHiro();
       const page = await new HiroApiService("mainnet").getMempoolTransactions({ offset: 10 });

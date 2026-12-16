@@ -31,6 +31,11 @@ import { resolveDefaultFee } from "../utils/fee.js";
 import { getSpendLimiter, SpendLimitError } from "../services/spend-limiter.js";
 import { SPONSOR_ADDRESSES } from "../utils/relay-health.js";
 
+/** A txid without its 0x prefix, for comparing ids from different sources. */
+function bareTxid(txid: string): string {
+  return txid.startsWith("0x") ? txid.slice(2) : txid;
+}
+
 /** The zero (burn) address, per network: a mainnet address is invalid on testnet. */
 const BURN_ADDRESS: Record<"mainnet" | "testnet", string> = {
   mainnet: "SP000000000000000000002Q6VF78",
@@ -451,13 +456,15 @@ Returns structured JSON with pendingSlots, sponsorMissingNonces, and summary cou
           // Fetch sponsor mempool txs and nonce gaps in parallel
           const [sponsorMempoolResult, sponsorNonceInfo] = await Promise.all([
             hiroApi
-              .getMempoolTransactions({ sender_address: sponsorAddress, limit: 200 }),
+              .getMempoolTransactions({ sponsor_address: sponsorAddress, limit: 200 }),
             hiroApi.getNonceInfo(sponsorAddress),
           ]);
 
           if (sponsorMempoolResult) {
             for (const tx of sponsorMempoolResult.results) {
-              sponsorMempoolIndex.set(tx.tx_id, {
+              // Keyed without 0x: Hiro returns 0x-prefixed ids, the local
+              // tracker stores the broadcast txid without it.
+              sponsorMempoolIndex.set(bareTxid(tx.tx_id), {
                 nonce: tx.nonce,
                 sponsor_nonce: tx.sponsor_nonce,
                 fee_rate: tx.fee_rate ?? "unknown",
@@ -502,7 +509,7 @@ Returns structured JSON with pendingSlots, sponsorMissingNonces, and summary cou
           const candidates: typeof pendingSlots[0]["candidates"] = [];
 
           for (const entry of entries) {
-            const sponsorTx = sponsorMempoolIndex.get(entry.txid);
+            const sponsorTx = sponsorMempoolIndex.get(bareTxid(entry.txid));
             const inSponsorMempool = !!sponsorTx;
             const isSponsored = inSponsorMempool ? (sponsorTx!.sponsored || sponsorTx!.sponsor_nonce !== undefined) : false;
 

@@ -116,7 +116,7 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Stacking / PoX
   inGroup("stacking", registerStackingTools);
 
-  // Dual Stacking (ended at BTC block 966,350: reward history only; enroll/opt-out refuse)
+  // Dual Stacking (ended at BTC block 966,350: status and reward history only)
   inGroup("stacking", registerDualStackingTools);
 
   // Stacking Lottery (StackSpot — pool STX, VRF picks sBTC winner)
@@ -202,8 +202,6 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
 
   // AIBTC Inference Marketplace (list/manage a paid model endpoint via wallet signature)
   inGroup("dev", registerInferenceMarketplaceTools);
-
-  // AIBTC News (deprecated — API retired; each tool redirects to legion_*)
 
   // AIBTC News Legion (mainnet aibtc-news-gov — inscribe, propose, vote, conclude)
   inGroup("legion", registerLegionTools);

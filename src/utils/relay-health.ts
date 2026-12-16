@@ -248,7 +248,7 @@ export async function checkRelayHealth(network: Network): Promise<RelayHealthSta
     let stuckTransactions: StuckTransaction[] | undefined;
     try {
       const mempoolRes = await hiroApi.getMempoolTransactions({
-        sender_address: sponsorAddress,
+        sponsor_address: sponsorAddress,
         limit: 50,
       });
       const nowSeconds = Math.floor(Date.now() / 1000);

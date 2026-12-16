@@ -437,11 +437,11 @@ export function registerAtStakeTools(server: McpServer): void {
     "atstake_place_bid",
     {
       description:
-        "Escrow sBTC in a resting bid to buy one side below par.\n\n" +
+        "Escrow sBTC in a resting bid to buy one side at or below par.\n\n" +
         "A bid is the directional trade this market has: offer `total_sats` for " +
-        "`amount` shares of one side. Because a share pays at most 1 sat, a bid at or " +
-        "above par is rejected outright — the price you set is total_sats/amount, and it " +
-        "must be under 1.\n\n" +
+        "`amount` shares of one side. Because a share pays at most 1 sat, the contract " +
+        "rejects a bid above par (ERR_BID_ABOVE_PAR) — the price you set is " +
+        "total_sats/amount, and it can be at most 1.\n\n" +
         "The bid fills when a counterparty matches it, and the two sides of a match " +
         "must together cover one sat per share. The escrow is locked meanwhile and " +
         "comes back in full via atstake_cancel_bid if it never fills.\n\n" +
@@ -459,7 +459,7 @@ export function registerAtStakeTools(server: McpServer): void {
           .int()
           .positive()
           .describe(
-            "sBTC escrowed for the whole bid. Must be less than `amount` — the implied " +
+            "sBTC escrowed for the whole bid. At most `amount` — the implied " +
               "price per share is total_sats/amount."
           ),
       }),

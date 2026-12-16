@@ -1032,11 +1032,21 @@ export class HiroApiService {
    * more throws rather than return a short page or a wrong total.
    */
   async getMempoolTransactions(
-    options?: { sender_address?: string; limit?: number; offset?: number }
+    options?: { sender_address?: string; sponsor_address?: string; limit?: number; offset?: number }
   ): Promise<{ limit: number; offset: number; total: number; results: MempoolTransaction[] }> {
     const limit = options?.limit ?? 20;
     const offset = options?.offset ?? 0;
-    const sender = options?.sender_address;
+    if (options?.sender_address && options?.sponsor_address) {
+      throw new Error("getMempoolTransactions: pass sender_address or sponsor_address, not both");
+    }
+    // The per-principal route lists every transaction that involves the
+    // address; keep the rows where it is the sender, or where it sponsors
+    // (a relay pays for transactions other wallets send).
+    const sender = options?.sender_address ?? options?.sponsor_address;
+    const keep = (row: V3MempoolTransaction): boolean =>
+      options?.sponsor_address
+        ? row.sponsor?.address === options.sponsor_address
+        : row.sender.address === sender;
     const path = sender
       ? `/extended/v3/principals/${sender}/mempool/transactions`
       : "/extended/v3/mempool/transactions";
@@ -1056,7 +1066,7 @@ export class HiroApiService {
       pages++;
       total = page.total;
       for (const row of page.results) {
-        if (sender && row.sender.address !== sender) continue;
+        if (sender && !keep(row)) continue;
         matched++;
         if (skipped < offset) {
           skipped++;
