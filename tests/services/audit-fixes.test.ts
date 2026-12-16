@@ -362,4 +362,44 @@ describe("tool audit regression fixes", () => {
     expect(typeof cancelCall?.body?.signature).toBe("string");
     expect(typeof cancelCall?.body?.publicKey).toBe("string");
   });
+
+  it("ZestProtocolService.getUserPosition falls back to v0-market-vault when protocol-data errs", async () => {
+    const { responseErrorCV, responseOkCV, tupleCV, listCV, uintCV, principalCV, serializeCV } =
+      await import("@stacks/transactions");
+    const errHex = "0x" + serializeCV(responseErrorCV(uintCV(900003n)));
+    const vaultOkHex =
+      "0x" +
+      serializeCV(
+        responseOkCV(
+          tupleCV({
+            account: principalCV("SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1"),
+            collateral: listCV([tupleCV({ aid: uintCV(3n), amount: uintCV(598n) })]),
+            debt: listCV([]),
+            id: uintCV(994n),
+            "last-borrow-block": uintCV(0n),
+            "last-update": uintCV(1797409358n),
+            mask: uintCV(8n),
+          })
+        )
+      );
+
+    const calledUrls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        calledUrls.push(url);
+        const result = url.includes("/v0-market-vault/get-position") ? vaultOkHex : errHex;
+        return new Response(JSON.stringify({ okay: true, result }), { status: 200 });
+      })
+    );
+
+    const { ZestProtocolService } = await import("../../src/services/zest.service.js");
+    const zest = new ZestProtocolService("mainnet");
+    const pos = await zest.getUserPosition("sBTC", "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1");
+    expect(pos).not.toBeNull();
+    expect(pos?.suppliedShares).toBe("598");
+    expect(pos?.borrowed).toBe("0");
+    expect(calledUrls.some((u) => u.includes("/v0-market-vault/get-position"))).toBe(true);
+  });
 });

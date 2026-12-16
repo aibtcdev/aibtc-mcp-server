@@ -213,17 +213,32 @@ export class ZestProtocolService {
         userAddress
       );
 
-      if (!result.okay || !result.result) {
-        return null;
+      let position: Record<string, any> | undefined;
+      if (result.okay && result.result) {
+        const decoded = cvToJSON(hexToCV(result.result));
+        if (decoded && decoded.success !== false) {
+          position = decoded.value?.value ?? decoded.value;
+        }
       }
 
-      const decoded = cvToJSON(hexToCV(result.result));
-      if (!decoded || decoded.success === false) {
-        return null;
+      // Fallback to v0-market-vault.get-position when protocol-data fails (e.g., err u900003)
+      if (!position) {
+        const vaultResult = await this.hiro.callReadOnlyFunction(
+          this.contracts!.marketVault,
+          "get-position",
+          [principalCV(userAddress), uintCV(0xffffffffn)],
+          userAddress
+        );
+        if (!vaultResult.okay || !vaultResult.result) {
+          return null;
+        }
+        const vaultDecoded = cvToJSON(hexToCV(vaultResult.result));
+        if (!vaultDecoded || vaultDecoded.success === false) {
+          return null;
+        }
+        position = vaultDecoded.value?.value ?? vaultDecoded.value;
       }
 
-      // Unwrap (ok ...) → tuple with nested .value from cvToJSON
-      const position = decoded.value?.value ?? decoded.value;
       if (!position) {
         return null;
       }
@@ -239,12 +254,17 @@ export class ZestProtocolService {
       const suppliedShares = collateralEntry?.value?.amount?.value ?? "0";
 
       // Extract debt for this asset from debt list
-      // debt: list of { actual-debt: uint, asset-id: uint, ... }
+      // protocol-data returns { actual-debt, asset-id }; v0-market-vault returns { aid, scaled }
       const debtList: any[] = position["debt"]?.value ?? [];
       const debtEntry = debtList.find(
-        (d: any) => String(d.value?.["asset-id"]?.value) === String(assetConfig.assetId)
+        (d: any) =>
+          String(d.value?.["asset-id"]?.value ?? d.value?.aid?.value) ===
+          String(assetConfig.assetId)
       );
-      const borrowed = debtEntry?.value?.["actual-debt"]?.value ?? "0";
+      const borrowed =
+        debtEntry?.value?.["actual-debt"]?.value ??
+        debtEntry?.value?.scaled?.value ??
+        "0";
 
       return {
         asset,
@@ -500,12 +520,19 @@ export class ZestProtocolService {
     // Shares appreciate over time, so underlying > shares amount.
     const expectedUnderlying = await this.getExpectedUnderlying(assetConfig, amount, account.address);
 
+    let priceFeeds: ClarityValue = noneCV();
+    try {
+      priceFeeds = await this.fetchZestPriceFeeds();
+    } catch (error) {
+      if (!(error instanceof ZestPythUnavailableError)) throw error;
+    }
+
     const functionArgs: ClarityValue[] = [
       contractPrincipalCV(vaultAddr, vaultName),    // ft (zToken / vault contract, NOT underlying)
       uintCV(amount),                                // amount (zToken shares)
       uintCV(expectedUnderlying > 0n ? (expectedUnderlying * 95n) / 100n : 0n),  // min-underlying (5% slippage tolerance)
       noneCV(),                                      // receiver (none = tx-sender)
-      await this.fetchZestPriceFeeds(),              // price-feeds: fresh Pyth VAAs for LTV validation
+      priceFeeds,                                    // price-feeds: fresh Pyth VAAs or none if Hermes unavailable
     ];
 
     // Post-conditions (Deny mode requires ALL ft-transfers to be covered):

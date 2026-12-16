@@ -222,7 +222,7 @@ Note: ALEX DEX is only available on mainnet.`,
   server.registerTool(
     "zest_list_assets",
     {
-      description: `List all supported assets on Zest Protocol (v0-4-market).
+      description: `List all supported assets on Zest Protocol (v0-8-market).
 
 Returns the list of assets that can be supplied, borrowed, or used as collateral.
 Each asset includes its symbol, name, and contract ID.
@@ -246,7 +246,7 @@ Note: Zest Protocol is only available on mainnet.`,
 
         return createJsonResponse({
           network: NETWORK,
-          version: "v0-4-market",
+          version: "v0-8-market",
           assetCount: assets.length,
           assets: assets.map((a) => ({
             symbol: a.symbol,
@@ -266,7 +266,7 @@ Note: Zest Protocol is only available on mainnet.`,
   server.registerTool(
     "zest_get_position",
     {
-      description: `Get user's lending position on Zest Protocol (v0-4-market).
+      description: `Get user's lending position on Zest Protocol (v0-8-market).
 
 Returns collateral, debt, health factor, and LTV data across all assets.
 The position query returns USD-denominated totals.
@@ -305,7 +305,7 @@ Note: Zest Protocol is only available on mainnet.`,
 
         return createJsonResponse({
           network: NETWORK,
-          version: "v0-4-market",
+          version: "v0-8-market",
           address: userAddress,
           position,
         });
@@ -319,7 +319,7 @@ Note: Zest Protocol is only available on mainnet.`,
   server.registerTool(
     "zest_supply",
     {
-      description: `Supply assets to Zest Protocol (v0-4-market).
+      description: `Supply assets to Zest Protocol (v0-8-market).
 
 Deposits assets and adds them as collateral in one atomic operation.
 The supplied assets earn yield AND provide borrowing power.
@@ -370,7 +370,7 @@ Note: Zest Protocol is only available on mainnet.`,
   server.registerTool(
     "zest_withdraw",
     {
-      description: `Withdraw assets from Zest Protocol (v0-4-market).
+      description: `Withdraw assets from Zest Protocol (v0-8-market).
 
 Removes collateral and redeems for underlying assets in one atomic operation.
 You can use the asset symbol (e.g., 'sBTC', 'USDC') or full contract ID.
@@ -414,7 +414,7 @@ Note: Amount is in zToken shares. Zest Protocol is only available on mainnet.`,
   server.registerTool(
     "zest_borrow",
     {
-      description: `Borrow assets from Zest Protocol (v0-4-market).
+      description: `Borrow assets from Zest Protocol (v0-8-market).
 
 Borrows assets against your supplied collateral.
 Ensure you have sufficient collateral to maintain a healthy LTV.
@@ -508,7 +508,7 @@ Mainnet only.`,
   server.registerTool(
     "zest_repay",
     {
-      description: `Repay borrowed assets to Zest Protocol (v0-4-market).
+      description: `Repay borrowed assets to Zest Protocol (v0-8-market).
 
 Repays borrowed assets plus accrued interest.
 You can use the asset symbol (e.g., 'USDC', 'sBTC') or full contract ID.
