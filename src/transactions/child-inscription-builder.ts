@@ -22,7 +22,7 @@ import {
   RBF_SEQUENCE,
 } from "../config/bitcoin-constants.js";
 import type { UTXO } from "../services/mempool-api.js";
-import { getBtcNetwork } from "./bitcoin-builder.js";
+import { getBtcNetwork, noConfirmedUtxosMessage } from "./bitcoin-builder.js";
 import {
   estimateRevealVsize,
   revealWitnessVsize,
@@ -187,7 +187,7 @@ export function buildChildCommitTransaction(
     .sort((a, b) => b.value - a.value);
 
   if (sortedUtxos.length === 0) {
-    throw new Error("No confirmed UTXOs available");
+    throw new Error(noConfirmedUtxosMessage(utxos));
   }
 
   // Derive the child reveal script

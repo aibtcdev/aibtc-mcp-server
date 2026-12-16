@@ -22,7 +22,7 @@ import {
   RBF_SEQUENCE,
 } from "../config/bitcoin-constants.js";
 import type { UTXO } from "../services/mempool-api.js";
-import { getBtcNetwork } from "./bitcoin-builder.js";
+import { getBtcNetwork, noConfirmedUtxosMessage } from "./bitcoin-builder.js";
 
 /**
  * Inscription data structure
@@ -259,7 +259,7 @@ export function buildCommitTransaction(
     .sort((a, b) => b.value - a.value);
 
   if (sortedUtxos.length === 0) {
-    throw new Error("No confirmed UTXOs available");
+    throw new Error(noConfirmedUtxosMessage(utxos));
   }
 
   // Derive the reveal script deterministically from inscription + sender key

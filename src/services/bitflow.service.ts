@@ -497,7 +497,6 @@ export class BitflowService {
         bitcoinAddress: "",
         actionAmount: params.actionAmount,
         minReceived: params.minReceived,
-        feeRecipient: "",
         tokenOrder: [],
         actionType: params.actionType,
         fundingTokens: params.fundingTokens,
