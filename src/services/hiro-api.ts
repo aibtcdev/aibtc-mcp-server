@@ -2,6 +2,7 @@ import { ClarityValue, serializeCV } from "@stacks/transactions";
 import { getApiBaseUrl, type Network } from "../config/networks.js";
 import { parseContractId } from "../config/contracts.js";
 import { getHiroApiKey, getStacksApiUrl } from "../utils/storage.js";
+import { timedFetch } from "../utils/http.js";
 
 // ============================================================================
 // Types
@@ -588,7 +589,7 @@ export class HiroApiService {
       ...key.headers,
       ...(options?.headers as Record<string, string>),
     };
-    const response = await fetch(url, {
+    const response = await timedFetch(url, {
       ...options,
       headers,
     });

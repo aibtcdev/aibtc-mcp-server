@@ -9,6 +9,7 @@
  */
 
 import type { Network } from "../config/networks.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * UTXO (Unspent Transaction Output) from mempool.space API
@@ -188,7 +189,7 @@ export class MempoolApi {
    * ```
    */
   async getUtxos(address: string): Promise<UTXO[]> {
-    const response = await fetch(`${this.baseUrl}/address/${address}/utxo`);
+    const response = await timedFetch(`${this.baseUrl}/address/${address}/utxo`);
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unknown error");
@@ -215,7 +216,7 @@ export class MempoolApi {
    * ```
    */
   async getFeeEstimates(): Promise<FeeEstimates> {
-    const response = await fetch(`${this.baseUrl}/v1/fees/recommended`);
+    const response = await timedFetch(`${this.baseUrl}/v1/fees/recommended`);
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unknown error");
@@ -289,7 +290,7 @@ export class MempoolApi {
    * ```
    */
   async broadcastTransaction(txHex: string): Promise<string> {
-    const response = await fetch(`${this.baseUrl}/tx`, {
+    const response = await timedFetch(`${this.baseUrl}/tx`, {
       method: "POST",
       headers: {
         "Content-Type": "text/plain",
@@ -324,7 +325,7 @@ export class MempoolApi {
    * ```
    */
   async getTxHex(txid: string): Promise<string> {
-    const response = await fetch(`${this.baseUrl}/tx/${txid}/hex`);
+    const response = await timedFetch(`${this.baseUrl}/tx/${txid}/hex`);
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unknown error");
@@ -345,7 +346,7 @@ export class MempoolApi {
    * @throws Error if API request fails
    */
   async getTx(txid: string): Promise<MempoolTx> {
-    const response = await fetch(`${this.baseUrl}/tx/${txid}`);
+    const response = await timedFetch(`${this.baseUrl}/tx/${txid}`);
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unknown error");
@@ -365,7 +366,7 @@ export class MempoolApi {
    * @throws Error if API request fails
    */
   async getAddressTxs(address: string): Promise<MempoolTx[]> {
-    const response = await fetch(`${this.baseUrl}/address/${address}/txs`);
+    const response = await timedFetch(`${this.baseUrl}/address/${address}/txs`);
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unknown error");
@@ -384,7 +385,7 @@ export class MempoolApi {
    * @throws Error if API request fails
    */
   async getMempoolStats(): Promise<MempoolStats> {
-    const response = await fetch(`${this.baseUrl}/mempool`);
+    const response = await timedFetch(`${this.baseUrl}/mempool`);
 
     if (!response.ok) {
       const errorText = await response.text().catch(() => "Unknown error");

@@ -13,6 +13,7 @@ import { getAccount, NETWORK } from "../services/x402.service.js";
 import { callContract } from "../transactions/builder.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { stacksPrincipalSchema, principalPathSegment } from "../utils/stacks-address.js";
+import { timedFetch } from "../utils/http.js";
 
 const JINGSWAP_API =
   process.env.JINGSWAP_API_URL || "https://faktory-dao-backend.vercel.app";
@@ -113,7 +114,7 @@ async function jingswapFetch(path: string): Promise<Response> {
   const apiOrigin = new URL(JINGSWAP_API).origin;
   let url = new URL(`${JINGSWAP_API}${path}`);
   for (let hop = 0; ; hop++) {
-    const res = await fetch(url, {
+    const res = await timedFetch(url, {
       headers: url.origin === apiOrigin ? { "x-api-key": JINGSWAP_API_KEY } : {},
       redirect: "manual",
     });

@@ -31,6 +31,7 @@ import {
   resetTrackedNonce,
   reconcileWithChain,
 } from "../services/nonce-tracker.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * Resolve the fee a builder pays. An exact amount is used as given. A preset,
@@ -530,7 +531,7 @@ export async function broadcastSignedTransaction(
   const { baseUrl } = await stacksNodeClient(network);
   const txBytes = Buffer.from(hexToBytes(signedTx));
 
-  const response = await fetch(`${baseUrl}/v2/transactions`, {
+  const response = await timedFetch(`${baseUrl}/v2/transactions`, {
     method: "POST",
     headers: {
       "Content-Type": "application/octet-stream",

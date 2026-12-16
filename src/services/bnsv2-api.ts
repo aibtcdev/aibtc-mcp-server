@@ -3,6 +3,7 @@
  */
 import { HiroApiError, isNotFoundError } from "./hiro-api.js";
 import type { Network } from "../config/networks.js";
+import { timedFetch } from "../utils/http.js";
 
 export interface BnsV2NameData {
   name_string: string;
@@ -54,7 +55,7 @@ export class BnsV2ApiService {
 
   private async fetch<T>(path: string, options?: RequestInit): Promise<T> {
     const url = `${this.baseUrl}${path}`;
-    const response = await fetch(url, {
+    const response = await timedFetch(url, {
       ...options,
       headers: {
         "Content-Type": "application/json",

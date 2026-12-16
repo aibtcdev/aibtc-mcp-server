@@ -12,6 +12,7 @@ import {
   openBrowser,
   pollOperationStatus,
 } from "./pillar-session.js";
+import { timedFetch } from "../utils/http.js";
 
 export function registerPillarDefiTools(server: McpServer): void {
   server.registerTool(
@@ -271,7 +272,7 @@ export function registerPillarDefiTools(server: McpServer): void {
         // Fetch BTC price for USD values
         let btcPrice = 0;
         try {
-          const priceRes = await fetch("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd");
+          const priceRes = await timedFetch("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd");
           if (priceRes.ok) {
             const priceData = await priceRes.json();
             btcPrice = priceData.bitcoin?.usd || 0;

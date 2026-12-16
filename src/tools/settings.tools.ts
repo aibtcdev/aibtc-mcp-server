@@ -12,6 +12,7 @@ import {
   initializeStorage,
 } from "../utils/storage.js";
 import { getApiBaseUrl, NETWORK } from "../config/networks.js";
+import { timedFetch } from "../utils/http.js";
 
 const require = createRequire(import.meta.url);
 const packageJson = require("../../package.json");
@@ -264,7 +265,7 @@ If your version is outdated, clear the npx cache and restart your MCP client: np
         let latestVersionError: string | undefined;
 
         try {
-          const response = await fetch("https://registry.npmjs.org/@aibtc/mcp-server/latest");
+          const response = await timedFetch("https://registry.npmjs.org/@aibtc/mcp-server/latest");
           if (response.ok) {
             const data = await response.json() as { version: string };
             latestVersion = data.version;

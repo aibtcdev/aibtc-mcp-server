@@ -20,6 +20,7 @@ import { LightningProviderClosedError } from "./lightning/provider.js";
 import { getSpendLimiter } from "./spend-limiter.js";
 import { getWalletManager } from "./wallet-manager.js";
 import type { Network } from "../config/networks.js";
+import { timedFetch } from "../utils/http.js";
 
 export const XVERSE_API_URL = "https://api.secretkeylabs.io";
 
@@ -187,7 +188,7 @@ export async function xverseGet<T>(path: string, network: Network): Promise<Xver
   const key = apiKey();
 
   if (key) {
-    const response = await fetch(url, { headers: { "x-api-key": key } });
+    const response = await timedFetch(url, { headers: { "x-api-key": key } });
     if (response.ok) return { data: (await response.json()) as T };
     const body = await readError(response);
     if (response.status === 401 || response.status === 403 || response.status === 402) {
@@ -199,7 +200,7 @@ export async function xverseGet<T>(path: string, network: Network): Promise<Xver
     throw new Error(`Xverse API error (${response.status}): ${body}`);
   }
 
-  const first = await fetch(url);
+  const first = await timedFetch(url);
   if (first.ok) return { data: (await first.json()) as T };
   if (first.status !== 402) {
     throw new Error(`Xverse API error (${first.status}): ${await readError(first)}`);
@@ -260,11 +261,11 @@ export async function xverseGet<T>(path: string, network: Network): Promise<Xver
 
   // Send the opaque form Xverse accepts today; if the server says it cannot
   // parse that, resend the spec form. Same preimage, so nothing is paid twice.
-  let retry = await fetch(url, {
+  let retry = await timedFetch(url, {
     headers: { Authorization: buildMppCredential(challenge, payment.preimage, "object") },
   });
   if (challenge.params.opaque !== undefined && (await isMalformedCredential(retry))) {
-    retry = await fetch(url, {
+    retry = await timedFetch(url, {
       headers: { Authorization: buildMppCredential(challenge, payment.preimage, "string") },
     });
   }

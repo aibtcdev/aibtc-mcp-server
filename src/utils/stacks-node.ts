@@ -1,5 +1,6 @@
 import { getApiBaseUrl, type Network } from "../config/networks.js";
 import { getStacksApiUrl } from "./storage.js";
+import { timedFetch } from "./http.js";
 
 /**
  * Fetch for stacks.js `broadcastTransaction`. stacks.js parses a rejected
@@ -10,7 +11,7 @@ import { getStacksApiUrl } from "./storage.js";
  */
 export const nodeBroadcastClient = {
   fetch: async (url: string, init?: RequestInit): Promise<Response> => {
-    const res = await fetch(url, init);
+    const res = await timedFetch(url, init);
     if (res.ok) return res;
     const text = await res.clone().text();
     try {

@@ -36,6 +36,7 @@ import {
 import { getHiroApi } from "./hiro-api.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
 import type { FeeSetting } from "../utils/fee.js";
+import { timedFetch } from "../utils/http.js";
 
 // ============================================================================
 // Types
@@ -368,7 +369,7 @@ export class BitflowService {
       "Content-Type": "application/json",
       ...(config.keeperApiKey ? { "x-api-key": config.keeperApiKey } : {}),
     };
-    const response = await fetch(url, {
+    const response = await timedFetch(url, {
       ...init,
       headers: {
         ...headers,

@@ -28,6 +28,7 @@ import {
   type LegionsBoard,
   legionError,
 } from "./at-stake-legion-helpers.js";
+import { timedFetch } from "../utils/http.js";
 
 export function registerAtStakeLegionReadTools(server: McpServer): void {
   // ==========================================================================
@@ -175,7 +176,7 @@ export function registerAtStakeLegionReadTools(server: McpServer): void {
     },
     async ({ side, phase }) => {
       try {
-        const response = await fetch(AT_STAKE_API);
+        const response = await timedFetch(AT_STAKE_API);
         if (!response.ok) {
           throw new Error(
             `Legions API error (${response.status}): ${await response.text()}`

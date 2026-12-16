@@ -8,6 +8,7 @@
 import { getSponsorRelayUrl } from "../config/sponsor.js";
 import type { Network } from "../config/networks.js";
 import { getHiroApi } from "../services/hiro-api.js";
+import { timedFetch } from "./http.js";
 
 export interface StuckTransaction {
   txid: string;
@@ -77,7 +78,7 @@ export async function relayUnhealthyReason(network: Network): Promise<string | n
   const timeout = setTimeout(() => controller.abort(), 5000);
 
   try {
-    const res = await fetch(`${relayUrl}/health`, {
+    const res = await timedFetch(`${relayUrl}/health`, {
       method: "GET",
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
@@ -126,7 +127,7 @@ export async function checkRelayHealth(network: Network): Promise<RelayHealthSta
 
   try {
     // Check basic relay health
-    const healthRes = await fetch(`${relayUrl}/health`, {
+    const healthRes = await timedFetch(`${relayUrl}/health`, {
       method: "GET",
       headers: { "Content-Type": "application/json" },
     });

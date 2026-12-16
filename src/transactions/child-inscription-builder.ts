@@ -29,6 +29,7 @@ import {
   selectCommitInputs,
   type InscriptionData,
 } from "./inscription-builder.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * Parent id for sizing a child reveal when the real parent is not known (fee
@@ -379,7 +380,7 @@ export async function lookupParentInscription(
   inscriptionId: string
 ): Promise<ParentInscriptionInfo> {
   const url = `https://api-3.xverse.app/v1/ordinals/inscriptions/${inscriptionId}`;
-  const response = await fetch(url);
+  const response = await timedFetch(url);
 
   if (!response.ok) {
     throw new Error(

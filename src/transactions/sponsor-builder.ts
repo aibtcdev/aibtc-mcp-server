@@ -11,6 +11,7 @@ import { callContract, transferStx, deployContract, sbtcContract, getNextNonce }
 import { getSpendLimiter, planContractCallSpends } from "../services/spend-limiter.js";
 import { recordNonceUsed } from "../services/nonce-tracker.js";
 import { relayUnhealthyReason } from "../utils/relay-health.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * Relay-side error codes and keywords that indicate a nonce conflict on the
@@ -279,7 +280,7 @@ async function submitToSponsorRelay(
 ): Promise<SponsorRelayResponse> {
   const relayUrl = getSponsorRelayUrl(network);
 
-  const response = await fetch(`${relayUrl}/sponsor`, {
+  const response = await timedFetch(`${relayUrl}/sponsor`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

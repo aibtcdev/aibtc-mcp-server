@@ -19,6 +19,7 @@ import {
 import { Script } from "@scure/btc-signer";
 import type { Network } from "../config/networks.js";
 import { getMempoolApiUrl } from "./mempool-api.js";
+import { timedFetch } from "../utils/http.js";
 
 /**
  * Transaction data from mempool.space API
@@ -243,7 +244,7 @@ export class InscriptionParser {
   ): Promise<ParsedInscription[] | undefined> {
     try {
       // Fetch transaction from mempool.space
-      const response = await fetch(`${this.mempoolApiUrl}/tx/${txid}`);
+      const response = await timedFetch(`${this.mempoolApiUrl}/tx/${txid}`);
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => "Unknown error");
