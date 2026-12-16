@@ -104,4 +104,22 @@ describe("Hiro API key header (#854)", () => {
     expect(err.status).toBe(403);
   });
 
+  it("includes HIRO_API_KEY / set_hiro_api_key guidance on 429 when no key is set", async () => {
+    storage.key = null;
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response("Too Many Requests", { status: 429, headers: { "Retry-After": "0" } }))
+      );
+      const promise = new HiroApiService("mainnet").getAccountInfo(ADDR).catch((e) => e);
+      await vi.runAllTimersAsync();
+      const err = await promise;
+      expect(err.message).toMatch(/HIRO_API_KEY/);
+      expect(err.message).toMatch(/set_hiro_api_key/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
 });

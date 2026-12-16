@@ -371,8 +371,8 @@ ERC-8004 identity and reputation, message signing.
 | `reputation_get_last_index` | Get the last feedback index submitted by a specific client for an agent. |
 | `reputation_get_summary` | Get aggregated reputation summary for an agent from the ERC-8004 reputation registry. |
 | `reputation_give_feedback` | Submit feedback for an agent using the ERC-8004 reputation registry. |
-| `reputation_read_all_feedback` | Read all feedback entries for an agent with optional tag filtering and pagination. |
-| `reputation_read_feedback` | Read a specific feedback entry for an agent by index from the ERC-8004 reputation registry. |
+| `reputation_read_all_feedback` | Read all feedback entries for an agent with optional tag filtering and on-chain pagination. |
+| `reputation_read_feedback` | Read a specific feedback entry for an agent from the ERC-8004 reputation registry. |
 | `reputation_revoke_feedback` | Revoke a previously submitted feedback entry by index. |
 | `schnorr_sign_digest` | Sign a raw 32-byte digest with Schnorr (BIP-340) using the wallet's Taproot private key. |
 | `schnorr_verify_digest` | Verify a BIP-340 Schnorr signature over a 32-byte digest. |

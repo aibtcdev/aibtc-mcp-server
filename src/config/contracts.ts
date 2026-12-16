@@ -248,17 +248,25 @@ export const BITFLOW_CONTRACTS = {
  */
 export interface BitflowConfig {
   apiHost: string;
+  apiKey?: string;
   readOnlyCallApiHost: string;
   keeperApiHost: string;
+  keeperApiKey?: string;
   providerAddress: string;
 }
 
 /**
- * Bitflow public API base URL (also used for SDK calls — same gateway).
- * All endpoints are publicly accessible; no API key required.
- * Per docs: https://docs.bitflow.finance/bitflow-documentation/developers/bitflow-sdk
+ * Bitflow public API base URL (also used for SDK calls — same host).
+ * All endpoints are publicly accessible; no API key required (500 req/min per IP).
+ *
+ * The legacy gateway (`bitflow-sdk-api-gateway-7owjsmt8.uc.gateway.dev`) emits
+ * invalid JSON (`"tokenDecimals":NaN`) on `/getAllTokensAndPools`, while the
+ * docs' test host (`bitflowsdk-api-test-7owjsmt8.uk.gateway.dev`) returns 404.
+ * Production is `https://api.bitflowapis.finance` (same family as keeper).
+ * Override with BITFLOW_API_HOST.
  */
-export const BITFLOW_PUBLIC_API = "https://bitflow-sdk-api-gateway-7owjsmt8.uc.gateway.dev";
+export const BITFLOW_PUBLIC_API =
+  process.env.BITFLOW_API_HOST || "https://api.bitflowapis.finance";
 
 /**
  * Stacks read-only node used by the SDK to compute quotes (reads pool reserves).
@@ -292,8 +300,10 @@ export const BITFLOW_PROVIDER_ADDRESS = "SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN1
 export function getBitflowConfig(): BitflowConfig {
   return {
     apiHost: BITFLOW_PUBLIC_API,
+    apiKey: process.env.BITFLOW_API_KEY?.trim() || undefined,
     readOnlyCallApiHost: BITFLOW_READONLY_HOST,
     keeperApiHost: BITFLOW_KEEPER_HOST,
+    keeperApiKey: process.env.BITFLOW_KEEPER_API_KEY?.trim() || undefined,
     providerAddress: BITFLOW_PROVIDER_ADDRESS,
   };
 }

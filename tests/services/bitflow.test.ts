@@ -42,6 +42,8 @@ vi.mock("@stacks/transactions", () => ({
   PostConditionMode: { Deny: 2 },
   hexToCV: mockHexToCV,
   cvToJSON: mockCvToJSON,
+  privateKeyToPublic: vi.fn(() => "02" + "aa".repeat(32)),
+  signMessageHashRsv: vi.fn(() => "bb".repeat(65)),
 }));
 
 // Swaps go through the shared builder, which meters post conditions.

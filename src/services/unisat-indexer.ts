@@ -113,6 +113,23 @@ export class UnisatApiError extends Error {
   }
 }
 
+const UNISAT_TIMEOUT_MS = 15_000;
+
+/**
+ * Append actionable UNISAT_API_KEY setup guidance when Unisat rejects a request
+ * with 401/403/429 (or rate-limit/auth messages).
+ */
+function formatUnisatHttpError(status: number, statusText: string, body: string): string {
+  const base = `Unisat API error: ${status} ${statusText} - ${body}`;
+  const hasKey = Boolean(process.env.UNISAT_API_KEY?.trim());
+  if (status === 401 || status === 403 || status === 429) {
+    return hasKey
+      ? `${base}. Check that UNISAT_API_KEY in .env is valid and within its rate limit (https://developer.unisat.io).`
+      : `${base}. Set UNISAT_API_KEY in .env (get a key at https://developer.unisat.io) for authenticated access and higher rate limits.`;
+  }
+  return base;
+}
+
 // ---------------------------------------------------------------------------
 // UnisatIndexer
 // ---------------------------------------------------------------------------
@@ -155,12 +172,15 @@ export class UnisatIndexer {
 
     while (true) {
       const url = `${this.apiBase}/v1/indexer/address/${address}/runes/balance-list?start=${start}&limit=${limit}`;
-      const response = await fetch(url, { headers: this.headers() });
+      const response = await fetch(url, {
+        headers: this.headers(),
+        signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
+      });
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => "Unknown error");
         throw new UnisatApiError(
-          `Unisat API error: ${response.status} ${response.statusText} - ${errorText}`,
+          formatUnisatHttpError(response.status, response.statusText, errorText),
           response.status
         );
       }
@@ -193,12 +213,15 @@ export class UnisatIndexer {
 
     while (true) {
       const url = `${this.apiBase}/v1/indexer/address/${address}/runes/${runeid}/utxo?start=${start}&limit=${limit}`;
-      const response = await fetch(url, { headers: this.headers() });
+      const response = await fetch(url, {
+        headers: this.headers(),
+        signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
+      });
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => "Unknown error");
         throw new UnisatApiError(
-          `Unisat API error: ${response.status} ${response.statusText} - ${errorText}`,
+          formatUnisatHttpError(response.status, response.statusText, errorText),
           response.status
         );
       }
@@ -250,12 +273,15 @@ export class UnisatIndexer {
 
     while (true) {
       const url = `${this.apiBase}/v1/indexer/address/${address}/inscription-data?cursor=${cursor}&size=${size}`;
-      const response = await fetch(url, { headers: this.headers() });
+      const response = await fetch(url, {
+        headers: this.headers(),
+        signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
+      });
 
       if (!response.ok) {
         const errorText = await response.text().catch(() => "Unknown error");
         throw new UnisatApiError(
-          `Unisat API error: ${response.status} ${response.statusText} - ${errorText}`,
+          formatUnisatHttpError(response.status, response.statusText, errorText),
           response.status
         );
       }

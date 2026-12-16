@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getWalletAddress, NETWORK, API_URL } from "../services/x402.service.js";
 import { getStxBalance } from "../services/hiro-api.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, formatStx } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { walletUnlockHint } from "../utils/wallet-password.js";
 
@@ -119,18 +119,18 @@ export function registerWalletTools(server: McpServer): void {
         const walletAddress = address || (await getWalletAddress());
         const balance = await getStxBalance(walletAddress, NETWORK);
 
-        const stxBalance = (BigInt(balance.stx) / BigInt(1000000)).toString();
-        const stxLocked = (BigInt(balance.stxLocked) / BigInt(1000000)).toString();
+        const stxBalance = formatStx(balance.stx);
+        const stxLocked = formatStx(balance.stxLocked);
 
         return createJsonResponse({
           address: walletAddress,
           network: NETWORK,
           balance: {
-            stx: stxBalance + " STX",
+            stx: stxBalance,
             microStx: balance.stx,
           },
           locked: {
-            stx: stxLocked + " STX",
+            stx: stxLocked,
             microStx: balance.stxLocked,
           },
         });

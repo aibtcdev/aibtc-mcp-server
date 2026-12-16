@@ -1,21 +1,32 @@
 /**
  * Tenero API client for Stacks ecosystem market analytics
  *
- * Public API at https://api.tenero.io — no authentication required.
+ * API at https://beta-api.tenero.io (override with TENERO_API_HOST).
  * Formerly known as STXTools. Covers Stacks, Spark, and SportsFun chains.
+ * Supports optional TENERO_API_KEY env var via `x-api-key` header.
  *
+ * OpenAPI spec: https://docs.tenero.io/openapi.json
  * Endpoint pattern: /v1/{chain}/{resource}
  * Default chain: stacks
  */
 
-const TENERO_BASE = "https://api.tenero.io";
+const TENERO_DEFAULT_BASE = "https://beta-api.tenero.io";
+const TENERO_DEFAULT_TIMEOUT_MS = 15_000;
+
+function getTeneroBase(): string {
+  return (process.env.TENERO_API_HOST?.trim() || TENERO_DEFAULT_BASE).replace(/\/$/, "");
+}
+
+function getTeneroApiKey(): string | undefined {
+  const key = process.env.TENERO_API_KEY?.trim();
+  return key || undefined;
+}
 
 export interface TeneroFetchOptions {
   /**
-   * Abort signal for caller-controlled cancellation/timeouts. Tenero has
-   * been observed to stall 15-30s on tokens that haven't traded recently;
-   * callers that fan out parallel lookups should bound each call with
-   * `AbortSignal.timeout(...)`.
+   * Abort signal for caller-controlled cancellation/timeouts. Defaults to a
+   * 15-second timeout when omitted so callers do not hang indefinitely when
+   * the Tenero API stalls or is unreachable.
    */
   signal?: AbortSignal;
 }
@@ -24,12 +35,39 @@ async function fetchTenero(
   path: string,
   options?: TeneroFetchOptions
 ): Promise<unknown> {
-  const response = await fetch(`${TENERO_BASE}${path}`, {
-    signal: options?.signal,
-  });
+  const base = getTeneroBase();
+  const apiKey = getTeneroApiKey();
+  const headers: Record<string, string> = {
+    Accept: "application/json",
+    ...(apiKey ? { "x-api-key": apiKey } : {}),
+  };
+
+  let response: Response;
+  try {
+    response = await fetch(`${base}${path}`, {
+      headers,
+      signal: options?.signal ?? AbortSignal.timeout(TENERO_DEFAULT_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const isTimeout =
+      error instanceof Error &&
+      (error.name === "TimeoutError" || error.name === "AbortError");
+    if (isTimeout) {
+      throw new Error(
+        `Tenero API request timed out (${base}${path}). Tenero may be temporarily unreachable or overloaded.`
+      );
+    }
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Tenero API unreachable (${base}${path}): ${detail}`);
+  }
   if (!response.ok) {
     const text = await response.text().catch(() => "Unknown error");
-    throw new Error(`Tenero API error ${response.status}: ${text}`);
+    const keyHint =
+      (response.status === 401 || response.status === 403 || response.status === 429) &&
+      !apiKey
+        ? " Set TENERO_API_KEY in your .env file for authenticated access and higher rate limits (see https://docs.tenero.io)."
+        : "";
+    throw new Error(`Tenero API error ${response.status}: ${text}${keyHint}`);
   }
   const json = (await response.json()) as {
     statusCode: number;
@@ -50,11 +88,13 @@ export async function getTokenInfo(
   chain = "stacks",
   options?: TeneroFetchOptions
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/tokens/${contractId}`, options);
+  return fetchTenero(`/v1/${chain}/tokens/${encodeURIComponent(contractId)}`, options);
 }
 
 /**
  * Get token market summary including price history, volume, and pool liquidity.
+ * Combines `/v1/{chain}/tokens/{token_address}` (full price, metrics, liquidity,
+ * marketcap) with `/v1/{chain}/pools/?token_address=...` per the Tenero OpenAPI spec.
  * @param contractId - Token contract address
  * @param chain - Chain to query (default: stacks)
  */
@@ -62,7 +102,36 @@ export async function getMarketSummary(
   contractId: string,
   chain = "stacks"
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/tokens/${contractId}/market_summary`);
+  const encoded = encodeURIComponent(contractId);
+  const [tokenRes, poolsRes] = await Promise.allSettled([
+    fetchTenero(`/v1/${chain}/tokens/${encoded}`),
+    fetchTenero(`/v1/${chain}/pools/?token_address=${encoded}&limit=10`),
+  ]);
+
+  if (tokenRes.status === "rejected" && poolsRes.status === "rejected") {
+    throw tokenRes.reason;
+  }
+
+  const tokenData =
+    tokenRes.status === "fulfilled" &&
+    tokenRes.value &&
+    typeof tokenRes.value === "object"
+      ? (tokenRes.value as Record<string, unknown>)
+      : {};
+  const poolsPayload =
+    poolsRes.status === "fulfilled" &&
+    poolsRes.value &&
+    typeof poolsRes.value === "object" &&
+    "rows" in (poolsRes.value as Record<string, unknown>)
+      ? (poolsRes.value as { rows: unknown[] }).rows
+      : poolsRes.status === "fulfilled" && Array.isArray(poolsRes.value)
+        ? poolsRes.value
+        : undefined;
+
+  return {
+    ...tokenData,
+    ...(poolsPayload !== undefined ? { pools: poolsPayload } : {}),
+  };
 }
 
 /**
@@ -106,7 +175,11 @@ export async function getTrendingPools(
   limit = 10,
   chain = "stacks"
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/pools/trending/1h?limit=${limit}`);
+  const data = await fetchTenero(`/v1/${chain}/pools/trending/1h`);
+  if (Array.isArray(data) && limit > 0) {
+    return data.slice(0, limit);
+  }
+  return data;
 }
 
 /**
@@ -120,7 +193,7 @@ export async function getWalletTrades(
   limit = 20,
   chain = "stacks"
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/wallets/${address}/trades?limit=${limit}`);
+  return fetchTenero(`/v1/${chain}/wallets/${encodeURIComponent(address)}/trades?limit=${limit}`);
 }
 
 /**
@@ -132,7 +205,7 @@ export async function getWalletHoldings(
   address: string,
   chain = "stacks"
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/wallets/${address}/holdings_value`);
+  return fetchTenero(`/v1/${chain}/wallets/${encodeURIComponent(address)}/holdings_value`);
 }
 
 /**
@@ -149,6 +222,8 @@ export async function getWhaleTrades(
 
 /**
  * Get token holder distribution and statistics.
+ * Combines `/v1/{chain}/tokens/{token_address}/holders` with holder concentration
+ * fields from `/v1/{chain}/tokens/{token_address}` per the Tenero OpenAPI spec.
  * @param contractId - Token contract address
  * @param chain - Chain to query (default: stacks)
  */
@@ -156,11 +231,47 @@ export async function getHolderStats(
   contractId: string,
   chain = "stacks"
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/tokens/${contractId}/holder_stats`);
+  const encoded = encodeURIComponent(contractId);
+  const [holdersRes, tokenRes] = await Promise.allSettled([
+    fetchTenero(`/v1/${chain}/tokens/${encoded}/holders?limit=20`),
+    fetchTenero(`/v1/${chain}/tokens/${encoded}`),
+  ]);
+
+  if (holdersRes.status === "rejected" && tokenRes.status === "rejected") {
+    throw holdersRes.reason;
+  }
+
+  const token =
+    tokenRes.status === "fulfilled" &&
+    tokenRes.value &&
+    typeof tokenRes.value === "object"
+      ? (tokenRes.value as Record<string, unknown>)
+      : {};
+  const holdersObj =
+    holdersRes.status === "fulfilled" &&
+    holdersRes.value &&
+    typeof holdersRes.value === "object"
+      ? (holdersRes.value as { rows?: unknown[]; next?: unknown })
+      : {};
+
+  return {
+    contractId,
+    holder_count: token.holder_count ?? null,
+    top10_holders_pct: token.top10_holders_pct ?? null,
+    dev_holdings_pct: token.dev_holdings_pct ?? null,
+    dev_sell_count: token.dev_sell_count ?? null,
+    sniper_wallets: token.sniper_wallets ?? null,
+    sniper_holdings_pct: token.sniper_holdings_pct ?? null,
+    holder_stats_available: token.holder_stats_available ?? null,
+    holders: holdersObj.rows ?? [],
+    next: holdersObj.next ?? null,
+  };
 }
 
 /**
- * Search tokens, pools, and wallets by name or address.
+ * Search tokens, pools, and wallets by name, symbol, or address.
+ * Queries `/v1/{chain}/tokens/?search=`, `/v1/{chain}/pools/?search=`, and
+ * `/v1/{chain}/wallets/search?q=` per the Tenero OpenAPI spec.
  * @param query - Search query string
  * @param chain - Chain to query (default: stacks)
  */
@@ -168,7 +279,36 @@ export async function searchTokens(
   query: string,
   chain = "stacks"
 ): Promise<unknown> {
-  return fetchTenero(
-    `/v1/${chain}/search?q=${encodeURIComponent(query)}`
-  );
+  const encoded = encodeURIComponent(query);
+  const [tokensRes, poolsRes, walletsRes] = await Promise.allSettled([
+    fetchTenero(`/v1/${chain}/tokens/?search=${encoded}&limit=10`),
+    fetchTenero(`/v1/${chain}/pools/?search=${encoded}&limit=10`),
+    fetchTenero(`/v1/${chain}/wallets/search?q=${encoded}&limit=10`),
+  ]);
+
+  if (
+    tokensRes.status === "rejected" &&
+    poolsRes.status === "rejected" &&
+    walletsRes.status === "rejected"
+  ) {
+    throw tokensRes.reason;
+  }
+
+  const extractRows = (res: PromiseSettledResult<unknown>): unknown[] => {
+    if (res.status !== "fulfilled" || !res.value) return [];
+    if (Array.isArray(res.value)) return res.value;
+    if (typeof res.value === "object" && "rows" in (res.value as Record<string, unknown>)) {
+      const rows = (res.value as { rows?: unknown }).rows;
+      return Array.isArray(rows) ? rows : [];
+    }
+    return [];
+  };
+
+  return {
+    query,
+    chain,
+    tokens: extractRows(tokensRes),
+    pools: extractRows(poolsRes),
+    wallets: extractRows(walletsRes),
+  };
 }

@@ -6,14 +6,16 @@ import {
   type SwapExecutionData,
   type SelectedSwapRoute,
   KeeperType,
-  type CreateOrderParams,
-  type GetKeeperContractParams,
 } from "@bitflowlabs/core-sdk";
 import {
   PostConditionMode,
   hexToCV,
   cvToJSON,
+  privateKeyToPublic,
+  signMessageHashRsv,
 } from "@stacks/transactions";
+import { hashMessage } from "@stacks/encryption";
+import { bytesToHex } from "@stacks/common";
 import {
   getBitflowConfig,
   BITFLOW_PUBLIC_API,
@@ -87,6 +89,41 @@ export interface BitflowToken {
 // ============================================================================
 
 /**
+ * BitflowSDK's constructor fires an unawaited `this.initializeContext()` call
+ * that fetches `/getAllTokensAndPools` immediately. If that request fails or
+ * returns malformed JSON, Node crashes with an unhandled promise rejection even
+ * for tools that never use the SDK (like `bitflow_get_ticker`).
+ *
+ * Defer `initializeContext()` until after construction so network calls only
+ * happen inside awaited SDK methods where errors are caught cleanly.
+ */
+function createSafeBitflowSdk(
+  config: ConstructorParameters<typeof BitflowSDK>[0]
+): BitflowSDK {
+  const Base = BitflowSDK as unknown as new (
+    cfg?: ConstructorParameters<typeof BitflowSDK>[0]
+  ) => { initializeContext(): Promise<void> };
+
+  class DeferredInitBitflowSDK extends Base {
+    private constructed = false;
+
+    constructor(cfg?: ConstructorParameters<typeof BitflowSDK>[0]) {
+      super(cfg);
+      this.constructed = true;
+    }
+
+    async initializeContext(): Promise<void> {
+      if (!this.constructed) {
+        return;
+      }
+      return super.initializeContext();
+    }
+  }
+
+  return new DeferredInitBitflowSDK(config) as unknown as BitflowSDK;
+}
+
+/**
  * Bitflow Service
  *
  * All Bitflow endpoints are public — no API key required.
@@ -108,8 +145,9 @@ export class BitflowService {
     const config = getBitflowConfig();
 
     try {
-      this.sdk = new BitflowSDK({
+      this.sdk = createSafeBitflowSdk({
         BITFLOW_API_HOST: config.apiHost,
+        ...(config.apiKey ? { BITFLOW_API_KEY: config.apiKey } : {}),
         READONLY_CALL_API_HOST: config.readOnlyCallApiHost,
         BITFLOW_PROVIDER_ADDRESS: config.providerAddress,
         READONLY_CALL_API_KEY: "",
@@ -148,7 +186,9 @@ export class BitflowService {
 
   async getTicker(): Promise<BitflowTicker[]> {
     this.ensureMainnet();
-    const response = await axios.get<BitflowTicker[]>(`${BITFLOW_PUBLIC_API}/ticker`);
+    const response = await axios.get<BitflowTicker[]>(`${BITFLOW_PUBLIC_API}/ticker`, {
+      timeout: 15_000,
+    });
     return response.data;
   }
 
@@ -458,20 +498,134 @@ export class BitflowService {
   }
 
   // ==========================================================================
-  // Keeper Functions (public endpoints)
+  // Keeper Functions (public endpoints + signed mutating requests)
   // ==========================================================================
+
+  private buildKeeperSignedAuth(
+    account: Account,
+    action: "createKeeperContract" | "createOrder" | "cancelOrder",
+    resourceKey: "keeperType" | "contractIdentifier" | "orderId",
+    resourceId: string
+  ): {
+    stacksAddress: string;
+    timestamp: number;
+    signature: string;
+    publicKey: string;
+  } {
+    const timestamp = Date.now();
+    const message = [
+      "Bitflow Keeper Authorization",
+      `action: ${action}`,
+      `stacksAddress: ${account.address}`,
+      `${resourceKey}: ${resourceId}`,
+      `timestamp: ${timestamp}`,
+    ].join("\n");
+    const msgHashHex = bytesToHex(hashMessage(message));
+    const signature = signMessageHashRsv({
+      messageHash: msgHashHex,
+      privateKey: account.privateKey,
+    });
+    const publicKey = String(privateKeyToPublic(account.privateKey));
+    return {
+      stacksAddress: account.address,
+      timestamp,
+      signature,
+      publicKey,
+    };
+  }
+
+  private async keeperRequest<T>(
+    path: string,
+    init: RequestInit = {}
+  ): Promise<T> {
+    const config = getBitflowConfig();
+    const url = `${config.keeperApiHost.replace(/\/$/, "")}${path}`;
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...(config.keeperApiKey ? { "x-api-key": config.keeperApiKey } : {}),
+    };
+    const response = await fetch(url, {
+      ...init,
+      headers: {
+        ...headers,
+        ...(init.headers as Record<string, string> | undefined),
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await response.text();
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      parsed = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+    } catch {
+      parsed = null;
+    }
+    if (!response.ok) {
+      const errMsg =
+        (typeof parsed?.error === "string" && parsed.error) ||
+        (typeof parsed?.message === "string" && parsed.message) ||
+        `HTTP error! status: ${response.status}`;
+      throw new Error(errMsg);
+    }
+    return (parsed ?? {}) as T;
+  }
 
   async getOrCreateKeeperContract(
     stacksAddress: string,
-    keeperType: KeeperType = KeeperType.MULTI_ACTION_V1
+    keeperType: KeeperType = KeeperType.MULTI_ACTION_V1,
+    account?: Account
   ): Promise<{ contractIdentifier: string; status: string }> {
     this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    const params: GetKeeperContractParams = { stacksAddress, keeperType };
-    const result = await sdk.getOrCreateKeeperContract(params);
+    const query = new URLSearchParams({ stacksAddress });
+    const existing = await this.keeperRequest<{
+      keeperContracts?: Array<{
+        contractIdentifier: string;
+        contractStatus: string;
+        keeperType?: string;
+      }>;
+    }>(`/getKeeperContracts?${query.toString()}`, { method: "GET" });
+
+    const contracts = existing.keeperContracts ?? [];
+    const matched =
+      contracts.find((c) => c.keeperType === keeperType) ?? contracts[0];
+    if (matched) {
+      return {
+        contractIdentifier: matched.contractIdentifier,
+        status: matched.contractStatus,
+      };
+    }
+
+    if (!account || account.address !== stacksAddress) {
+      throw new Error(
+        `No existing Bitflow Keeper contract found for ${stacksAddress}. ` +
+          "Creating a new Keeper contract requires an unlocked wallet matching this address to sign the Bitflow Keeper authorization."
+      );
+    }
+
+    const auth = this.buildKeeperSignedAuth(
+      account,
+      "createKeeperContract",
+      "keeperType",
+      keeperType
+    );
+    const created = await this.keeperRequest<{
+      keeperContract: { contractIdentifier: string; contractStatus: string };
+    }>("/createKeeperContract", {
+      method: "POST",
+      body: JSON.stringify({
+        stacksAddress,
+        keeperType,
+        deployContract: "false",
+        allActionsApproved: "false",
+        timestamp: auth.timestamp,
+        signature: auth.signature,
+        publicKey: auth.publicKey,
+      }),
+    });
+
     return {
-      contractIdentifier: result.keeperContract.contractIdentifier,
-      status: result.keeperContract.contractStatus,
+      contractIdentifier: created.keeperContract.contractIdentifier,
+      status: created.keeperContract.contractStatus,
     };
   }
 
@@ -482,20 +636,34 @@ export class BitflowService {
     fundingTokens: Record<string, string>;
     actionAmount: string;
     minReceived?: { amount: string; autoAdjust: boolean };
+    account: Account;
   }): Promise<{ orderId: string; status: string }> {
     this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    const orderParams: CreateOrderParams = {
-      contractIdentifier: params.contractIdentifier,
-      stacksAddress: params.stacksAddress,
-      keeperType: KeeperType.MULTI_ACTION_V1,
-      actionType: params.actionType,
-      fundingTokens: params.fundingTokens,
-      actionAmount: params.actionAmount,
-      minReceived: params.minReceived,
-      bitcoinTxId: "",
-    };
-    const result = await sdk.createOrder(orderParams);
+    const auth = this.buildKeeperSignedAuth(
+      params.account,
+      "createOrder",
+      "contractIdentifier",
+      params.contractIdentifier
+    );
+    const result = await this.keeperRequest<{
+      keeperOrder: { orderId: string; orderStatus: string };
+    }>("/createOrder", {
+      method: "POST",
+      body: JSON.stringify({
+        stacksAddress: auth.stacksAddress,
+        contractIdentifier: params.contractIdentifier,
+        bitcoinAddress: "",
+        actionAmount: params.actionAmount,
+        minReceived: params.minReceived || { amount: "", autoAdjust: false },
+        feeRecipient: "",
+        tokenOrder: [],
+        actionType: params.actionType,
+        fundingTokens: params.fundingTokens,
+        timestamp: auth.timestamp,
+        signature: auth.signature,
+        publicKey: auth.publicKey,
+      }),
+    });
     return {
       orderId: result.keeperOrder.orderId,
       status: result.keeperOrder.orderStatus,
@@ -519,11 +687,31 @@ export class BitflowService {
     };
   }
 
-  async cancelKeeperOrder(orderId: string): Promise<{ success: boolean }> {
+  async cancelKeeperOrder(
+    orderId: string,
+    account: Account
+  ): Promise<{ success: boolean }> {
     this.ensureMainnet();
-    const sdk = this.ensureSdk();
-    const result = await sdk.cancelOrder(orderId);
-    return { success: result.success };
+    const auth = this.buildKeeperSignedAuth(
+      account,
+      "cancelOrder",
+      "orderId",
+      orderId
+    );
+    const result = await this.keeperRequest<{ success?: boolean }>(
+      "/cancelOrder",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          orderId,
+          stacksAddress: auth.stacksAddress,
+          timestamp: auth.timestamp,
+          signature: auth.signature,
+          publicKey: auth.publicKey,
+        }),
+      }
+    );
+    return { success: Boolean(result.success ?? true) };
   }
 
   async getKeeperUser(stacksAddress: string): Promise<{

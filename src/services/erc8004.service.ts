@@ -9,6 +9,9 @@ import {
   ClarityValue,
   uintCV,
   intCV,
+  boolCV,
+  noneCV,
+  someCV,
   stringUtf8CV,
   bufferCV,
   principalCV,
@@ -45,15 +48,16 @@ export interface FeedbackEntry {
   client: string;
   /**
    * Raw feedback value as returned by the contract (integer, may be string from JSON parse).
-   * A value of 0 / "0" signals revocation — the contract zeros out a revoked entry rather
-   * than removing it, so callers should treat value === 0 as "revoked".
    */
   value: number | string;
   valueDecimals: number;
   wadValue: string;
   tag1: string;
   tag2: string;
-  timestamp: number;
+  /** Present when returned by legacy contracts; omitted by reputation-registry-v2. */
+  timestamp?: number;
+  /** Explicit revocation flag from reputation-registry-v2 (`is-revoked`). */
+  isRevoked?: boolean;
 }
 
 export interface FeedbackPage {
@@ -79,6 +83,36 @@ export interface ValidationStatus {
 export interface ValidationSummary {
   count: number;
   avgResponse: number;
+}
+
+// ============================================================================
+// Clarity JSON Unwrapping Helpers
+// ============================================================================
+
+/**
+ * Unwrap a cvToJSON result that may be either a Clarity `(response T E)`
+ * (has boolean `.success`) or a bare Clarity value (no `.success` property,
+ * as returned by most ERC-8004 v2 read-only functions).
+ * Returns `null` if the value is an `(err ...)`.
+ */
+function unwrapResponse(data: any): any | null {
+  if (data === null || data === undefined) return null;
+  if (typeof data.success === "boolean") {
+    return data.success ? data.value : null;
+  }
+  return data;
+}
+
+/**
+ * Unwrap a cvToJSON `(optional T)` or `(response (optional T) E)`.
+ * Returns the inner Clarity JSON node (e.g. `{ type, value }`), or `null` for `(none)` / `(err ...)`.
+ */
+function unwrapOptional(data: any): any | null {
+  const inner = unwrapResponse(data);
+  if (!inner || inner.value === null || inner.value === undefined) {
+    return null;
+  }
+  return inner.value;
 }
 
 // ============================================================================
@@ -177,7 +211,7 @@ export class Erc8004Service {
 
     const owner = ownerData.value.value.value;
 
-    // Get URI
+    // Get URI (identity-registry-v2 `get-uri` returns bare `(optional (string-utf8 512))`)
     const uriResult = await this.hiro.callReadOnlyFunction(
       this.contracts.identityRegistry,
       "get-uri",
@@ -187,13 +221,13 @@ export class Erc8004Service {
 
     let uri = "";
     if (uriResult.okay && uriResult.result) {
-      const uriData = cvToJSON(hexToCV(uriResult.result));
-      if (uriData.success && uriData.value.value !== null) {
-        uri = uriData.value.value.value;
+      const uriNode = unwrapOptional(cvToJSON(hexToCV(uriResult.result)));
+      if (uriNode && typeof uriNode.value === "string") {
+        uri = uriNode.value;
       }
     }
 
-    // Get agent wallet
+    // Get agent wallet (identity-registry-v2 `get-agent-wallet` returns bare `(optional principal)`)
     const walletResult = await this.hiro.callReadOnlyFunction(
       this.contracts.identityRegistry,
       "get-agent-wallet",
@@ -203,9 +237,9 @@ export class Erc8004Service {
 
     let wallet: string | undefined;
     if (walletResult.okay && walletResult.result) {
-      const walletData = cvToJSON(hexToCV(walletResult.result));
-      if (walletData.success && walletData.value.value !== null) {
-        wallet = walletData.value.value.value;
+      const walletNode = unwrapOptional(cvToJSON(hexToCV(walletResult.result)));
+      if (walletNode && typeof walletNode.value === "string") {
+        wallet = walletNode.value;
       }
     }
 
@@ -255,13 +289,13 @@ export class Erc8004Service {
       return null;
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success || data.value.value === null) {
+    const node = unwrapOptional(cvToJSON(hexToCV(result.result)));
+    if (!node || typeof node.value !== "string") {
       return null;
     }
 
     // Returns raw buffer as hex string
-    return data.value.value.value;
+    return node.value;
   }
 
   /**
@@ -332,12 +366,11 @@ export class Erc8004Service {
   ): Promise<TransferResult> {
     const { address, name } = parseContractId(this.contracts.identityRegistry);
 
-    const functionName = approved ? "set-approval-for" : "revoke-approval-for";
     const contractCallOptions = {
       contractAddress: address,
       contractName: name,
-      functionName,
-      functionArgs: [uintCV(agentId), principalCV(operator)],
+      functionName: "set-approval-for-all",
+      functionArgs: [uintCV(agentId), principalCV(operator), boolCV(approved)],
       fee,
     };
 
@@ -362,7 +395,7 @@ export class Erc8004Service {
     const contractCallOptions = {
       contractAddress: address,
       contractName: name,
-      functionName: "set-agent-wallet",
+      functionName: "set-agent-wallet-direct",
       functionArgs: [uintCV(agentId)],
       fee,
     };
@@ -492,14 +525,14 @@ export class Erc8004Service {
       );
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success) {
+    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    const rep = unwrapped?.value;
+    if (!rep || rep.count === undefined || rep["summary-value"] === undefined) {
       throw new Error(
         `Failed to parse reputation response for agent ${agentId}`
       );
     }
 
-    const rep = data.value.value;
     return {
       agentId,
       totalFeedback: parseInt(rep.count.value, 10),
@@ -523,56 +556,104 @@ export class Erc8004Service {
       return 0;
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success) {
+    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    if (!unwrapped || unwrapped.value === undefined || unwrapped.value === null) {
       return 0;
     }
 
-    return parseInt(data.value.value, 10);
+    return parseInt(String(unwrapped.value), 10);
   }
 
   /**
-   * Get specific feedback entry by index
+   * Get a specific feedback entry from reputation-registry-v2.
+   *
+   * On v2 contracts, `read-feedback(agent-id, client, index)` is keyed by
+   * `(agent-id, client, index)` (1-based per-client index). When `client` is
+   * provided, calls `read-feedback` directly. When omitted, falls back to
+   * scanning `read-all-feedback` for a matching index.
    */
   async getFeedback(
     agentId: number,
     index: number,
-    callerAddress: string
+    callerAddress: string,
+    client?: string
   ): Promise<FeedbackEntry | null> {
-    const result = await this.hiro.callReadOnlyFunction(
-      this.contracts.reputationRegistry,
-      "get-feedback-at-index",
-      [uintCV(agentId), uintCV(index)],
-      callerAddress
-    );
+    if (client) {
+      const result = await this.hiro.callReadOnlyFunction(
+        this.contracts.reputationRegistry,
+        "read-feedback",
+        [uintCV(agentId), principalCV(client), uintCV(index)],
+        callerAddress
+      );
 
-    if (!result.okay || !result.result) {
-      return null;
+      if (!result.okay || !result.result) {
+        return null;
+      }
+
+      const node = unwrapOptional(cvToJSON(hexToCV(result.result)));
+      const fb = node?.value;
+      if (!fb) {
+        return null;
+      }
+
+      return {
+        client,
+        value: parseInt(fb.value.value, 10),
+        valueDecimals: parseInt(fb["value-decimals"].value, 10),
+        wadValue: fb["wad-value"].value,
+        tag1: fb.tag1.value,
+        tag2: fb.tag2.value,
+        isRevoked: Boolean(fb["is-revoked"]?.value),
+      };
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success || data.value.value === null) {
-      return null;
+    // Backwards-compatible fallback when caller only supplies (agentId, index)
+    const matches: Array<FeedbackEntry & { index: number; revoked: boolean }> = [];
+    let cursor: number | undefined;
+    for (let pageCount = 0; pageCount < 20; pageCount++) {
+      const page = await this.readAllFeedback(
+        agentId,
+        callerAddress,
+        undefined,
+        undefined,
+        true,
+        cursor
+      );
+      for (const entry of page.entries) {
+        if (entry.index === index) {
+          matches.push(entry);
+        }
+      }
+      if (page.nextCursor === undefined) break;
+      cursor = page.nextCursor;
     }
 
-    const fb = data.value.value.value;
+    if (matches.length === 0) {
+      return null;
+    }
+    if (matches.length > 1) {
+      const clients = matches.map((m) => m.client).join(", ");
+      throw new Error(
+        `Multiple clients have feedback at index ${index} for agent ${agentId} (${clients}). ` +
+          "Pass the client Stacks address to read a specific entry."
+      );
+    }
+
+    const match = matches[0];
     return {
-      client: fb.client.value,
-      value: parseInt(fb.value.value, 10),
-      valueDecimals: parseInt(fb["value-decimals"].value, 10),
-      wadValue: fb["wad-value"].value,
-      tag1: fb.tag1.value,
-      tag2: fb.tag2.value,
-      timestamp: parseInt(fb.timestamp.value, 10),
+      client: match.client,
+      value: match.value,
+      valueDecimals: match.valueDecimals,
+      wadValue: match.wadValue,
+      tag1: match.tag1,
+      tag2: match.tag2,
+      isRevoked: match.revoked,
     };
   }
 
   /**
-   * Read all feedback for an agent with optional tag filtering and pagination.
-   *
-   * NOTE: This method issues one RPC call per feedback entry (N+1 pattern).
-   * For agents with large feedback sets this can be slow. Use the cursor/pagination
-   * parameters to limit the number of entries fetched per call.
+   * Read all feedback for an agent with optional tag filtering and on-chain pagination
+   * via `read-all-feedback(agent-id, opt-tag1, opt-tag2, include-revoked, opt-cursor)`.
    */
   async readAllFeedback(
     agentId: number,
@@ -580,50 +661,77 @@ export class Erc8004Service {
     tag1?: string,
     tag2?: string,
     includeRevoked = false,
-    cursor = 0
+    cursor?: number
   ): Promise<FeedbackPage> {
-    const count = await this.getFeedbackCount(agentId, callerAddress);
-    if (count === 0) {
+    const result = await this.hiro.callReadOnlyFunction(
+      this.contracts.reputationRegistry,
+      "read-all-feedback",
+      [
+        uintCV(agentId),
+        tag1 ? someCV(stringUtf8CV(tag1)) : noneCV(),
+        tag2 ? someCV(stringUtf8CV(tag2)) : noneCV(),
+        boolCV(includeRevoked),
+        cursor !== undefined && cursor > 0 ? someCV(uintCV(cursor)) : noneCV(),
+      ],
+      callerAddress
+    );
+
+    if (!result.okay || !result.result) {
+      throw new Error(
+        `Failed to read feedback for agent ${agentId}: ${(result as any).cause || "read-only call failed"}`
+      );
+    }
+
+    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    const tuple = unwrapped?.value;
+    if (!tuple) {
       return { entries: [] };
     }
 
-    const PAGE_SIZE = 20;
-    const entries: Array<FeedbackEntry & { index: number; revoked: boolean }> = [];
+    const rawItems: any[] = Array.isArray(tuple.items?.value) ? tuple.items.value : [];
+    const entries: Array<FeedbackEntry & { index: number; revoked: boolean }> = rawItems.map(
+      (item: any) => {
+        const fb = item.value;
+        const revoked = Boolean(fb["is-revoked"]?.value);
+        return {
+          client: fb.client.value,
+          index: parseInt(fb.index.value, 10),
+          value: parseInt(fb.value.value, 10),
+          valueDecimals: parseInt(fb["value-decimals"].value, 10),
+          wadValue: fb["wad-value"].value,
+          tag1: fb.tag1.value,
+          tag2: fb.tag2.value,
+          isRevoked: revoked,
+          revoked,
+        };
+      }
+    );
 
-    let i = cursor;
-    for (; i < count && entries.length < PAGE_SIZE; i++) {
-      const fb = await this.getFeedback(agentId, i, callerAddress);
-      if (!fb) continue;
+    const nextCursorNode = unwrapOptional(tuple.cursor);
+    const nextCursor =
+      nextCursorNode && nextCursorNode.value !== undefined && nextCursorNode.value !== null
+        ? parseInt(String(nextCursorNode.value), 10)
+        : undefined;
 
-      // Revocation is signaled by value === 0 (zeroed-out feedback entry).
-      // The contract does not delete revoked entries; it sets their value to zero.
-      const revoked = fb.value === "0" || fb.value === 0 || BigInt(fb.value ?? 0) === 0n;
-      if (!includeRevoked && revoked) continue;
-
-      if (tag1 && fb.tag1 !== tag1) continue;
-      if (tag2 && fb.tag2 !== tag2) continue;
-
-      entries.push({ ...fb, index: i, revoked });
-    }
-
-    return {
-      entries,
-      nextCursor: i < count ? i : undefined,
-    };
+    return { entries, nextCursor };
   }
 
   /**
    * Get list of clients who gave feedback to an agent (paginated)
+   * via `get-clients(agent-id, opt-cursor)`.
    */
   async getClients(
     agentId: number,
     callerAddress: string,
-    cursor = 0
+    cursor?: number
   ): Promise<ClientPage> {
     const result = await this.hiro.callReadOnlyFunction(
       this.contracts.reputationRegistry,
-      "get-agent-clients",
-      [uintCV(agentId), uintCV(cursor)],
+      "get-clients",
+      [
+        uintCV(agentId),
+        cursor !== undefined && cursor > 0 ? someCV(uintCV(cursor)) : noneCV(),
+      ],
       callerAddress
     );
 
@@ -631,18 +739,21 @@ export class Erc8004Service {
       return { clients: [] };
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success) {
+    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    const val = unwrapped?.value;
+    if (!val) {
       return { clients: [] };
     }
 
-    const val = data.value.value;
-    const clients: string[] = Array.isArray(val?.clients?.value)
+    const clients: string[] = Array.isArray(val.clients?.value)
       ? val.clients.value.map((c: { value: string }) => c.value)
       : [];
+
+    const cursorField = val.cursor ?? val["next-cursor"];
+    const nextCursorNode = unwrapOptional(cursorField);
     const nextCursor =
-      val?.["next-cursor"]?.value !== undefined && val["next-cursor"].value !== null
-        ? parseInt(val["next-cursor"].value, 10)
+      nextCursorNode && nextCursorNode.value !== undefined && nextCursorNode.value !== null
+        ? parseInt(String(nextCursorNode.value), 10)
         : undefined;
 
     return { clients, nextCursor };
@@ -651,8 +762,8 @@ export class Erc8004Service {
   /**
    * Get the approved feedback limit for a specific client.
    *
-   * Returns `null` when the client has no approval record (contract returned none/not-okay).
-   * Throws on network/RPC errors so callers can distinguish "not approved" from "call failed".
+   * On reputation-registry-v2, `get-approved-limit` returns a bare `uint`
+   * (0 when the client has no approval). Throws on network/RPC errors.
    */
   async getApprovedLimit(
     agentId: number,
@@ -676,19 +787,19 @@ export class Erc8004Service {
       return null;
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success || data.value.value === null) {
-      return null; // Contract returned (none) — no approval record
+    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    if (!unwrapped || unwrapped.value === null || unwrapped.value === undefined) {
+      return null;
     }
 
-    return parseInt(data.value.value, 10);
+    return parseInt(String(unwrapped.value), 10);
   }
 
   /**
    * Get the last feedback index submitted by a specific client for an agent.
    *
-   * Returns `null` when the client has no feedback record (contract returned none/not-okay).
-   * Throws on network/RPC errors so callers can distinguish "no record" from "call failed".
+   * On reputation-registry-v2, `get-last-index` returns a bare `uint`
+   * (0 when the client has not submitted feedback). Throws on network/RPC errors.
    */
   async getLastIndex(
     agentId: number,
@@ -712,12 +823,12 @@ export class Erc8004Service {
       return null;
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success || data.value.value === null) {
-      return null; // Contract returned (none) — no feedback record
+    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    if (!unwrapped || unwrapped.value === null || unwrapped.value === undefined) {
+      return null;
     }
 
-    return parseInt(data.value.value, 10);
+    return parseInt(String(unwrapped.value), 10);
   }
 
   /**
@@ -869,12 +980,12 @@ export class Erc8004Service {
       return null;
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success || data.value.value === null) {
+    const node = unwrapOptional(cvToJSON(hexToCV(result.result)));
+    const vs = node?.value;
+    if (!vs) {
       return null;
     }
 
-    const vs = data.value.value.value;
     return {
       validator: vs.validator.value,
       agentId: parseInt(vs["agent-id"].value, 10),
@@ -906,14 +1017,14 @@ export class Erc8004Service {
       );
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success) {
+    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    const summary = unwrapped?.value;
+    if (!summary || summary.count === undefined || summary["avg-response"] === undefined) {
       throw new Error(
         `Failed to parse validation summary for agent ${agentId}`
       );
     }
 
-    const summary = data.value.value;
     return {
       count: parseInt(summary.count.value, 10),
       avgResponse: parseInt(summary["avg-response"].value, 10),

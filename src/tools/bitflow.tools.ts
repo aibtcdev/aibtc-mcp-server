@@ -596,6 +596,7 @@ Note: Bitflow is only available on mainnet.`,
       description: `Get or create a Bitflow Keeper contract for automated swaps.
 
 Keeper contracts enable scheduled/automated token swaps.
+Returns an existing Keeper contract if present; creating a new contract requires an unlocked wallet (Bitflow Keeper requires signed requests).
 No API key required — uses public endpoints (500 req/min).
 
 Note: Bitflow is only available on mainnet.`,
@@ -617,8 +618,18 @@ Note: Bitflow is only available on mainnet.`,
 
         const bitflowService = getBitflowService(NETWORK);
 
-        const address = stacksAddress || (await getWalletAddress());
-        const result = await bitflowService.getOrCreateKeeperContract(address);
+        let account;
+        try {
+          account = await getAccount();
+        } catch {
+          account = undefined;
+        }
+        const address = stacksAddress || account?.address || (await getWalletAddress());
+        const result = await bitflowService.getOrCreateKeeperContract(
+          address,
+          undefined,
+          account
+        );
 
         return createJsonResponse({
           network: NETWORK,
@@ -639,6 +650,7 @@ Note: Bitflow is only available on mainnet.`,
       description: `Create an automated swap order via Bitflow Keeper.
 
 Creates a pending order that will be executed by the Keeper service.
+Requires an unlocked wallet (Bitflow Keeper requires signed requests).
 No API key required — uses public endpoints (500 req/min).
 
 Note: Bitflow is only available on mainnet.`,
@@ -671,16 +683,17 @@ Note: Bitflow is only available on mainnet.`,
 
         const bitflowService = getBitflowService(NETWORK);
 
-        const address = await getWalletAddress();
+        const account = await getAccount();
         const result = await bitflowService.createKeeperOrder({
           contractIdentifier,
-          stacksAddress: address,
+          stacksAddress: account.address,
           actionType,
           fundingTokens,
           actionAmount,
           minReceived: minReceivedAmount
             ? { amount: minReceivedAmount, autoAdjust: autoAdjust ?? true }
             : undefined,
+          account,
         });
 
         return createJsonResponse({
@@ -745,6 +758,7 @@ Note: Bitflow is only available on mainnet.`,
       description: `Cancel a Bitflow Keeper order.
 
 Cancels a pending order before execution.
+Requires an unlocked wallet (Bitflow Keeper requires signed requests).
 No API key required — uses public endpoints (500 req/min).
 
 Note: Bitflow is only available on mainnet.`,
@@ -763,7 +777,8 @@ Note: Bitflow is only available on mainnet.`,
 
         const bitflowService = getBitflowService(NETWORK);
 
-        const result = await bitflowService.cancelKeeperOrder(orderId);
+        const account = await getAccount();
+        const result = await bitflowService.cancelKeeperOrder(orderId, account);
 
         return createJsonResponse({
           network: NETWORK,

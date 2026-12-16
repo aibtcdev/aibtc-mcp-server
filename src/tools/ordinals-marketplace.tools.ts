@@ -28,7 +28,29 @@ import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 // ---------------------------------------------------------------------------
 
 const ME_BASE = "https://api-mainnet.magiceden.dev/v2/ord/btc";
-const ME_API_KEY = process.env.MAGIC_EDEN_API_KEY ?? "";
+const ME_TIMEOUT_MS = 15_000;
+
+function getMagicEdenApiKey(): string {
+  return process.env.MAGIC_EDEN_API_KEY?.trim() ?? "";
+}
+
+function formatMagicEdenError(status: number, message: string): Error {
+  const base = `Magic Eden API ${status}: ${message}`;
+  if (status === 503 || status === 410 || status === 404) {
+    return new Error(
+      `${base}. Note: Magic Eden discontinued its Bitcoin Ordinals marketplace and /v2/ord/btc API in March 2026. ` +
+        "Use ordinals_p2p_* tools for peer-to-peer ordinal trades instead."
+    );
+  }
+  if (status === 401 || status === 403 || status === 429) {
+    return new Error(
+      getMagicEdenApiKey()
+        ? `${base}. Check that MAGIC_EDEN_API_KEY in .env is valid.`
+        : `${base}. Set MAGIC_EDEN_API_KEY in .env for authenticated Magic Eden API access.`
+    );
+  }
+  return new Error(base);
+}
 
 // ---------------------------------------------------------------------------
 // HTTP helpers
@@ -36,31 +58,35 @@ const ME_API_KEY = process.env.MAGIC_EDEN_API_KEY ?? "";
 
 async function meGet(path: string): Promise<unknown> {
   const url = `${ME_BASE}${path}`;
+  const apiKey = getMagicEdenApiKey();
   const res = await fetch(url, {
     headers: {
       Accept: "application/json",
       "User-Agent": "aibtc-mcp-server/1.0",
-      ...(ME_API_KEY ? { Authorization: `Bearer ${ME_API_KEY}` } : {}),
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
+    signal: AbortSignal.timeout(ME_TIMEOUT_MS),
   });
   if (!res.ok) {
     const body = await res.text();
-    throw new Error(`Magic Eden API ${res.status}: ${body}`);
+    throw formatMagicEdenError(res.status, body);
   }
   return res.json();
 }
 
 async function mePost(path: string, body: Record<string, unknown>): Promise<unknown> {
   const url = `${ME_BASE}${path}`;
+  const apiKey = getMagicEdenApiKey();
   const res = await fetch(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
       "User-Agent": "aibtc-mcp-server/1.0",
-      ...(ME_API_KEY ? { Authorization: `Bearer ${ME_API_KEY}` } : {}),
+      ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
     },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(ME_TIMEOUT_MS),
   });
   if (!res.ok) {
     const text = await res.text();
@@ -71,7 +97,7 @@ async function mePost(path: string, body: Record<string, unknown>): Promise<unkn
     } catch {
       message = text;
     }
-    throw new Error(`Magic Eden API ${res.status}: ${message}`);
+    throw formatMagicEdenError(res.status, message);
   }
   return res.json();
 }

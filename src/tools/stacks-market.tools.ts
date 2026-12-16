@@ -39,6 +39,7 @@ import { getHiroApi } from "../services/hiro-api.js";
 // ---------------------------------------------------------------------------
 
 const STACKS_MARKET_API = "https://api.stacksmarket.app";
+const STACKS_MARKET_TIMEOUT_MS = 15_000;
 const MARKET_CONTRACT_ADDRESS = "SP3N5CN0PE7YRRP29X7K9XG22BT861BRS5BN8HFFA";
 const MARKET_CONTRACT_NAME = "market-factory-v18-bias";
 const MARKET_CONTRACT_ID = `${MARKET_CONTRACT_ADDRESS}.${MARKET_CONTRACT_NAME}`;
@@ -57,7 +58,23 @@ async function fetchMarketApi(
       url.searchParams.set(key, value);
     }
   }
-  const response = await fetch(url.toString());
+  let response: Response;
+  try {
+    response = await fetch(url.toString(), {
+      signal: AbortSignal.timeout(STACKS_MARKET_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const cause =
+      error instanceof Error && "cause" in error && error.cause instanceof Error
+        ? error.cause.message
+        : error instanceof Error
+          ? error.message
+          : String(error);
+    throw new Error(
+      `Stacks Market off-chain API (${STACKS_MARKET_API}) is unreachable (${cause}). ` +
+        "On-chain tools (stacks_market_get_position, stacks_market_quote_buy, stacks_market_quote_sell) still work directly via Hiro."
+    );
+  }
   if (!response.ok) {
     throw new Error(
       `Stacks Market API error (${response.status}): ${await response.text()}`
@@ -90,6 +107,38 @@ async function callReadOnly(
     : result.result;
   const cv = deserializeCV(Buffer.from(hex, "hex"));
   return cvToJSON(cv);
+}
+
+function parseQuoteTuple(
+  result: unknown,
+  functionName: string
+): Record<string, unknown> {
+  if (result === null || result === undefined || typeof result !== "object") {
+    throw new Error(`Unexpected empty response from ${functionName}`);
+  }
+  const obj = result as Record<string, unknown>;
+  let inner: unknown = obj;
+  if ("success" in obj) {
+    if (!obj.success) {
+      throw new Error(
+        `${functionName} returned contract error: ${JSON.stringify(obj.value)}`
+      );
+    }
+    inner = obj.value;
+  }
+  if (
+    inner &&
+    typeof inner === "object" &&
+    "value" in inner &&
+    typeof (inner as Record<string, unknown>).value === "object" &&
+    (inner as Record<string, unknown>).value !== null
+  ) {
+    return (inner as { value: Record<string, unknown> }).value;
+  }
+  if (inner && typeof inner === "object") {
+    return inner as Record<string, unknown>;
+  }
+  throw new Error(`Unexpected tuple response from ${functionName}`);
 }
 
 function parseUintResult(val: unknown): number {
@@ -281,13 +330,17 @@ Note: Stacks Market is only available on mainnet.`,
           });
         }
 
-        const result = await callReadOnly("get-buy-price", [
+        const fnName = side === 0 ? "quote-buy-yes" : "quote-buy-no";
+        const result = await callReadOnly(fnName, [
           uintCV(BigInt(market_id)),
           uintCV(BigInt(shares)),
-          uintCV(BigInt(side)),
         ]);
 
-        const cost = parseUintResult(result);
+        const tuple = parseQuoteTuple(result, fnName);
+        const cost = parseUintResult(tuple.cost);
+        const total = parseUintResult(tuple.total ?? tuple.cost);
+        const feeLp = parseUintResult(tuple.feeLP);
+        const feeProtocol = parseUintResult(tuple.feeProtocol);
         return createJsonResponse({
           network: NETWORK,
           market_id,
@@ -295,6 +348,10 @@ Note: Stacks Market is only available on mainnet.`,
           side: side === 0 ? "YES" : "NO",
           cost_ustx: cost,
           cost_stx: cost / 1_000_000,
+          total_ustx: total,
+          total_stx: total / 1_000_000,
+          fee_lp_ustx: feeLp,
+          fee_protocol_ustx: feeProtocol,
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -338,13 +395,17 @@ Note: Stacks Market is only available on mainnet.`,
           });
         }
 
-        const result = await callReadOnly("get-sell-price", [
+        const fnName = side === 0 ? "quote-sell-yes" : "quote-sell-no";
+        const result = await callReadOnly(fnName, [
           uintCV(BigInt(market_id)),
           uintCV(BigInt(shares)),
-          uintCV(BigInt(side)),
         ]);
 
-        const proceeds = parseUintResult(result);
+        const tuple = parseQuoteTuple(result, fnName);
+        const proceeds = parseUintResult(tuple.proceeds);
+        const total = parseUintResult(tuple.total ?? tuple.proceeds);
+        const feeLp = parseUintResult(tuple.feeLP);
+        const feeProtocol = parseUintResult(tuple.feeProtocol);
         return createJsonResponse({
           network: NETWORK,
           market_id,
@@ -352,6 +413,10 @@ Note: Stacks Market is only available on mainnet.`,
           side: side === 0 ? "YES" : "NO",
           proceeds_ustx: proceeds,
           proceeds_stx: proceeds / 1_000_000,
+          total_ustx: total,
+          total_stx: total / 1_000_000,
+          fee_lp_ustx: feeLp,
+          fee_protocol_ustx: feeProtocol,
         });
       } catch (error) {
         return createErrorResponse(error);

@@ -145,6 +145,10 @@ export function formatError(error: unknown): { message: string; code?: string; d
     return { message: redactSensitive(error.message) };
   }
 
+  if (typeof error === "string" && error.trim()) {
+    return { message: redactSensitive(error) };
+  }
+
   return { message: "Unknown error occurred" };
 }
 

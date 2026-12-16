@@ -41,6 +41,8 @@ const UNISAT_API_BASE = "https://open-api.unisat.io";
 // Unisat API helpers
 // ---------------------------------------------------------------------------
 
+const UNISAT_TIMEOUT_MS = 15_000;
+
 function unisatHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -49,6 +51,17 @@ function unisatHeaders(): Record<string, string> {
     headers["Authorization"] = `Bearer ${process.env.UNISAT_API_KEY}`;
   }
   return headers;
+}
+
+function unisatApiError(prefix: string, status: number, body: string): Error {
+  const hasKey = Boolean(process.env.UNISAT_API_KEY?.trim());
+  const hint =
+    status === 401 || status === 403 || status === 429
+      ? hasKey
+        ? " Check that UNISAT_API_KEY in .env is valid and within its rate limit (https://developer.unisat.io)."
+        : " Set UNISAT_API_KEY in .env (get a key at https://developer.unisat.io) for authenticated access and higher rate limits."
+      : "";
+  return new Error(`${prefix} (${status}): ${body}${hint}`);
 }
 
 interface UnisatInscription {
@@ -76,12 +89,13 @@ async function fetchSoulInscriptions(
   }>
 > {
   const url = `${UNISAT_API_BASE}/v1/indexer/address/${address}/inscription-data?cursor=0&size=60`;
-  const response = await fetch(url, { headers: unisatHeaders() });
+  const response = await fetch(url, {
+    headers: unisatHeaders(),
+    signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
+  });
 
   if (!response.ok) {
-    throw new Error(
-      `Unisat API error ${response.status}: ${await response.text()}`
-    );
+    throw unisatApiError("Unisat API error", response.status, await response.text());
   }
 
   const data = (await response.json()) as {
@@ -109,11 +123,16 @@ async function fetchInscriptionContent(
   inscriptionId: string
 ): Promise<string> {
   const url = `${UNISAT_API_BASE}/v1/indexer/inscription/content/${encodeURIComponent(inscriptionId)}`;
-  const response = await fetch(url, { headers: unisatHeaders() });
+  const response = await fetch(url, {
+    headers: unisatHeaders(),
+    signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
+  });
 
   if (!response.ok) {
-    throw new Error(
-      `Failed to fetch inscription content (${response.status}): ${await response.text()}`
+    throw unisatApiError(
+      "Failed to fetch inscription content",
+      response.status,
+      await response.text()
     );
   }
 
@@ -132,11 +151,16 @@ async function fetchInscriptionMetadata(
   genesisBlockHeight: number;
 }> {
   const url = `${UNISAT_API_BASE}/v1/indexer/inscription/info/${encodeURIComponent(inscriptionId)}`;
-  const response = await fetch(url, { headers: unisatHeaders() });
+  const response = await fetch(url, {
+    headers: unisatHeaders(),
+    signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
+  });
 
   if (!response.ok) {
-    throw new Error(
-      `Failed to fetch inscription metadata (${response.status}): ${await response.text()}`
+    throw unisatApiError(
+      "Failed to fetch inscription metadata",
+      response.status,
+      await response.text()
     );
   }
 

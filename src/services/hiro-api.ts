@@ -589,8 +589,11 @@ export class HiroApiService {
       if (response.status === 429) {
         const parsed = parseInt(response.headers.get("Retry-After") ?? "", 10);
         const retryAfterSeconds = isNaN(parsed) ? 60 : parsed;
+        const keyHint = key.keySource
+          ? ""
+          : ". Set HIRO_API_KEY in .env or call set_hiro_api_key for higher rate limits.";
         throw new HiroApiRateLimitError(
-          `Hiro API rate limit exceeded. Retry after ${retryAfterSeconds}s`,
+          `Hiro API rate limit exceeded. Retry after ${retryAfterSeconds}s${keyHint}`,
           retryAfterSeconds
         );
       }
