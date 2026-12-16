@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.0.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.85.0...mcp-server-v2.0.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **tools:** 92 tools are removed since 1.85.0 (390 -> 298).
+    - pillar_* (39) and the `pillar` AIBTC_TOOLS group: Pillar shut down. A config naming `pillar` starts with a notice.
+    - stacks_market_* (11): Stacks Market support removed.
+    - news_* (17): redirect stubs; use the legion_* tools.
+    - ordinals_buy, ordinals_cancel_listing, ordinals_get_listings, ordinals_list_for_sale, ordinals_list_for_sale_submit: Magic Eden API returns 503; use the psbt_* tools.
+    - ordinals_p2p_* (9): the ledger.drx4.xyz backend is down.
+    - zest_borrow: v0-8-market needs a signed Pyth Pro price update this server does not provide.
+    - dual_stacking_enroll, dual_stacking_opt_out: Dual Stacking ended 2026-09-10.
+    - yield_dashboard_rebalance: its targets were not based on real holdings.
+    - Replaced: sbtc_get_balance -> get_token_balance; sbtc_withdraw / sbtc_withdraw_status -> sbtc_initiate_withdrawal / sbtc_withdrawal_status; get_cardinal_utxos / get_ordinal_utxos -> get_btc_utxos (type); wallet_status -> get_wallet_info; send_inbox_message -> send_inbox_message_direct.
+* **tools:** remove yield_dashboard_rebalance ([#914](https://github.com/aibtcdev/aibtc-mcp-server/issues/914))
+* **tools:** surface real errors, remove dead tools ([#910](https://github.com/aibtcdev/aibtc-mcp-server/issues/910))
+
+### Bug Fixes
+
+* issues from the post-merge review of [#910](https://github.com/aibtcdev/aibtc-mcp-server/issues/910) ([#913](https://github.com/aibtcdev/aibtc-mcp-server/issues/913)) ([1b81be2](https://github.com/aibtcdev/aibtc-mcp-server/commit/1b81be28e13b220f546633270617f2cc74f5c059))
+* replace hand-written address and signature parsing ([#915](https://github.com/aibtcdev/aibtc-mcp-server/issues/915)) ([42e6cb1](https://github.com/aibtcdev/aibtc-mcp-server/commit/42e6cb1434984dbcdc04e2a4fa040b7dd00c58ff))
+* **tools:** remove yield_dashboard_rebalance ([#914](https://github.com/aibtcdev/aibtc-mcp-server/issues/914)) ([1d39685](https://github.com/aibtcdev/aibtc-mcp-server/commit/1d3968512922724bcc0dfe8de63978bdab278cec))
+* **tools:** second post-merge audit fixes, remove Pillar tools ([#916](https://github.com/aibtcdev/aibtc-mcp-server/issues/916)) ([d5df27d](https://github.com/aibtcdev/aibtc-mcp-server/commit/d5df27df52ffab3035ab8bc2a534efc6244a6776))
+* **tools:** surface real errors, remove dead tools ([#910](https://github.com/aibtcdev/aibtc-mcp-server/issues/910)) ([65a2331](https://github.com/aibtcdev/aibtc-mcp-server/commit/65a233105bb2fa83483786f8f0c016ac3224295a))
+
 ## [1.85.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.84.2...mcp-server-v1.85.0) (2026-12-16)
 
 
