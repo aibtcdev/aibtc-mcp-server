@@ -13,6 +13,7 @@ import {
 import { getWalletManager } from "../services/wallet-manager.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 /** Price impact (absolute, basis points) above which a swap needs confirmHighImpact. */
 const HIGH_IMPACT_BPS = 500;
@@ -409,8 +410,7 @@ No API key required (public rate limits); BITFLOW_KEEPER_API_KEY raises them.
 
 Note: Bitflow is only available on mainnet.`,
       inputSchema: z.object({
-        stacksAddress: z
-          .string()
+        stacksAddress: stacksAddressSchema
           .optional()
           .describe("Stacks address (uses wallet if not specified)"),
       }),
@@ -607,8 +607,7 @@ No API key required (public rate limits); BITFLOW_KEEPER_API_KEY raises them.
 
 Note: Bitflow is only available on mainnet.`,
       inputSchema: z.object({
-        stacksAddress: z
-          .string()
+        stacksAddress: stacksAddressSchema
           .optional()
           .describe("Stacks address (uses wallet if not specified)"),
       }),

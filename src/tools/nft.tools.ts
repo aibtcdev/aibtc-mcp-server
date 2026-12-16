@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getNftService } from "../services/nft.service.js";
 import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 export function registerNftTools(server: McpServer): void {
   // Get NFT holdings
@@ -12,8 +13,7 @@ export function registerNftTools(server: McpServer): void {
     {
       description: "List all NFTs owned by an address.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Wallet address to check. Uses configured wallet if not provided."),
         contractId: z
@@ -82,7 +82,7 @@ export function registerNftTools(server: McpServer): void {
       inputSchema: z.object({
         contractId: z.string().describe("NFT collection contract ID"),
         tokenId: z.number().describe("Token ID of the NFT to transfer"),
-        recipient: z.string().describe("The recipient's Stacks address"),
+        recipient: stacksAddressSchema.describe("The recipient's Stacks address"),
         fee: z
           .string()
           .optional()

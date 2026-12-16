@@ -61,6 +61,7 @@ import {
   isTradeable,
   readMarket,
 } from "../services/at-stake.service.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 /** sBTC post-conditions all name the same asset; spell it once. */
 const SBTC_FT = SBTC_CONTRACT as `${string}.${string}`;
@@ -161,8 +162,7 @@ export function registerAtStakeTools(server: McpServer): void {
         "Read-only. Defaults to the unlocked wallet, which requires one; pass an address " +
         "to read anyone without unlocking.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Stacks address to read. Defaults to the unlocked wallet."),
       }),
@@ -549,8 +549,7 @@ export function registerAtStakeTools(server: McpServer): void {
         "to read anyone without unlocking.",
       inputSchema: z.object({
         side: SIDE_ARG,
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Bidder to read. Defaults to the unlocked wallet."),
       }),

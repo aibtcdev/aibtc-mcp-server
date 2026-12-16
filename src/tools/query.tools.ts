@@ -8,6 +8,7 @@ import { estimateFeeForTransaction } from "../utils/fee.js";
 import { sbtcContract } from "../transactions/builder.js";
 import { getStacksNetwork } from "../config/networks.js";
 import { makeSTXTokenTransfer, makeContractCall, uintCV, principalCV, noneCV } from "@stacks/transactions";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 // Throwaway key and address: the drafts below are only priced by the node, never broadcast.
 const DRAFT_KEY = "0000000000000000000000000000000000000000000000000000000000000001";
@@ -133,8 +134,7 @@ export function registerQueryTools(server: McpServer): void {
     {
       description: "Get detailed account information including nonce and balance.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Stacks address. Uses configured wallet if not provided."),
       }),
@@ -164,8 +164,7 @@ export function registerQueryTools(server: McpServer): void {
     {
       description: "Get transaction history for an account.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Stacks address. Uses configured wallet if not provided."),
         limit: z.number().optional().default(20).describe("Maximum number of results"),
@@ -238,7 +237,7 @@ export function registerQueryTools(server: McpServer): void {
     {
       description: "Get pending transactions in the mempool.",
       inputSchema: z.object({
-        senderAddress: z.string().optional().describe("Filter by sender address"),
+        senderAddress: stacksAddressSchema.optional().describe("Filter by sender address"),
         limit: z.number().optional().default(20).describe("Maximum number of results"),
         offset: z.number().optional().default(0).describe("Offset for pagination"),
       }),

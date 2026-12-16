@@ -39,6 +39,7 @@ import { MempoolApi, getMempoolTxUrl } from "../services/mempool-api.js";
 import { UnisatIndexer } from "../services/unisat-indexer.js";
 import { getBtcNetwork } from "../transactions/bitcoin-builder.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 const FEE_PRIORITIES = ["low", "medium", "high"] as const;
 
@@ -447,8 +448,7 @@ export function registerStyxTools(server: McpServer): void {
         "Get BTC→sBTC deposit history for a Stacks address via Styx. " +
         "Uses the active wallet's Stacks address if no address is provided.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Stacks address to query. Uses active wallet if omitted."),
       }),

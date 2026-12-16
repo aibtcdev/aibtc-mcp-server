@@ -9,6 +9,7 @@ import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { InsufficientBalanceError } from "../utils/errors.js";
 import { formatSbtc, formatStx } from "../utils/formatting.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 const INBOX_BASE = "https://aibtc.com/api/inbox";
 
@@ -108,8 +109,7 @@ export function registerInboxX402Tools(server: McpServer): void {
         recipientBtcAddress: z
           .string()
           .describe("Recipient's Bitcoin address (bc1...)"),
-        recipientStxAddress: z
-          .string()
+        recipientStxAddress: stacksAddressSchema
           .describe("Recipient's Stacks address (SP...)"),
         content: z
           .string()

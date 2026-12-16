@@ -10,6 +10,7 @@ import {
 import { getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -190,8 +191,7 @@ within the cycle (default 0 = most recent).
 Note: Dual Stacking is only available on mainnet.`,
       inputSchema: z.object({
         cycle: z.number().describe("Cycle number to query rewards for"),
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Address to query rewards for. Uses configured wallet if not provided."),
         rollback: z

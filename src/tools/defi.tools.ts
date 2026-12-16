@@ -5,6 +5,7 @@ import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.
 import { getAlexDexService } from "../services/alex.service.js";
 import { getZestProtocolService } from "../services/zest.service.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 export function registerDefiTools(server: McpServer): void {
   // ==========================================================================
@@ -272,8 +273,7 @@ The position query returns USD-denominated totals.
 Note: Zest Protocol is only available on mainnet.`,
       inputSchema: z.object({
         asset: z.string().default("sBTC").describe("Asset symbol (e.g., 'sBTC', 'USDC') or full contract ID"),
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("User address (uses wallet if not specified)"),
       }),

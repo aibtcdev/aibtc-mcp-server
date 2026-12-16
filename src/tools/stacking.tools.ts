@@ -12,6 +12,7 @@ import {
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { btcAddressToPoxAddr } from "../utils/bitcoin.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 const POX5_NOTE =
   "PoX-5: every stake names a signer manager contract; rewards are paid in sBTC through that manager.";
@@ -130,8 +131,7 @@ export function registerStackingTools(server: McpServer): void {
         "PoX-5 staking status for an address: locked amount, signer manager, lock period, unlock " +
         "cycle and burn height, any protocol bond membership, and locked/unlocked STX balance.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Stacks address to check. Uses the active wallet if omitted."),
       }),
@@ -374,8 +374,7 @@ Any combination in one call. Increasing locks more of the address's unlocked STX
         "and whether the manager supports an on-chain staker claim.",
       inputSchema: z.object({
         rewardCycle: z.number().int().nonnegative().describe("Reward cycle to check"),
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Stacks address. Uses the active wallet if omitted."),
         signerManager: z
