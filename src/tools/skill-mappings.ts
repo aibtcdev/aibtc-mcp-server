@@ -21,7 +21,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   wallet_export: "wallet",
   wallet_rotate_password: "wallet",
   wallet_set_timeout: "wallet",
-  wallet_status: "wallet",
 
   // stx skill — STX transfers and Stacks contract operations
   get_stx_balance: "stx",
@@ -111,7 +110,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   scaffold_x402_ai_endpoint: "x402",
   openrouter_integration_guide: "x402",
   openrouter_models: "x402",
-  send_inbox_message: "x402",
   send_inbox_message_direct: "x402",
   inbox_auto_reply: "x402",
   inbox_auto_reply_configure: "x402",

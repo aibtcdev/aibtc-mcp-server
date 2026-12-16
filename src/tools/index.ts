@@ -50,7 +50,6 @@ import { registerOrdinalsTools } from "./ordinals.tools.js";
 import { registerChildInscriptionTools } from "./child-inscription.tools.js";
 import { registerBountyScannerTools } from "./bounty-scanner.tools.js";
 import { registerRunesTools } from "./runes.tools.js";
-import { registerInboxTools } from "./inbox.tools.js";
 import { registerInboxX402Tools } from "./inbox-x402.tools.js";
 import { registerInboxAutoReplyTools } from "./inbox-auto-reply.tools.js";
 import { registerArxivResearchTools } from "./arxiv-research.tools.js";
@@ -248,7 +247,6 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   inGroup("ordinals", registerRunesTools);
 
   // Inbox (deprecated — redirects to send_inbox_message_direct)
-  inGroup("social", registerInboxTools);
 
   // Inbox direct x402 (non-sponsored — sender pays own STX gas, no relay)
   inGroup("social", registerInboxX402Tools);

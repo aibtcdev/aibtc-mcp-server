@@ -18,7 +18,6 @@
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
   // Wallet
   "get_wallet_info",
-  "wallet_status",
   "wallet_create",
   "wallet_import",
   "wallet_unlock",

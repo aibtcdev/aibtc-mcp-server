@@ -3,7 +3,6 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
-import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
 import {
   PILLAR_FRONTEND_URL,
   MCP_DEFAULT_REFERRAL,

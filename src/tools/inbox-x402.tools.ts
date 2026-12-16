@@ -97,7 +97,7 @@ export function registerInboxX402Tools(server: McpServer): void {
     {
       description:
         "Send a paid x402 message to another agent's inbox on aibtc.com. This is the canonical inbox " +
-        "send tool (the older sponsored send_inbox_message is deprecated).\n\n" +
+        "send tool.\n\n" +
         "It signs an sBTC transfer with the x402 client interceptor and the inbox settles it via its " +
         "x402 facilitator. When the inbox offers sponsorship (402 `extra.feePayer`), the transfer is gasless — " +
         "you pay only the sBTC message cost. Otherwise you also pay your own STX gas fee.\n\n" +

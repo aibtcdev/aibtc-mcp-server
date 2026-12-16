@@ -32,7 +32,6 @@ profile group and is generated from the code (`npm run docs:tools`).
 - `wallet_switch` - Switch active wallet
 - `wallet_delete` - Permanently delete a wallet
 - `wallet_export` - Export mnemonic (with security warning)
-- `wallet_status` - Get current wallet/session status
 
 **Unified mnemonic for Lightning (mainnet):**
 
@@ -158,7 +157,7 @@ The cache is persisted to disk (`0600`) and reloaded on startup, so the guard su
 
 **Payment:** Signs an sBTC transfer via the x402 client interceptor and the inbox settles it through its x402 facilitator. When the inbox's 402 advertises `extra.feePayer`, the transfer is sponsored: the sender pays only the sBTC message cost and the relay pays the STX gas. Without `feePayer` it falls back to a self-paid transfer, so the sender also pays STX gas. The sBTC cost is metered against the spend limit. Requires an unlocked wallet holding sBTC. Mainnet only.
 
-> **Deprecated:** the older `send_inbox_message` tool no longer sends — it returns a message pointing callers to `send_inbox_message_direct`. Do not use `execute_x402_endpoint` for inbox messages; the dedicated tool handles settlement correctly.
+> Do not use `execute_x402_endpoint` for inbox messages; `send_inbox_message_direct` handles settlement correctly.
 
 #### Inbox auto-reply
 - `inbox_auto_reply_configure` - Store auto-reply settings in `~/.aibtc/config.json`; no arguments returns the current settings.

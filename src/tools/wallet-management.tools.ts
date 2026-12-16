@@ -8,8 +8,8 @@ import {
   LightningAlreadyOpenError,
   type LightningUnifiedSetupResult,
 } from "../services/lightning-manager.js";
-import { NETWORK, API_URL } from "../config/networks.js";
-import { envPasswordUnusableReason, resolveWalletPassword, walletUnlockHint } from "../utils/wallet-password.js";
+import { NETWORK } from "../config/networks.js";
+import { envPasswordUnusableReason, resolveWalletPassword } from "../utils/wallet-password.js";
 import { InvalidPasswordError } from "../utils/errors.js";
 import type { Network } from "../config/networks.js";
 
@@ -685,98 +685,6 @@ If the wallet is currently unlocked, it will be locked after rotation (requires 
           message,
           autoLockMinutes: minutes,
         });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
-  /**
-   * Get wallet status
-   */
-  server.registerTool(
-    "wallet_status",
-    {
-      description:
-        "Get the agent's wallet status - whether it has a wallet, if it's unlocked, and what it can do.",
-    },
-    async () => {
-      try {
-        const walletManager = getWalletManager();
-        const sessionInfo = walletManager.getSessionInfo();
-        const activeWalletId = await walletManager.getActiveWalletId();
-        const hasWallets = await walletManager.hasWallets();
-        const hasMnemonic = !!process.env.CLIENT_MNEMONIC;
-
-        // Determine source and ready state
-        let readyForTransactions = false;
-        let message: string;
-        let nextAction: string | null = null;
-
-        if (sessionInfo) {
-          readyForTransactions = true;
-          message = "I have a wallet and it's unlocked. I can perform transactions.";
-        } else if (hasMnemonic) {
-          readyForTransactions = true;
-          message = "I have a wallet configured and I'm ready to perform transactions.";
-        } else if (hasWallets) {
-          message = "I have a wallet but it's locked. Please unlock it so I can perform transactions.";
-          nextAction = walletUnlockHint(activeWalletId);
-        } else {
-          message = "I don't have a wallet yet. Please assign me one so I can perform transactions.";
-          nextAction = "Use wallet_create to give me a new wallet, or wallet_import to assign an existing one.";
-        }
-
-        // Get active wallet info if exists
-        let activeWallet = null;
-        if (activeWalletId) {
-          const wallets = await walletManager.listWallets();
-          const wallet = wallets.find((w) => w.id === activeWalletId);
-          if (wallet) {
-            activeWallet = {
-              id: wallet.id,
-              name: wallet.name,
-              btcAddress: wallet.btcAddress,
-              address: wallet.address,
-              network: wallet.network,
-            };
-          }
-        }
-
-        // Build response
-        const response: Record<string, unknown> = {
-          message,
-          readyForTransactions,
-          isUnlocked: !!sessionInfo,
-          currentNetwork: NETWORK,
-        };
-
-        if (sessionInfo) {
-          response.wallet = {
-            id: sessionInfo.walletId,
-            btcAddress: sessionInfo.btcAddress,
-            address: sessionInfo.address,
-            sessionExpiresAt: sessionInfo.expiresAt?.toISOString() || "never",
-          };
-        } else if (activeWallet) {
-          response.wallet = activeWallet;
-        }
-
-        if (hasWallets && !sessionInfo && !hasMnemonic) {
-          const wallets = await walletManager.listWallets();
-          response.availableWallets = wallets.map((w) => ({
-            id: w.id,
-            name: w.name,
-            btcAddress: w.btcAddress,
-            address: w.address,
-          }));
-        }
-
-        if (nextAction) {
-          response.nextAction = nextAction;
-        }
-
-        return createJsonResponse(response);
       } catch (error) {
         return createErrorResponse(error);
       }
