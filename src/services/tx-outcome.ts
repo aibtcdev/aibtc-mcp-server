@@ -11,7 +11,9 @@ import { NETWORK } from "./x402.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 
-export const TX_OUTCOME_TIMEOUT_MS = 90_000;
+// Under the 60 s request timeout many MCP clients use, so the tool still answers
+// with the txid (unconfirmed) instead of the client dropping the response.
+export const TX_OUTCOME_TIMEOUT_MS = 45_000;
 const TX_OUTCOME_POLL_MS = 3_000;
 
 const ABORTED_STATUSES = new Set(["abort_by_response", "abort_by_post_condition"]);
@@ -36,8 +38,8 @@ export interface TxOutcome {
 
 /**
  * Poll until the transaction succeeds, aborts or is dropped, or the timeout passes
- * (then the last status, `pending` or `not_found`, is returned). Status lookup
- * errors propagate.
+ * (then the last status, `pending` or `not_found`, is returned). A status lookup
+ * error is thrown with the txid, since the transaction was already broadcast.
  */
 export async function waitForTxOutcome(
   txid: string,
@@ -47,7 +49,16 @@ export async function waitForTxOutcome(
   const hiro = getHiroApi(NETWORK);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    const outcome = await hiro.getTransactionStatus(txid);
+    let outcome: TxOutcome;
+    try {
+      outcome = await hiro.getTransactionStatus(txid);
+    } catch (error) {
+      throw new Error(
+        `Transaction ${txid} was broadcast, but reading its status failed: ${
+          error instanceof Error ? error.message : String(error)
+        }. Check get_transaction_status for ${txid} before retrying.`
+      );
+    }
     if (outcome.status === "success" || FAILED_STATUSES.has(outcome.status)) {
       return outcome;
     }
@@ -71,11 +82,13 @@ function resultRepr(txResult: unknown): string {
  */
 export async function confirmedTxResponse(
   txid: string,
-  body: Record<string, unknown>
+  body: Record<string, unknown>,
+  /** An outcome the caller already waited for; skips a second wait. */
+  knownOutcome?: TxOutcome
 ): Promise<ReturnType<typeof createJsonResponse>> {
   // The outcome decides success; never let a caller-supplied flag through.
   const { success: _ignored, ...fields } = body;
-  const outcome = await waitForTxOutcome(txid);
+  const outcome = knownOutcome ?? (await waitForTxOutcome(txid));
   const explorerUrl = getExplorerTxUrl(txid, NETWORK);
 
   if (ABORTED_STATUSES.has(outcome.status)) {

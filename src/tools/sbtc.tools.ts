@@ -155,7 +155,7 @@ Signers later process the request and send BTC on L1.`,
             requestId !== null
               ? `Track with sbtc_withdrawal_status using requestId=${requestId}`
               : "Track with sbtc_withdrawal_status using this txid once it confirms.",
-        });
+        }, outcome);
       } catch (error) {
         return createErrorResponse(error);
       }
