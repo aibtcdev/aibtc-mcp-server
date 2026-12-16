@@ -3,6 +3,7 @@ import {
   type HttpPaymentStatusResponse,
 } from "@aibtc/tx-schemas/http";
 import type { TerminalReason } from "@aibtc/tx-schemas/core";
+import { timedFetch } from "./http.js";
 
 const IN_FLIGHT_STATUSES = new Set(["queued", "broadcasting", "mempool"]);
 // sender_nonce_duplicate is not here: it rebuilds only when the relay marks it
@@ -127,19 +128,27 @@ export function normalizeCallerFacingStatus(
   return parsed.success ? parsed.data : undefined;
 }
 
+/**
+ * The status URL to poll, resolved against the endpoint. The endpoint chooses
+ * this URL and this client then fetches it, so only https URLs, or URLs on
+ * the endpoint's own origin, are followed: a plain http URL could aim the
+ * request at a service on the user's machine or network.
+ */
 function normalizeCheckStatusUrl(checkStatusUrl: string | undefined, baseUrl?: string): string | undefined {
   if (!checkStatusUrl) {
     return undefined;
   }
-
+  let url: URL;
   try {
-    if (baseUrl) {
-      return new URL(checkStatusUrl, baseUrl).toString();
-    }
-    return new URL(checkStatusUrl).toString();
+    url = baseUrl ? new URL(checkStatusUrl, baseUrl) : new URL(checkStatusUrl);
   } catch {
     return undefined;
   }
+  const sameOrigin = baseUrl !== undefined && url.origin === new URL(baseUrl).origin;
+  if (url.protocol !== "https:" && !sameOrigin) {
+    return undefined;
+  }
+  return url.toString();
 }
 
 export function extractCanonicalPaymentHints(options: {
@@ -183,7 +192,7 @@ function tryParsePaymentStatus(candidate: UnknownRecord): HttpPaymentStatusRespo
 /** Poll a payment-status URL; on failure, `error` says why (network, HTTP status, body). */
 async function fetchPaymentStatus(
   checkStatusUrl: string,
-  fetchImpl: typeof fetch
+  fetchImpl: (url: string, init?: RequestInit) => Promise<Response>
 ): Promise<{ status: HttpPaymentStatusResponse | null; error?: string }> {
   let response: Response;
   try {
@@ -227,7 +236,7 @@ export async function resolveCanonicalPaymentStatus(options: {
   /** Called when polling the status URL fails, with the reason. */
   onPollError?: (details: { checkStatusUrl: string; error: string }) => void;
 }): Promise<HttpPaymentStatusResponse | null> {
-  const fetchImpl = options.fetchImpl ?? fetch;
+  const fetchImpl: (url: string, init?: RequestInit) => Promise<Response> = options.fetchImpl ?? timedFetch;
   const directCandidate = extractCandidateRecord(options.payload);
   if (directCandidate) {
     const parsed = tryParsePaymentStatus({

@@ -316,7 +316,12 @@ export function registerStyxTools(server: McpServer): void {
 
         // Change output. Below dust a node rejects the transaction, so leave
         // those sats to the fee instead (the deposit amount is unchanged).
-        if (prepared.changeAmount >= DUST_THRESHOLD) {
+        const changeOut = prepared.changeAmount >= DUST_THRESHOLD ? prepared.changeAmount : 0;
+        // What the transaction actually pays: inputs minus deposit and change
+        // (sub-dust change included).
+        const actualFee =
+          safeUtxos.reduce((sum, u) => sum + u.value, 0) - prepared.amountInSatoshis - changeOut;
+        if (changeOut > 0) {
           tx.addOutputAddress(
             resolvedBtcSender,
             BigInt(prepared.changeAmount),
@@ -361,11 +366,9 @@ export function registerStyxTools(server: McpServer): void {
           amount: { sats: amountSats, btc: btcAmount },
           pool,
           depositAddress: prepared.depositAddress,
-          // fee/feeRate are omitted when ordinal filtering occurred — those values were
-          // computed against the original UTXO set and no longer reflect the actual tx
-          ...(ordinalsFiltered
-            ? { feeNote: "fee metadata omitted — UTXO set was filtered for ordinals" }
-            : { fee: prepared.fee, feeRate: prepared.feeRate }),
+          fee: actualFee,
+          feeRate: Math.round((actualFee / tx.vsize) * 100) / 100,
+          ...(ordinalsFiltered ? { utxosFiltered: "inscription/rune UTXOs were left out of the inputs" } : {}),
           status: "broadcast",
           network: NETWORK,
           note: "sBTC will be credited to your Stacks address after Bitcoin confirmation.",

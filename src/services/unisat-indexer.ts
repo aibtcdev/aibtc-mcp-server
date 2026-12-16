@@ -331,7 +331,8 @@ export class UnisatIndexer {
         break;
       }
 
-      cursor += size;
+      // Advance by what came back: Unisat may return fewer than `size`.
+      cursor += json.data.inscription.length;
     }
 
     return all;
