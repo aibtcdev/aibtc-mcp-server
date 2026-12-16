@@ -5,6 +5,7 @@ import { getAlexDexService } from "../services/alex.service.js";
 import { getZestProtocolService } from "../services/zest.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 
 export function registerDefiTools(server: McpServer): void {
   // ==========================================================================
@@ -101,9 +102,7 @@ Note: ALEX DEX is only available on mainnet.`,
           BigInt(minAmountOut || "0")
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           swap: {
             tokenIn: tokenX,
             tokenOut: tokenY,
@@ -111,7 +110,6 @@ Note: ALEX DEX is only available on mainnet.`,
             minAmountOut: minAmountOut || "0",
           },
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -351,14 +349,11 @@ Note: Zest Protocol is only available on mainnet.`,
           BigInt(amount),
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "supply",
           asset: resolvedAsset,
           amount,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -395,14 +390,11 @@ Note: Amount is in zToken shares. Zest Protocol is only available on mainnet.`,
         const account = await getAccount();
         const result = await zestService.withdraw(account, resolvedAsset, BigInt(amount));
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "withdraw",
           asset: resolvedAsset,
           amount,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -442,14 +434,11 @@ Note: Zest Protocol is only available on mainnet.`,
         const account = await getAccount();
         const result = await zestService.borrow(account, resolvedAsset, BigInt(amount));
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "borrow",
           asset: resolvedAsset,
           amount,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -489,14 +478,11 @@ Mainnet only.`,
         const account = await getAccount();
         const result = await zestService.enableCollateral(account, resolvedAsset, BigInt(amount));
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "enable_collateral",
           asset: resolvedAsset,
           amount,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -542,15 +528,12 @@ Note: Zest Protocol is only available on mainnet.`,
           onBehalfOf
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "repay",
           asset: resolvedAsset,
           amount,
           onBehalfOf: onBehalfOf || account.address,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

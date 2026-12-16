@@ -4,6 +4,7 @@ import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.
 import { getNftService } from "../services/nft.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 
 export function registerNftTools(server: McpServer): void {
   // Get NFT holdings
@@ -96,15 +97,12 @@ export function registerNftTools(server: McpServer): void {
         const resolvedFee = await resolveFeeSetting(fee, NETWORK, "contract_call");
         const result = await nftService.transfer(account, contractId, tokenId, recipient, resolvedFee);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           from: account.address,
           recipient,
           contractId,
           tokenId,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

@@ -88,6 +88,8 @@ export interface TransactionConfirmationResult {
   block_height?: number;
   tx_result?: unknown;
   explorer: string;
+  /** Set when the last status lookup failed, so the status could not be read. */
+  statusLookupError?: string;
 }
 
 /**
@@ -112,11 +114,12 @@ export async function pollTransactionConfirmation(
   const explorerUrl = getExplorerTxUrl(normalizedTxid, network);
 
   const deadline = Date.now() + maxWaitMs;
+  let lastError: string | undefined;
 
   while (Date.now() < deadline) {
     try {
       const status = await hiroApi.getTransactionStatus(normalizedTxid);
-      if (status.status !== "pending") {
+      if (status.status !== "pending" && status.status !== "not_found") {
         return {
           txid: normalizedTxid,
           status: status.status,
@@ -125,8 +128,10 @@ export async function pollTransactionConfirmation(
           explorer: explorerUrl,
         };
       }
-    } catch {
-      // Transaction not yet indexed — still pending
+      lastError = undefined;
+    } catch (error) {
+      // Keep polling (a status lookup can fail transiently); report it if it never clears.
+      lastError = error instanceof Error ? error.message : String(error);
     }
 
     const remaining = deadline - Date.now();
@@ -138,5 +143,6 @@ export async function pollTransactionConfirmation(
     txid: normalizedTxid,
     status: "pending",
     explorer: explorerUrl,
+    ...(lastError ? { statusLookupError: lastError } : {}),
   };
 }

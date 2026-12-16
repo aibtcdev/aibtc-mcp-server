@@ -6,6 +6,7 @@ import { getWalletManager } from "../services/wallet-manager.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 
 const HIGH_IMPACT_THRESHOLD = 0.05; // 5%
 
@@ -564,9 +565,7 @@ Note: Bitflow is only available on mainnet.`,
           resolvedFee
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           swap: {
             tokenIn: tokenX,
             tokenOut: tokenY,
@@ -578,7 +577,6 @@ Note: Bitflow is only available on mainnet.`,
           },
           amountMetadata,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

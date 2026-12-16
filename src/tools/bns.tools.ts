@@ -4,6 +4,7 @@ import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.
 import { getBnsService } from "../services/bns.service.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import crypto from "crypto";
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 
 export function registerBnsTools(server: McpServer): void {
   // Lookup BNS name
@@ -229,12 +230,10 @@ export function registerBnsTools(server: McpServer): void {
 
         const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.txid, {
           method: "name-claim-fast (single transaction)",
           name: fullName,
           sendTo: sendTo || account.address,
-          txid: result.txid,
           network: NETWORK,
           price: price
             ? {
@@ -294,12 +293,10 @@ export function registerBnsTools(server: McpServer): void {
 
         const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.txid, {
           step: "1 of 2 (preorder)",
           name: fullName,
           salt: usedSalt,
-          txid: result.txid,
           network: NETWORK,
           price: price
             ? {
@@ -344,13 +341,11 @@ export function registerBnsTools(server: McpServer): void {
 
         const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.txid, {
           step: "2 of 2 (register)",
           name: fullName,
-          txid: result.txid,
           network: NETWORK,
-          message: `Registration submitted! Once confirmed, "${fullName}" will be registered to your address.`,
+          message: `"${fullName}" registration transaction mined.`,
         });
       } catch (error) {
         return createErrorResponse(error);

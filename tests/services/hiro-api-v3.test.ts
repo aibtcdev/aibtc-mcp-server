@@ -1009,12 +1009,12 @@ describe("hiro-api-v3-transactions", () => {
       expect(new URL(urls[0]).pathname).toBe(`/extended/v3/transactions/${CONFIRMED_TXID}`);
     });
 
-    it("reports an unknown txid as pending via getTransactionStatus", async () => {
+    it("reports an unknown txid as not_found via getTransactionStatus", async () => {
       stubHiro();
       const status = await new HiroApiService("mainnet").getTransactionStatus(
         "0x0000000000000000000000000000000000000000000000000000000000000001"
       );
-      expect(status).toEqual({ status: "pending" });
+      expect(status).toEqual({ status: "not_found" });
     });
 
     it("maps mempool rows, including sponsor fields", async () => {

@@ -29,6 +29,7 @@ import { Erc8004Service } from "../services/erc8004.service.js";
 import { resolveFeeSetting } from "../utils/fee.js";
 import { sponsoredSchema } from "./schemas.js";
 import { normalizeHex, getCallerAddress } from "../utils/erc8004-helpers.js";
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 
 /** Zod schema for a Stacks principal address (mainnet SP... or testnet ST...) */
 const stacksAddressSchema = z
@@ -389,15 +390,12 @@ export function registerReputationTools(server: McpServer): void {
           sponsored
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: "Feedback submitted successfully",
           agentId,
           value,
           valueDecimals,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -434,14 +432,11 @@ export function registerReputationTools(server: McpServer): void {
         const feeAmount = fee ? await resolveFeeSetting(fee, NETWORK, "contract_call") : undefined;
         const result = await service.revokeFeedback(account, agentId, index, feeAmount, sponsored);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: "Feedback revocation submitted successfully",
           agentId,
           index,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -492,15 +487,12 @@ export function registerReputationTools(server: McpServer): void {
           sponsored
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: "Response appended successfully",
           agentId,
           client,
           index,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -549,15 +541,12 @@ export function registerReputationTools(server: McpServer): void {
           sponsored
         );
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           message: "Client approved successfully",
           agentId,
           client,
           indexLimit,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

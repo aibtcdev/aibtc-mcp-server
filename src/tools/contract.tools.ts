@@ -263,6 +263,13 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
         return createJsonResponse({
           txid,
           ...status,
+          ...(status.status === "not_found"
+            ? {
+                note:
+                  "The Stacks API has no record of this txid (not mined, not in its mempool). " +
+                  "A transaction broadcast seconds ago may not be indexed yet; otherwise the txid is wrong or the transaction was never accepted.",
+              }
+            : {}),
           network: NETWORK,
           explorerUrl: getExplorerTxUrl(txid, NETWORK),
         });
