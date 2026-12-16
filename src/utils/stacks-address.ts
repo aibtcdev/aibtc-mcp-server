@@ -1,39 +1,51 @@
 import { z } from "zod";
+import { validateStacksAddress } from "@stacks/transactions";
 
 /**
- * Stacks standard principal: "S" + c32 version char + c32 hash/checksum.
- * Version chars per @stacks/network AddressVersion, mapped through the c32 alphabet
- * (0123456789ABCDEFGHJKMNPQRSTVWXYZ):
- *   22 MainnetSingleSig -> P, 20 MainnetMultiSig -> M,
- *   26 TestnetSingleSig -> T, 21 TestnetMultiSig -> N.
- * This is a shape check only (no checksum), which is all a URL path needs.
+ * A deployed contract name: a letter, then letters, digits, "-" or "_", at most
+ * 128 characters. Narrower than @stacks/transactions isClarityName (which also
+ * allows "/", "?", "<", "*"), so a principal is always one URL path segment.
  */
-const STANDARD = "S[PMTN][0-9A-HJKMNP-TV-Z]{38,40}";
+function isContractName(name: string): boolean {
+  if (name.length === 0 || name.length > 128) return false;
+  const isLetter = (c: string) => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z");
+  if (!isLetter(name[0])) return false;
+  for (const c of name) {
+    if (!isLetter(c) && !(c >= "0" && c <= "9") && c !== "-" && c !== "_") return false;
+  }
+  return true;
+}
 
-/**
- * Contract name suffix. Narrower than @stacks/transactions isClarityName, which also
- * allows characters like "/", "?", "<" and "*": deployed contract names are letters,
- * digits, "-" and "_", starting with a letter, under 128 chars (MAX_STRING_LENGTH_BYTES).
- * Keeping to that set means the principal is always a single URL path segment.
- */
-const CONTRACT_NAME = "[a-zA-Z][a-zA-Z0-9_-]{0,127}";
+/** A standard Stacks address, checksum included (SP/SM mainnet, ST/SN testnet). */
+export function isStacksAddress(value: string): boolean {
+  return validateStacksAddress(value);
+}
 
-export const STACKS_ADDRESS_RE = new RegExp(`^${STANDARD}$`);
-export const STACKS_PRINCIPAL_RE = new RegExp(`^${STANDARD}(?:\\.${CONTRACT_NAME})?$`);
+/** A standard address or a contract principal (`<address>.<contract-name>`). */
+export function isStacksPrincipal(value: string): boolean {
+  const dot = value.indexOf(".");
+  if (dot === -1) return isStacksAddress(value);
+  return isStacksAddress(value.slice(0, dot)) && isContractName(value.slice(dot + 1));
+}
+
+/** A contract principal (`<address>.<contract-name>`). */
+export function isContractPrincipal(value: string): boolean {
+  return value.includes(".") && isStacksPrincipal(value);
+}
 
 const ADDRESS_HINT = "SP…/SM… mainnet, ST…/SN… testnet";
 
 /** A standard Stacks address (single-sig or multisig, mainnet or testnet). */
 export const stacksAddressSchema = z
   .string()
-  .regex(STACKS_ADDRESS_RE, `Expected a Stacks address (${ADDRESS_HINT})`);
+  .refine(isStacksAddress, `Expected a valid Stacks address (${ADDRESS_HINT})`);
 
 /** A standard address or a contract principal (`<address>.<contract-name>`). */
 export const stacksPrincipalSchema = z
   .string()
-  .regex(
-    STACKS_PRINCIPAL_RE,
-    `Expected a Stacks address (${ADDRESS_HINT}) or contract principal (<address>.<contract-name>)`
+  .refine(
+    isStacksPrincipal,
+    `Expected a valid Stacks address (${ADDRESS_HINT}) or contract principal (<address>.<contract-name>)`
   );
 
 /**
@@ -41,7 +53,7 @@ export const stacksPrincipalSchema = z
  * that skips the input schema still cannot reach another route ("..", "/", "?", "#").
  */
 export function principalPathSegment(principal: string): string {
-  if (!STACKS_PRINCIPAL_RE.test(principal)) {
+  if (!isStacksPrincipal(principal)) {
     throw new Error(`Invalid Stacks principal: ${JSON.stringify(principal.slice(0, 80))}`);
   }
   return encodeURIComponent(principal);

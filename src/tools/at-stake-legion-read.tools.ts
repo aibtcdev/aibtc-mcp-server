@@ -29,6 +29,7 @@ import {
   legionError,
 } from "./at-stake-legion-helpers.js";
 import { timedFetch } from "../utils/http.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 export function registerAtStakeLegionReadTools(server: McpServer): void {
   // ==========================================================================
@@ -48,8 +49,7 @@ export function registerAtStakeLegionReadTools(server: McpServer): void {
         "to read anyone without unlocking.",
       inputSchema: z.object({
         side: SIDE_ARG,
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Whose eligibility to report. Defaults to the unlocked wallet."),
       }),

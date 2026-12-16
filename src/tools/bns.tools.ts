@@ -5,6 +5,7 @@ import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.
 import { getBnsService, bnsFullName } from "../services/bns.service.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import crypto from "crypto";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 export function registerBnsTools(server: McpServer): void {
   // Lookup BNS name
@@ -50,8 +51,7 @@ export function registerBnsTools(server: McpServer): void {
     {
       description: "Get the BNS domain names owned by an address.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Stacks address to lookup. Uses configured wallet if not provided."),
       }),
@@ -167,8 +167,7 @@ export function registerBnsTools(server: McpServer): void {
     {
       description: "List all BNS domains owned by an address.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Stacks address to check. Uses configured wallet if not provided."),
       }),

@@ -18,6 +18,7 @@ import {
   createNftSendPostCondition,
   createNftNotSendPostCondition,
 } from "../transactions/post-conditions.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 /**
  * Parse a post condition descriptor from JSON to a PostCondition object
@@ -118,7 +119,7 @@ Post conditions constrain what assets the transaction can move. Each condition i
 
 Spending limit: STX and sBTC leaving this wallet are metered against the wallet's spending cap. In 'deny' mode that is read from eq/lt/lte post conditions on this wallet ('gt'/'gte' on this wallet's own STX or sBTC are refused: they set no upper bound). In 'allow' mode, set maxStxSpend / maxSbtcSpend: they are added as on-chain post conditions on this wallet and metered.`,
       inputSchema: z.object({
-        contractAddress: z.string().describe("The contract deployer's address (e.g., SP2...)"),
+        contractAddress: stacksAddressSchema.describe("The contract deployer's address (e.g., SP2...)"),
         contractName: z.string().describe("The contract name (e.g., 'my-token')"),
         functionName: z.string().describe("The function to call (e.g., 'transfer')"),
         functionArgs: z
@@ -286,7 +287,7 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
           .array(z.unknown())
           .default([])
           .describe("Function arguments. For explicit types: {type: 'uint'|'int'|'principal'|..., value: ...}"),
-        senderAddress: z.string().optional().describe("Optional sender address for the call"),
+        senderAddress: stacksAddressSchema.optional().describe("Optional sender address for the call"),
       }),
     },
     async ({ contractId, functionName, functionArgs, senderAddress }) => {

@@ -5,6 +5,7 @@ import { getStxBalance } from "../services/hiro-api.js";
 import { createJsonResponse, createErrorResponse, formatStx } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { walletUnlockHint } from "../utils/wallet-password.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 export function registerWalletTools(server: McpServer): void {
   // Wallet addresses and state (ready, locked, or none)
@@ -118,8 +119,7 @@ export function registerWalletTools(server: McpServer): void {
     {
       description: "Get the STX balance for a wallet address.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Wallet address to check. Uses configured wallet if not provided."),
       }),

@@ -29,6 +29,7 @@ import { resolveFeeSetting } from "../utils/fee.js";
 import { sponsoredSchema } from "./schemas.js";
 import { normalizeHex, getCallerAddress } from "../utils/erc8004-helpers.js";
 import { EARNING_STRATEGIES } from "./earning.tools.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 const MAX_METADATA_KEY_LENGTH = 128;
 const MAX_METADATA_VALUE_BYTES = 512;
@@ -452,7 +453,7 @@ export function registerIdentityTools(server: McpServer): void {
         "Requires an unlocked wallet.",
       inputSchema: z.object({
         agentId: z.number().int().min(0).describe("Agent ID (token ID) to transfer"),
-        recipient: z.string().describe("Stacks address of the new owner"),
+        recipient: stacksAddressSchema.describe("Stacks address of the new owner"),
         fee: z
           .string()
           .optional()

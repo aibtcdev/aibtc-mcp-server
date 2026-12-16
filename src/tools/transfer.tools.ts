@@ -7,6 +7,7 @@ import { formatStx } from "../utils/formatting.js";
 import { sponsoredStxTransfer, sponsorReport } from "../transactions/sponsor-builder.js";
 import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
 import { sponsoredSchema } from "./schemas.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 export function registerTransferTools(server: McpServer): void {
   // Transfer STX
@@ -18,7 +19,7 @@ export function registerTransferTools(server: McpServer): void {
 Example: To send 2 STX, use amount "2000000" (micro-STX).
 1 STX = 1,000,000 micro-STX`,
       inputSchema: z.object({
-        recipient: z.string().describe("The recipient's Stacks address (starts with SP or ST)"),
+        recipient: stacksAddressSchema.describe("The recipient's Stacks address (starts with SP or ST)"),
         amount: z
           .string()
           .describe("Amount in micro-STX (1 STX = 1,000,000 micro-STX). Example: '2000000' for 2 STX"),

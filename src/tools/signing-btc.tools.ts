@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { hashSha256Sync } from "@stacks/encryption";
 import { secp256k1, schnorr } from "@noble/curves/secp256k1.js";
-import { hex, bech32 } from "@scure/base";
+import { hex, bech32, base64 } from "@scure/base";
 import {
   p2wpkh,
   p2pkh,
@@ -253,24 +253,16 @@ export function registerBtcSigningTools(server: McpServer): void {
         // Use address param, fall back to expectedSigner for backward compat
         const signerAddress = address || expectedSigner;
 
-        // Parse signature from hex or base64
+        // Hex first (any length), then strict base64. Every hex string is
+        // also valid base64 text, so base64 first would misread hex signatures.
         let signatureBytes: Uint8Array;
-
-        if (
-          signature.length === 130 &&
-          /^[0-9a-fA-F]+$/.test(signature)
-        ) {
-          // 130 hex chars = 65 bytes — likely BIP-137
-          signatureBytes = hex.decode(signature);
-        } else if (/^[A-Za-z0-9+/]+=*$/.test(signature)) {
-          // Base64 (BIP-137 88-char or BIP-322 variable length)
-          signatureBytes = new Uint8Array(Buffer.from(signature, "base64"));
-        } else {
-          // Attempt hex decode for arbitrary-length hex
+        try {
+          signatureBytes = hex.decode(signature.toLowerCase());
+        } catch {
           try {
-            signatureBytes = hex.decode(signature);
+            signatureBytes = base64.decode(signature);
           } catch {
-            signatureBytes = new Uint8Array(Buffer.from(signature, "base64"));
+            throw new Error("signature must be hex or base64");
           }
         }
 

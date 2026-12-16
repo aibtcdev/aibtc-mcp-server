@@ -737,8 +737,14 @@ export function normalizeOrdinalsLink(input: string): string {
 
 /** The inscription id inside an ordinals link, when there is one. */
 export function inscriptionIdFromLink(link: string): string | null {
-  const match = link.match(/([0-9a-f]{64}i\d+)/i);
-  return match ? match[1].toLowerCase() : null;
+  let segments: string[];
+  try {
+    segments = new URL(link).pathname.split("/");
+  } catch {
+    segments = [link];
+  }
+  const id = segments.map((s) => s.toLowerCase()).find(isInscriptionId);
+  return id ?? null;
 }
 
 /**

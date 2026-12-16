@@ -31,6 +31,7 @@ import { stacksNodeClient } from "../utils/stacks-node.js";
 import { resolveDefaultFee } from "../utils/fee.js";
 import { getSpendLimiter, SpendLimitError } from "../services/spend-limiter.js";
 import { SPONSOR_ADDRESSES } from "../utils/relay-health.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 /** A txid without its 0x prefix, for comparing ids from different sources. */
 function bareTxid(txid: string): string {
@@ -175,8 +176,7 @@ Returns:
 - healthy: whether the nonce state looks good
 - issues: list of detected problems with recommendations`,
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe(
             "STX address to check. Defaults to the active wallet address."
@@ -398,8 +398,7 @@ Output per nonce slot:
 Use this when check_relay_health shows issues but you need per-transaction clarity.
 Returns structured JSON with pendingSlots, sponsorMissingNonces, and summary counts.`,
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe(
             "STX address to check. Defaults to the active wallet address."
@@ -602,8 +601,7 @@ Returns:
 - warnings: informational notes
 - summary: human-readable description of what happened`,
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe(
             "STX address to heal. Defaults to the active wallet address. Execute mode only accepts the unlocked wallet's address."

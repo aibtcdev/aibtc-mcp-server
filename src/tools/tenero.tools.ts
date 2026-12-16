@@ -34,6 +34,7 @@ import {
   getHolderStats,
   searchTokens,
 } from "../services/tenero-api.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 export function registerTeneroTools(server: McpServer): void {
   // Token info
@@ -207,8 +208,7 @@ export function registerTeneroTools(server: McpServer): void {
         "Returns recent buy/sell events with token, pool, and USD value details. " +
         "Powered by the Tenero API (optional TENERO_API_KEY in the MCP client's env for higher rate limits).",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .describe("Stacks wallet address (SP... or SM...)"),
         limit: z
           .number()
@@ -239,8 +239,7 @@ export function registerTeneroTools(server: McpServer): void {
         "Shows portfolio composition including token balances and estimated values. " +
         "Powered by the Tenero API (optional TENERO_API_KEY in the MCP client's env for higher rate limits).",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .describe("Stacks wallet address (SP... or SM...)"),
       }),
     },

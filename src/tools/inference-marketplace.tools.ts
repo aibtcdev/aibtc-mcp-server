@@ -32,6 +32,7 @@ import { hashMessage } from "@stacks/encryption";
 import { bytesToHex } from "@stacks/common";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { requireUnlockedWallet } from "../services/wallet-manager.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 /** Default marketplace gateway; override with the `gateway` arg for local dev. */
 const DEFAULT_GATEWAY = "https://inference.aibtc.com";
@@ -168,8 +169,7 @@ export function registerInferenceMarketplaceTools(server: McpServer): void {
           .array(z.string())
           .min(1)
           .describe("Hugging Face repo ids you serve, e.g. [\"Qwen/Qwen2.5-7B-Instruct\"]."),
-        payoutAddress: z
-          .string()
+        payoutAddress: stacksAddressSchema
           .optional()
           .describe("Stacks address that receives sBTC. Defaults to the unlocked wallet's address (must match the gateway network)."),
         pricePerRequest: pricePerRequestArg,
@@ -231,7 +231,7 @@ export function registerInferenceMarketplaceTools(server: McpServer): void {
         name: z.string().optional().describe("New display name."),
         endpoint: z.string().url().optional().describe("New OpenAI-compatible base URL (re-verified before it takes effect)."),
         models: z.array(z.string()).optional().describe("New Hugging Face repo id list."),
-        payoutAddress: z.string().optional().describe("New payout address (must match the gateway network)."),
+        payoutAddress: stacksAddressSchema.optional().describe("New payout address (must match the gateway network)."),
         description: z.string().optional().describe("New description."),
         pricePerRequest: pricePerRequestArg.optional(),
         acceptedToken: acceptedTokenArg.optional().describe("New token callers pay in: sBTC or USDCx. Requires pricePerRequest too."),

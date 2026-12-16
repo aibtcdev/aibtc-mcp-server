@@ -41,6 +41,7 @@ import {
 import { HiroApiService, getHiroApi } from "./hiro-api.js";
 import { getContracts, parseContractId, type Network } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
+import { isContractPrincipal } from "../utils/stacks-address.js";
 
 // ============================================================================
 // Constants mirrored from pox-5
@@ -165,7 +166,7 @@ function toBigInt(v: unknown): bigint {
 }
 
 function assertContractId(id: string, label: string): void {
-  if (!/^S[PMTN][0-9A-Z]{28,40}\.[a-zA-Z][a-zA-Z0-9-_]{0,39}$/.test(id)) {
+  if (!isContractPrincipal(id)) {
     throw new Error(`${label} must be a contract id like SP....name, got "${id}"`);
   }
 }

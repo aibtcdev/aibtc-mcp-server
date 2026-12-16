@@ -12,6 +12,7 @@ import { getWalletManager } from "../services/wallet-manager.js";
 import { MempoolApi, getMempoolTxUrl } from "../services/mempool-api.js";
 import { sponsoredSchema } from "./schemas.js";
 import { btcAddressToPoxAddr } from "../utils/bitcoin.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 function getReadonlySenderAddress(): string {
   const contracts = getContracts(NETWORK);
@@ -28,7 +29,7 @@ export function registerSbtcTools(server: McpServer): void {
 sBTC uses 8 decimals (same as Bitcoin).
 Example: To send 0.001 sBTC, use amount "100000" (satoshis).`,
       inputSchema: z.object({
-        recipient: z.string().describe("The recipient's Stacks address"),
+        recipient: stacksAddressSchema.describe("The recipient's Stacks address"),
         amount: z.string().describe("Amount in satoshis (0.00000001 sBTC). Example: '100000' for 0.001 sBTC"),
         memo: z.string().optional().describe("Optional memo message"),
         fee: z

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getTokensService } from "../services/tokens.service.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
 export function registerTokenTools(server: McpServer): void {
   // Get token balance
@@ -16,8 +17,7 @@ Supports well-known tokens by symbol: sBTC, USDCx, ALEX, wSTX; any other token b
 Or use the full contract ID: address.contract-name`,
       inputSchema: z.object({
         token: z.string().describe("Token symbol (e.g., 'USDCx', 'sBTC') or contract ID"),
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Wallet address to check. Uses configured wallet if not provided."),
       }),
@@ -58,7 +58,7 @@ Supports well-known tokens by symbol: sBTC, USDCx, ALEX, wSTX; any other token b
 Or use the full contract ID.`,
       inputSchema: z.object({
         token: z.string().describe("Token symbol (e.g., 'USDCx') or contract ID"),
-        recipient: z.string().describe("The recipient's Stacks address"),
+        recipient: stacksAddressSchema.describe("The recipient's Stacks address"),
         amount: z.string().describe("Amount in smallest unit (depends on token decimals)"),
         memo: z.string().optional().describe("Optional memo message (max 34 bytes)"),
         fee: z
@@ -125,8 +125,7 @@ Or use the full contract ID.`,
     {
       description: "List all fungible tokens owned by an address.",
       inputSchema: z.object({
-        address: z
-          .string()
+        address: stacksAddressSchema
           .optional()
           .describe("Wallet address to check. Uses configured wallet if not provided."),
       }),
