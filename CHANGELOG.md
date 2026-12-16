@@ -1,5 +1,23 @@
 # Changelog
 
+## [1.85.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.84.2...mcp-server-v1.85.0) (2026-12-16)
+
+
+### Features
+
+* **install:** add Google Antigravity (--antigravity / --agy) support ([#896](https://github.com/aibtcdev/aibtc-mcp-server/issues/896)) ([480d06e](https://github.com/aibtcdev/aibtc-mcp-server/commit/480d06e8f90daee3baa94616a5d688995c75ed3e))
+
+
+### Bug Fixes
+
+* **deps:** bump @scure/btc-signer from 2.4.1 to 2.5.0 ([#902](https://github.com/aibtcdev/aibtc-mcp-server/issues/902)) ([1b515be](https://github.com/aibtcdev/aibtc-mcp-server/commit/1b515bed2c1231a579a6e504fcb4942b5889f141))
+* **deps:** bump nostr-tools from 2.23.3 to 2.26.1 ([#900](https://github.com/aibtcdev/aibtc-mcp-server/issues/900)) ([6d8c6e9](https://github.com/aibtcdev/aibtc-mcp-server/commit/6d8c6e9fcfabc4b7ed73f40e13c9b81b12e4cd1e))
+* **deps:** bump tslib from 2.8.1 to 2.9.1 ([#901](https://github.com/aibtcdev/aibtc-mcp-server/issues/901)) ([f2f2b65](https://github.com/aibtcdev/aibtc-mcp-server/commit/f2f2b65d686956af2dc0a989f44f2194b517c08d))
+* **deps:** bump ws and @types/ws ([#898](https://github.com/aibtcdev/aibtc-mcp-server/issues/898)) ([dee2124](https://github.com/aibtcdev/aibtc-mcp-server/commit/dee2124c2ac6ac11add7787b69c1aa8a09761dc0))
+* harden bridge/creds/nonce and drop dead files ([#905](https://github.com/aibtcdev/aibtc-mcp-server/issues/905)) ([ae4c13a](https://github.com/aibtcdev/aibtc-mcp-server/commit/ae4c13aa0e1bacfc7105a35f3a1215b336f5b1a9))
+* harden wallet/x402 security, fix NFT/token/error bugs, isolate tests, and remove dead scripts ([#903](https://github.com/aibtcdev/aibtc-mcp-server/issues/903)) ([ef937a6](https://github.com/aibtcdev/aibtc-mcp-server/commit/ef937a6d00413870aaa979ddae79156de35eb803))
+* **x402:** drop x402.biwas.xyz and clean up tests/docs ([#904](https://github.com/aibtcdev/aibtc-mcp-server/issues/904)) ([4a35186](https://github.com/aibtcdev/aibtc-mcp-server/commit/4a351863ca9a0613d8176d9307479d435f040a11))
+
 ## [1.84.2](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.84.1...mcp-server-v1.84.2) (2026-12-14)
 
 
