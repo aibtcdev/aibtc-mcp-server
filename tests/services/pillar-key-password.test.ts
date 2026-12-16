@@ -78,9 +78,17 @@ describe("Pillar signing-key password", () => {
   });
 
   it("the tools derive the key password from PILLAR_USER_API_KEY", async () => {
-    const source = await readFile(path.resolve("src/tools/pillar-direct.tools.ts"), "utf8");
-    expect(source).not.toMatch(/PillarKey(Password)?\([^)]*\bPILLAR_API_KEY\b/);
-    expect(source.match(/PILLAR_USER_API_KEY\)/g)?.length).toBe(4);
+    const files = [
+      "src/tools/pillar-direct-helpers.ts",
+      "src/tools/pillar-direct-keys.tools.ts",
+      "src/tools/pillar-direct-ops.tools.ts",
+      "src/tools/pillar-direct-dca.tools.ts",
+    ];
+    const combined = (
+      await Promise.all(files.map((f) => readFile(path.resolve(f), "utf8")))
+    ).join("\n");
+    expect(combined).not.toMatch(/PillarKey(Password)?\([^)]*\bPILLAR_API_KEY\b/);
+    expect(combined.match(/PILLAR_USER_API_KEY\)/g)?.length).toBe(4);
   });
 
   it("still unlocks a key created before PILLAR_API_KEY was set", async () => {
