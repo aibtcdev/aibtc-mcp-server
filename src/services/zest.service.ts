@@ -509,7 +509,11 @@ export class ZestProtocolService {
       Pc.principal(ZEST_V2_MARKET as `${string}.${string}`)
         .willSendLte(amount)
         .ft(assetConfig.vault as `${string}.${string}`, "zft"),
-      this.buildSendPC(assetConfig.vault, expectedUnderlying, assetConfig, "lte"),
+      // The vault pays what the shares are worth when the tx is mined, and share
+      // value rises almost every block (measured on mainnet: ~3e-7 relative over
+      // 60 blocks on v0-vault-stx), so an exact bound aborts the withdraw. This
+      // only caps what the wallet receives; 0.1% headroom covers the drift.
+      this.buildSendPC(assetConfig.vault, (expectedUnderlying * 1001n) / 1000n + 1n, assetConfig, "lte"),
     ];
 
     return callContract(account, {
