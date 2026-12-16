@@ -651,11 +651,10 @@ export function registerJingswapTools(server: McpServer): void {
           throw new Error("Cannot settle — auction is still in deposit phase. Close deposits first.");
         }
         if (data.phase === 1) {
-          const BUFFER_BLOCKS = 30;
-          const blocksIntoBuffer = data.blocksElapsed - 150;
-          const blocksRemaining = Math.max(0, BUFFER_BLOCKS - blocksIntoBuffer);
+          // The buffer ends 30 blocks after the block deposits closed at, which
+          // the contract does not expose, so no countdown is given.
           throw new Error(
-            `Cannot settle — auction is in buffer phase. Wait ${blocksRemaining} more blocks (~${blocksRemaining * 2}s) before settling.`
+            `Cannot settle — ${m.contractName} is in its buffer phase (get-cycle-phase = 1), which ends 30 blocks after deposits closed.`
           );
         }
         const account = await getAccount();
@@ -713,11 +712,10 @@ export function registerJingswapTools(server: McpServer): void {
           throw new Error("Cannot settle — auction is still in deposit phase. Close deposits first.");
         }
         if (data.phase === 1) {
-          const BUFFER_BLOCKS = 30;
-          const blocksIntoBuffer = data.blocksElapsed - 150;
-          const blocksRemaining = Math.max(0, BUFFER_BLOCKS - blocksIntoBuffer);
+          // The buffer ends 30 blocks after the block deposits closed at, which
+          // the contract does not expose, so no countdown is given.
           throw new Error(
-            `Cannot settle — auction is in buffer phase. Wait ${blocksRemaining} more blocks (~${blocksRemaining * 2}s) before settling.`
+            `Cannot settle — ${m.contractName} is in its buffer phase (get-cycle-phase = 1), which ends 30 blocks after deposits closed.`
           );
         }
 
