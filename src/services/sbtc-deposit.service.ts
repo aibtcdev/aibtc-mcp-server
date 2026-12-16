@@ -42,22 +42,6 @@
  *   depositResult.reclaimScript,
  *   0 // vout
  * );
- *
- * // Step 5: Poll for completion
- * const finalStatus = await service.pollDepositStatus(txid, 0);
- *
- * // OR use the high-level helper that chains all steps:
- * const result = await service.deposit(
- *   100000,
- *   'SP2XD7417HGPRTREMKF748VNEQPDRR0RMANB7X1NK',
- *   'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh',
- *   '03abc123...',
- *   10,
- *   async (txHex) => {
- *     // Sign transaction and return signed hex
- *     return signedTxHex;
- *   }
- * );
  * ```
  */
 
@@ -360,10 +344,26 @@ export class SbtcDepositService {
    * @returns Deposit status and details
    */
   async getDepositStatus(txid: string, vout?: number): Promise<unknown> {
-    if (vout !== undefined) {
-      return await this.apiClient.fetchDeposit({ txid, vout });
+    return this.emilyRequest(`/deposit/${txid}/${vout ?? 0}`, { method: "GET" });
+  }
+
+  /** A request to Emily that fails with Emily's own status and body. */
+  private async emilyRequest(path: string, init: RequestInit): Promise<unknown> {
+    const url = `${this.apiClient.config.sbtcApiUrl}${path}`;
+    const res = await fetch(url, {
+      ...init,
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      throw new Error(`Emily ${init.method} ${url} returned ${res.status}: ${text.slice(0, 500)}`);
     }
-    return await this.apiClient.fetchDeposit(txid);
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`Emily ${init.method} ${url} returned non-JSON: ${text.slice(0, 300)}`);
+    }
   }
 
   /**
@@ -390,141 +390,33 @@ export class SbtcDepositService {
     // Broadcast transaction to Bitcoin network, metered by the spending limit
     const txid = await meteredBtcBroadcast(this.mempoolApi, signedTxHex, spender, this.network);
 
-    // Notify Emily API about the deposit
-    const notification = await this.apiClient.notifySbtc({
-      depositScript,
-      reclaimScript,
-      vout: vout ?? 0,
-      transaction: signedTxHex,
-    });
+    // Notify Emily so the signers process the deposit. The BTC is already
+    // broadcast here, so a failure must keep what is needed to retry or reclaim.
+    let notification: unknown;
+    try {
+      notification = await this.emilyRequest("/deposit", {
+        method: "POST",
+        body: JSON.stringify({
+          bitcoinTxid: txid,
+          bitcoinTxOutputIndex: vout ?? 0,
+          depositScript,
+          reclaimScript,
+          transactionHex: signedTxHex,
+        }),
+      });
+    } catch (error) {
+      throw new Error(
+        `Deposit ${txid} was broadcast, but notifying Emily failed: ${
+          error instanceof Error ? error.message : String(error)
+        }. Without the notification the signers do not mint sBTC. Keep these to notify ` +
+          `again (POST /deposit) or to reclaim after the lock time: depositScript=${depositScript} ` +
+          `reclaimScript=${reclaimScript} vout=${vout ?? 0}`
+      );
+    }
 
     return { txid, notification };
   }
 
-  /**
-   * Poll Emily API for deposit status until completed or timeout
-   *
-   * Terminal states:
-   * - "completed" - Deposit successful, sBTC minted
-   * - "failed" - Deposit failed
-   *
-   * @param txid - Bitcoin transaction ID
-   * @param vout - Output index (default: 0)
-   * @param pollIntervalMs - Polling interval in milliseconds (default: 30000 / 30 seconds)
-   * @param timeoutMs - Max wait time in milliseconds (default: 7200000 / 2 hours)
-   * @returns Final deposit status
-   * @throws Error if deposit fails or polling times out
-   */
-  async pollDepositStatus(
-    txid: string,
-    vout?: number,
-    pollIntervalMs: number = 30000,
-    timeoutMs: number = 7200000
-  ): Promise<unknown> {
-    const startTime = Date.now();
-    const voutIndex = vout ?? 0;
-
-    while (true) {
-      // Check timeout
-      if (Date.now() - startTime > timeoutMs) {
-        throw new Error(
-          `Polling timeout after ${timeoutMs}ms for deposit ${txid}:${voutIndex}. ` +
-            `Check status manually or try again later.`
-        );
-      }
-
-      try {
-        // Fetch deposit status
-        const status = (await this.apiClient.fetchDeposit({
-          txid,
-          vout: voutIndex,
-        })) as any;
-
-        // Check for terminal states
-        if (status.status === "completed") {
-          return status;
-        }
-
-        if (status.status === "failed") {
-          throw new Error(
-            `Deposit failed: ${status.statusMessage || "Unknown error"}`
-          );
-        }
-
-        // Continue polling for pending/processing states
-      } catch (error) {
-        // On fetch errors (404, network issues), wait and retry
-        // Don't throw immediately - the deposit might not be indexed yet
-        if (
-          error instanceof Error &&
-          (error.message.includes("404") || error.message.includes("fetch"))
-        ) {
-          // Continue polling
-        } else {
-          throw error;
-        }
-      }
-
-      // Wait before next poll
-      await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
-    }
-  }
-
-  /**
-   * High-level deposit helper that chains all steps
-   *
-   * This method:
-   * 1. Builds the deposit transaction
-   * 2. Calls the provided signTransaction callback to sign it
-   * 3. Broadcasts the signed transaction and notifies Emily API
-   *
-   * @param amountSats - Amount to deposit in satoshis
-   * @param stacksAddress - Stacks L2 address to receive sBTC
-   * @param bitcoinAddress - Bitcoin L1 address to send from
-   * @param reclaimPublicKey - Public key for reclaim path (hex, 32-byte x-only Taproot internal public key)
-   * @param feeRate - Fee rate in sat/vB
-   * @param signTransaction - Callback function to sign the transaction hex
-   * @param maxSignerFee - Max fee sBTC system can charge (default: 80000 sats)
-   * @param reclaimLockTime - Block height when reclaim becomes available (default: 950)
-   * @param includeOrdinals - Include UTXOs with inscriptions (default: false for safety)
-   * @returns Broadcast result with txid and notification
-   */
-  async deposit(
-    amountSats: number,
-    stacksAddress: string,
-    bitcoinAddress: string,
-    reclaimPublicKey: string,
-    feeRate: number,
-    signTransaction: (txHex: string) => Promise<string>,
-    maxSignerFee?: number,
-    reclaimLockTime?: number,
-    includeOrdinals?: boolean
-  ): Promise<{ txid: string; notification: unknown }> {
-    // Step 1: Build deposit transaction
-    const depositResult = await this.buildDepositTransaction(
-      amountSats,
-      stacksAddress,
-      bitcoinAddress,
-      reclaimPublicKey,
-      feeRate,
-      maxSignerFee,
-      reclaimLockTime,
-      undefined, // privateKey - not used in this flow (external signing callback)
-      includeOrdinals
-    );
-
-    // Step 2: Sign transaction via callback
-    const signedTxHex = await signTransaction(depositResult.txHex);
-
-    // Step 3: Broadcast and notify
-    return await this.broadcastAndNotify(
-      { address: stacksAddress, btcAddress: bitcoinAddress },
-      signedTxHex,
-      depositResult.depositScript,
-      depositResult.reclaimScript,
-      depositResult.vout
-    );
-  }
 }
 
 /**
