@@ -337,7 +337,7 @@ export class ZestProtocolService {
       }
       return BigInt(value);
     } catch (error) {
-      // Same rationale as getUnderlyingFromShares: estimate only on 404.
+      // Same rationale as getExpectedUnderlying: estimate only on 404.
       if (!isNotFoundError(error)) throw error;
     }
     return amount;
@@ -400,8 +400,8 @@ export class ZestProtocolService {
 
   /**
    * Add existing zTokens as collateral on Zest Protocol.
-   * Use this when you deposited directly to a vault (via depositToVault)
-   * and need to register those zTokens as collateral for borrowing.
+   * Use this when the wallet holds zTokens that are not yet collateral
+   * (for example from a direct vault deposit made elsewhere).
    *
    * Note: supply() already calls supply-collateral-add which handles this
    * atomically. This method is only needed for the deposit → collateral flow.
@@ -567,94 +567,6 @@ export class ZestProtocolService {
       contractAddress: address,
       contractName: name,
       functionName: "repay",
-      functionArgs,
-      postConditionMode: PostConditionMode.Deny,
-      postConditions,
-    });
-  }
-
-  /**
-   * Deposit directly into a Zest v2 vault for yield without collateral.
-   * Mints zTokens that earn supply yield. Simpler than supply-collateral-add
-   * but the zTokens won't be usable as collateral for borrowing.
-   *
-   * Token flow (1 ft-transfer):
-   * 1. user → vault (underlying)
-   * Note: zTokens minted to recipient (ft-mint, no PC needed)
-   *
-   * Contract: vault.deposit(amount, min-out, recipient)
-   */
-  async depositToVault(
-    account: Account,
-    asset: string,
-    amount: bigint
-  ): Promise<TransferResult> {
-    this.ensureMainnet();
-
-    const assetConfig = this.getAssetConfig(asset);
-    const { address, name } = parseContractId(assetConfig.vault);
-
-    const functionArgs: ClarityValue[] = [
-      uintCV(amount),                     // amount
-      uintCV(0n),                          // min-out (0 = no slippage protection)
-      principalCV(account.address),        // recipient
-    ];
-
-    // Post-condition: user sends underlying token to vault
-    const postConditions = [
-      this.buildSendPC(account.address, amount, assetConfig, "eq"),
-    ];
-
-    return callContract(account, {
-      contractAddress: address,
-      contractName: name,
-      functionName: "deposit",
-      functionArgs,
-      postConditionMode: PostConditionMode.Deny,
-      postConditions,
-    });
-  }
-
-  /**
-   * Redeem zTokens from a Zest v2 vault for underlying assets.
-   *
-   * Token flow:
-   * 1. user sends zTokens → vault (ft-burn, but transfer happens first)
-   * 2. vault sends underlying → recipient
-   *
-   * Contract: vault.redeem(amount, min-out, recipient)
-   *
-   * @param amount - Amount of zTokens to redeem
-   */
-  async redeemFromVault(
-    account: Account,
-    asset: string,
-    amount: bigint
-  ): Promise<TransferResult> {
-    this.ensureMainnet();
-
-    const assetConfig = this.getAssetConfig(asset);
-    const { address, name } = parseContractId(assetConfig.vault);
-
-    // Pre-query: shares → underlying (shares appreciate, so underlying > shares)
-    const expectedUnderlying = await this.getExpectedUnderlying(assetConfig, amount, account.address);
-
-    const functionArgs: ClarityValue[] = [
-      uintCV(amount),                     // amount (zToken shares)
-      uintCV(0n),                          // min-out (0 = no slippage protection)
-      principalCV(account.address),        // recipient
-    ];
-
-    // Post-conditions:
-    // 1. Vault sends underlying to user (amount from convert-to-assets)
-    const postConditions = [
-      this.buildSendPC(assetConfig.vault, expectedUnderlying, assetConfig, "lte"),
-    ];
-
-    return callContract(account, {
-      contractAddress: address,
-      contractName: name,
-      functionName: "redeem",
       functionArgs,
       postConditionMode: PostConditionMode.Deny,
       postConditions,
