@@ -146,7 +146,7 @@ chat, or any shared surface — even briefly.
 2. Sweep all funds (BTC, STX, sBTC, tokens, NFTs) from the exposed wallet to the
    new one. Move the most valuable assets first — attackers automate this.
 3. **Never reuse the exposed seed** for anything, ever.
-4. Rotate any API keys (Hiro, sponsor relay, Bitflow, Pillar) that shared the
+4. Rotate any API keys (Hiro, sponsor relay, Bitflow) that shared the
    `.env`, in case the whole file leaked.
 5. If the secret reached a git commit, the commit is already burned even if you
    delete it — rotating funds is the only real remedy, not history rewriting.
