@@ -218,7 +218,8 @@ export class UnisatIndexer {
         break;
       }
 
-      start += limit;
+      // Advance by what came back: Unisat may return fewer than `limit`.
+      start += json.data.detail.length;
     }
 
     return all;
@@ -265,7 +266,8 @@ export class UnisatIndexer {
         break;
       }
 
-      start += limit;
+      // Advance by what came back: Unisat may return fewer than `limit`.
+      start += json.data.utxo.length;
     }
 
     return all;

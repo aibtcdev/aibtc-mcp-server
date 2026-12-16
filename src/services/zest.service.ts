@@ -1,5 +1,5 @@
 /**
- * Zest Protocol v2 lending: positions, supply, withdraw, borrow, repay
+ * Zest Protocol v2 lending: positions, supply, withdraw, collateral, repay
  * (mainnet only).
  */
 import {
@@ -62,6 +62,11 @@ export function zestPriceUpdateUnavailable(action: string): Error {
       `(at most 120 s old) for this call, and this server does not provide one. Use the Zest app for it.`
   );
 }
+
+/** v0-5-data ERR-NO-POSITION: the account has no Zest position. */
+const ZEST_ERR_NO_POSITION = "900003";
+/** v0-market-vault ERR-UNTRACKED-ACCOUNT: the vault has never recorded the account. */
+const ZEST_ERR_UNTRACKED_ACCOUNT = "600006";
 
 export class ZestProtocolService {
   private hiro: HiroApiService;
@@ -151,6 +156,10 @@ export class ZestProtocolService {
 
     const decoded = cvToJSON(hexToCV(result.result));
     if (decoded.success === false) {
+      // ERR-NO-POSITION: the account has never supplied or borrowed.
+      if (String(decoded.value?.value) === ZEST_ERR_NO_POSITION) {
+        return { asset, suppliedShares: "0", borrowed: "0" };
+      }
       throw new Error(
         `Zest get-user-position returned (err u${decoded.value?.value}) for ${userAddress}`
       );
@@ -184,11 +193,6 @@ export class ZestProtocolService {
     };
   }
 
-  /**
-   * Check whether an account currently has any open debt positions in v0-market-vault.
-   * Used by withdraw() because v0-8-market.collateral-remove only loads Pyth price feeds
-   * when (len (get debt position)) > 0.
-   */
   /** Call a read-only function that returns (ok uint) and return the uint. */
   private async readUint(contractId: string, fn: string, args: ClarityValue[], sender: string): Promise<bigint> {
     const res = await this.hiro.callReadOnlyFunction(contractId, fn, args, sender);
@@ -202,6 +206,11 @@ export class ZestProtocolService {
     return BigInt(decoded.value.value);
   }
 
+  /**
+   * Check whether an account currently has any open debt positions in v0-market-vault.
+   * Used by withdraw() because v0-8-market.collateral-remove only loads Pyth price feeds
+   * when (len (get debt position)) > 0.
+   */
   private async hasOpenDebt(userAddress: string): Promise<boolean> {
     const vaultResult = await this.hiro.callReadOnlyFunction(
       this.contracts!.marketVault,
@@ -216,6 +225,8 @@ export class ZestProtocolService {
     }
     const decoded = cvToJSON(hexToCV(vaultResult.result));
     if (decoded.success === false) {
+      // ERR-UNTRACKED-ACCOUNT: the vault has never recorded this account, so it has no debt.
+      if (String(decoded.value?.value) === ZEST_ERR_UNTRACKED_ACCOUNT) return false;
       throw new Error(
         `Zest v0-market-vault get-position returned (err u${decoded.value?.value}) for ${userAddress}`
       );
@@ -225,32 +236,6 @@ export class ZestProtocolService {
       throw new Error(`Unexpected Zest get-position response: ${JSON.stringify(decoded).slice(0, 500)}`);
     }
     return debtList.length > 0;
-  }
-
-  /**
-   * Get detailed per-asset supply balances via the data helper.
-   * Returns vault share balances, underlying equivalents, and market collateral.
-   */
-  async getUserSupplies(userAddress: string): Promise<Record<string, unknown> | null> {
-    this.ensureMainnet();
-
-    try {
-      const result = await this.hiro.callReadOnlyFunction(
-        this.contracts!.data,
-        "get-supplies-user",
-        [principalCV(userAddress)],
-        userAddress
-      );
-
-      if (!result.okay || !result.result) {
-        return null;
-      }
-
-      return cvToJSON(hexToCV(result.result));
-    } catch (error) {
-      if (isNotFoundError(error)) return null;
-      throw error;
-    }
   }
 
   /**

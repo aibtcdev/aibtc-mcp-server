@@ -8,12 +8,22 @@ import { timedFetch } from "./http.js";
  * to parse node response" and the text is lost. This turns such a reply into
  * the `{ error, reason }` shape callers already treat as an explicit rejection,
  * with the node's own status and text.
+ *
+ * Only a 4xx is a rejection. A 5xx (a gateway's 502/504 page, an overloaded
+ * node) says nothing about whether the transaction was accepted, so it throws:
+ * callers keep the spend booking on a throw.
  */
 export const nodeBroadcastClient = {
   fetch: async (url: string, init?: RequestInit): Promise<Response> => {
     const res = await timedFetch(url, init);
     if (res.ok) return res;
     const text = await res.clone().text();
+    if (res.status >= 500) {
+      throw new Error(
+        `Stacks node ${new URL(url).host} answered HTTP ${res.status} ${res.statusText}`.trim() +
+          `: ${text.slice(0, 300)}. The transaction may or may not have been accepted; check its status before retrying.`
+      );
+    }
     try {
       JSON.parse(text);
       return res;

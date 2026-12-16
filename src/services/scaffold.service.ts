@@ -94,9 +94,12 @@ function jsString(value: string): string {
   return JSON.stringify(value);
 }
 
+/** JavaScript line terminators: any of them would end a `//` comment. */
+const LINE_TERMINATORS = ["\n", "\r", "\u2028", "\u2029"];
+
 /** Text for a single-line comment in generated code. */
-function commentText(value: string): string {
-  return value.split("\n").join(" ").split("\r").join(" ");
+export function commentText(value: string): string {
+  return LINE_TERMINATORS.reduce((text, t) => text.split(t).join(" "), value);
 }
 
 /**

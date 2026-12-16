@@ -31,6 +31,7 @@ import { resolveFeeSetting } from "../utils/fee.js";
 import { sponsoredSchema } from "./schemas.js";
 import { normalizeHex, getCallerAddress } from "../utils/erc8004-helpers.js";
 import { stacksAddressSchema } from "../utils/stacks-address.js";
+import { sponsorReport } from "../transactions/sponsor-builder.js";
 
 const clientAddressSchema = stacksAddressSchema.describe("Stacks address of the client");
 
@@ -388,6 +389,7 @@ export function registerReputationTools(server: McpServer): void {
         );
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message: "Feedback submitted successfully",
           agentId,
           value,
@@ -430,6 +432,7 @@ export function registerReputationTools(server: McpServer): void {
         const result = await service.revokeFeedback(account, agentId, index, feeAmount, sponsored);
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message: "Feedback revocation submitted successfully",
           agentId,
           index,
@@ -485,6 +488,7 @@ export function registerReputationTools(server: McpServer): void {
         );
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message: "Response appended successfully",
           agentId,
           client,
@@ -539,6 +543,7 @@ export function registerReputationTools(server: McpServer): void {
         );
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message: "Client approved successfully",
           agentId,
           client,

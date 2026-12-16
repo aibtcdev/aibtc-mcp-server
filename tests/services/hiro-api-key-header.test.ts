@@ -133,6 +133,23 @@ describe("Hiro API key header (#854)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(err.message).toMatch(/Retry after 60s/);
   });
+  it("retries a 429 that has no Retry-After with the backoff", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response("Too Many Requests", { status: 429 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ balance: "0x0", nonce: 0 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    vi.useFakeTimers();
+    try {
+      const pending = new HiroApiService("mainnet").getAccountInfo(ADDR);
+      await vi.advanceTimersByTimeAsync(1_500);
+      await expect(pending).resolves.toMatchObject({ nonce: 0 });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports a server error on a txid containing 404 as the error, not as not_found", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("upstream error", { status: 502 })));
     const txid = "0x" + "404".padEnd(64, "0");
