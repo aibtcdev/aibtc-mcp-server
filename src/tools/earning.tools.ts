@@ -71,15 +71,6 @@ export const EARNING_STRATEGIES: EarningStrategy[] = [
     start_with: ["bitflow_get_ticker", "bitflow_get_quote", "bitflow_swap"],
   },
   {
-    id: "pillar_boost",
-    name: "Leveraged sBTC Yield (Pillar)",
-    assets: ["sBTC"],
-    returns: "Amplified Zest yield via leveraged position (up to 1.5x)",
-    summary:
-      "Use a Pillar smart wallet to create or increase a leveraged sBTC position, with optional auto-compounding.",
-    start_with: ["pillar_connect", "pillar_supply", "pillar_boost", "pillar_auto_compound"],
-  },
-  {
     id: "stacking_lottery",
     name: "Stacking Lottery (StackSpot)",
     assets: ["STX"],

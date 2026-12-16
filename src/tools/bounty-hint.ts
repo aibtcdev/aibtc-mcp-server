@@ -38,19 +38,6 @@ export const SPEND_TOOLS: ReadonlySet<string> = new Set([
   // Zest lending
   "zest_supply",
   "zest_repay",
-  // Pillar smart wallet (browser-handoff)
-  "pillar_supply",
-  "pillar_boost",
-  "pillar_unwind",
-  "pillar_send",
-  "pillar_fund",
-  "pillar_auto_compound",
-  // Pillar smart wallet (agent-signed direct)
-  "pillar_direct_supply",
-  "pillar_direct_boost",
-  "pillar_direct_unwind",
-  "pillar_direct_send",
-  "pillar_direct_stack_stx",
   // JingSwap batch auction
   "jingswap_deposit_stx",
   "jingswap_deposit_sbtc",

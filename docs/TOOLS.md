@@ -349,12 +349,6 @@ PoX-5 replaced pox-4 (mainnet cycle 141). It is not a rename: there is no
 | `get_stacking_rewards` | Unclaimed sats for a cycle, whether the manager still has to pull, claim path |
 | `claim_stacking_rewards` | Pulls for the manager if needed (extra tx), then claims for the staker |
 
-**Pillar Fast Pool:** the Pillar smart wallet contract hardcodes pox-4
-(`pox-4.allow-contract-caller` + `pox4-fast-pool-v3.delegate-stx`, and
-`pox-4.revoke-delegate-stx`), so `pillar_direct_stack_stx` with `pool: "fast-pool"` and
-`pillar_direct_revoke_fast_pool` refuse while pox-4 is not the active PoX contract.
-Stacking DAO via `pillar_direct_stack_stx` is unaffected.
-
 ### DeFi - ALEX DEX (Mainnet Only)
 
 Uses the official `alex-sdk` for swap operations. The SDK handles:
@@ -491,47 +485,6 @@ bitflow_swap(tokenX="STX", tokenY="sBTC", amountIn="2000000", amountUnit="base")
 
 **Bitflow attribution:** Every Bitflow swap through this MCP is tagged with the AIBTC provider address (`SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B`) via the quote engine's `provider` field, which fills the `provider` Clarity arg on XYK swap-helper routes. This is intentionally not env-configurable — it's baked into the MCP's identity.
 
-### Pillar Smart Wallet
-
-Pillar tools use a **handoff model**: the MCP server creates an operation intent, opens the Pillar frontend in the browser for passkey signing, then polls for completion. This design is required because Privy embedded wallets use WebAuthn passkeys that can only sign in a browser context.
-
-**Handoff Flow:**
-1. MCP calls `/api/mcp/create-op` → returns `opId`
-2. Opens `https://pillarbtc.com/?op={opId}` in the user's browser
-3. Polls `/api/mcp/op-status/{opId}` every 3s until completed, failed, cancelled, or timeout
-
-**Environment Variables:**
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `PILLAR_API_URL` | No | Pillar API base URL (default: `https://pillar-be.vercel.app`; the browser handoff opens `https://pillarbtc.com`) |
-| `PILLAR_API_KEY` | No | Bearer token for Pillar API authentication |
-| `PILLAR_POLL_TIMEOUT_MS` | No | Max polling wait in ms (default: `300000` / 5 min) |
-| `PILLAR_DEFAULT_REFERRAL` | No | Default referral address for new wallets (default: `SPV9K21TBFAK4KNRJXF5DFP8N7W46G4V9RCJDC22.beta-v2-wallet`) |
-
-**Session Storage:**
-Pillar sessions are stored in `~/.aibtc/pillar-session.json` containing the connected wallet address and name.
-
-**Tools - Connection:**
-- `pillar_connect` - **Start here!** Connect to existing Pillar wallet (opens browser, returns wallet address)
-- `pillar_disconnect` - Disconnect and clear local session
-- `pillar_status` - Check connection status and wallet address
-
-**Tools - Transactions:**
-- `pillar_send` - Send sBTC to BNS names, Pillar wallet names, or Stacks addresses
-- `pillar_fund` - Fund wallet via exchange deposit, BTC (auto-converts to sBTC), or sBTC transfer
-
-**Tools - DeFi (Zest Protocol):**
-- `pillar_supply` - Supply sBTC to Zest Protocol for yield
-- `pillar_boost` - Create/increase leveraged sBTC position (up to 1.5x)
-- `pillar_unwind` - Close or reduce leveraged positions
-- `pillar_auto_compound` - Configure automatic compounding settings
-- `pillar_position` - View wallet balance, collateral, and Zest position details
-
-**Tools - Wallet Management:**
-- `pillar_create_wallet` - Create a new Pillar smart wallet with referral
-- `pillar_add_admin` - Add backup admin address for recovery
-- `pillar_invite` - Get referral link to share with friends
-
 ## Agent Behavior Guidelines
 
 When a user asks for something:
@@ -540,9 +493,8 @@ When a user asks for something:
 2. **For "send X BTC to Y"** → Use `transfer_btc` (wallet must be unlocked)
 3. **For known x402 endpoints** → Use `list_x402_endpoints` to find relevant endpoint, then `execute_x402_endpoint`
 4. **For any x402 URL** → Use `execute_x402_endpoint` with full `url` parameter - works with ANY x402-compatible endpoint
-5. **For Pillar smart wallet actions** → Use `pillar_connect` first, then `pillar_send`, `pillar_fund`, `pillar_boost`, etc.
-6. **For aibtc.news actions** → aibtc.news runs on on-chain governance: use the `legion_*` tools (start with `legion_status`)
-7. **For unknown actions** → Ask user for the x402 endpoint URL or check if it's a direct blockchain action
+5. **For aibtc.news actions** → aibtc.news runs on on-chain governance: use the `legion_*` tools (start with `legion_status`)
+6. **For unknown actions** → Ask user for the x402 endpoint URL or check if it's a direct blockchain action
 
 ### Example User Requests
 
@@ -564,11 +516,6 @@ When a user asks for something:
 | "Hash this string with SHA-256" | `execute_x402_endpoint` with url="https://x402.aibtc.com/hashing/sha256" |
 | "Create a paid API endpoint for jokes" | `scaffold_x402_endpoint` with endpoint config |
 | "Create an AI chatbot API that charges per request" | `scaffold_x402_ai_endpoint` with chat aiType |
-| "Connect my Pillar wallet" | `pillar_connect` to open browser and get wallet address |
-| "Send 10000 sats to muneeb.btc on Pillar" | `pillar_send` with to="muneeb.btc", amount=10000 |
-| "Fund my Pillar wallet from Coinbase" | `pillar_fund` with method="exchange" |
-| "Boost my sBTC position on Pillar" | `pillar_boost` to create leveraged position |
-| "Check my Pillar position" | `pillar_position` for balance and Zest details |
 | "What's happening in the news legion?" | `legion_status`, then `legion_list_stories` with phase="live" |
 | "What can I vote on right now?" | `legion_list_stories` with phase="voting" |
 | "Should I back proposal 7?" | `legion_get_story` proposalId=7, open its `contentUrl`, then `legion_vote` |
