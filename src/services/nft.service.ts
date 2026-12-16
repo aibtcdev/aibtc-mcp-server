@@ -216,29 +216,6 @@ export class NftService {
     });
   }
 
-  /**
-   * Mint an NFT (contract-specific, not part of SIP-009)
-   */
-  async mint(
-    account: Account,
-    contractId: string,
-    recipient: string,
-    mintFunctionName: string = "mint"
-  ): Promise<TransferResult> {
-    const { address: contractAddress, name: contractName } = parseContractId(contractId);
-
-    // This is a generic mint call - actual parameters depend on the specific contract
-    const functionArgs: ClarityValue[] = [principalCV(recipient)];
-
-    // No post conditions needed for minting (contract creates new asset)
-    return callContract(account, {
-      contractAddress,
-      contractName,
-      functionName: mintFunctionName,
-      functionArgs,
-      postConditions: [],
-    });
-  }
 }
 
 // ============================================================================

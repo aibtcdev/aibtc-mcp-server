@@ -464,64 +464,6 @@ export async function deployContract(
 }
 
 /**
- * Sign a transaction without broadcasting (for offline signing)
- */
-export async function signStxTransfer(
-  account: Account,
-  recipient: string,
-  amount: bigint,
-  memo?: string,
-  fee?: bigint
-): Promise<{ signedTx: string; txid: string }> {
-  const networkName = getStacksNetwork(account.network);
-
-  const transaction = await makeSTXTokenTransfer({
-    recipient,
-    amount,
-    senderKey: account.privateKey,
-    network: networkName,
-    memo: memo || "",
-    // Same nonce source as transferStx (local tracker + configured API), not
-    // stacks.js's built-in default URL.
-    nonce: await getNextNonce(account.address, account.network),
-    ...(fee !== undefined && { fee }),
-  });
-
-  return {
-    signedTx: transaction.serialize(),
-    txid: transaction.txid(),
-  };
-}
-
-/**
- * Sign a contract call without broadcasting
- */
-export async function signContractCall(
-  account: Account,
-  options: ContractCallOptions
-): Promise<{ signedTx: string; txid: string }> {
-  const networkName = getStacksNetwork(account.network);
-
-  const transaction = await makeContractCall({
-    contractAddress: options.contractAddress,
-    contractName: options.contractName,
-    functionName: options.functionName,
-    functionArgs: options.functionArgs,
-    senderKey: account.privateKey,
-    network: networkName,
-    postConditionMode: options.postConditionMode || PostConditionMode.Deny,
-    postConditions: options.postConditions || [],
-    nonce: await getNextNonce(account.address, account.network),
-    ...(options.fee !== undefined && { fee: options.fee }),
-  });
-
-  return {
-    signedTx: transaction.serialize(),
-    txid: transaction.txid(),
-  };
-}
-
-/**
  * Broadcast a pre-signed transaction
  */
 export async function broadcastSignedTransaction(

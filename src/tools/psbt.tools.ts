@@ -13,7 +13,7 @@ import { MempoolApi, getMempoolTxUrl } from "../services/mempool-api.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { psbtOutflowSats } from "../services/btc-spend.js";
 import { getSpendLimiter } from "../services/spend-limiter.js";
-import { getBtcNetwork } from "../transactions/bitcoin-builder.js";
+import { getBtcNetwork, outputVbytes } from "../transactions/bitcoin-builder.js";
 import { createErrorResponse, createJsonErrorResponse, createJsonResponse } from "../utils/index.js";
 import {
   decodePsbtBase64,
@@ -49,14 +49,17 @@ function getInputSigningStatus(
   return "unsigned";
 }
 
+/**
+ * Size of the seller's signed inscription input. A taproot key-path spend is
+ * P2TR_INPUT_BASE_VBYTES (witness included); a script-path spend or any other
+ * script type has no fixed size, so the PSBT is not priced on a guess.
+ */
 function chooseSellerInputVbytes(scriptType: string): number {
-  if (scriptType === "tr" || scriptType === "tr_ms" || scriptType === "tr_ns") {
-    return Math.ceil(P2TR_INPUT_BASE_VBYTES + 16);
-  }
-  if (scriptType === "wpkh") {
-    return P2WPKH_INPUT_VBYTES;
-  }
-  return 90;
+  if (scriptType === "tr") return P2TR_INPUT_BASE_VBYTES;
+  if (scriptType === "wpkh") return P2WPKH_INPUT_VBYTES;
+  throw new Error(
+    `The inscription output is a ${scriptType} script; only P2TR (key path) and P2WPKH seller inputs can be sized for the fee.`
+  );
 }
 
 function resolveFeeRateWithTiers(
@@ -150,6 +153,13 @@ export function registerPsbtTools(server: McpServer): void {
         const sellerScriptType = decodeScriptType(inscriptionScript);
 
         const sellerInputVbytes = chooseSellerInputVbytes(sellerScriptType);
+        // Inscription to the buyer, payment to the seller, change to the
+        // buyer's SegWit address, each sized from its own script (a P2TR
+        // output is 43 vB, not 31).
+        const outputsVbytes =
+          outputVbytes(buyerReceiveAddress, NETWORK) +
+          outputVbytes(sellerAddress, NETWORK) +
+          outputVbytes(account.btcAddress, NETWORK);
         const feeTiers = await mempool.getFeeTiers();
         const resolvedFeeRate = resolveFeeRateWithTiers(feeRate, feeTiers);
 
@@ -177,7 +187,7 @@ export function registerPsbtTools(server: McpServer): void {
             feeRate: resolvedFeeRate,
             buyerInputCount: selectedUtxos.length,
             sellerInputVbytes,
-            outputCount: 3,
+            outputsVbytes,
           });
 
           if (selectedTotal >= priceSats + estimatedFee) {

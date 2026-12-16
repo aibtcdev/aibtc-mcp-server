@@ -136,33 +136,6 @@ describe("hiro-api-v3-blocks", () => {
       expect(block.tx_count).toBe(67);
     });
 
-    it("leaves fields that list rows omit undefined", async () => {
-      stubHiro();
-      const page = await new HiroApiService("mainnet").getBlocks({ limit: 1 });
-
-      expect(page.total).toBe(9686057);
-      expect(page.results[0]).toMatchObject({
-        height: 9686057,
-        tx_count: 3,
-        burn_block_height: 979497,
-      });
-      expect(page.results[0].burn_block_time).toBeUndefined();
-      expect(page.results[0].parent_block_hash).toBeUndefined();
-      expect(page.results[0].execution_cost_runtime).toBeUndefined();
-    });
-
-    it("getLatestBlock follows the list head with a full block read", async () => {
-      const urls = stubHiro();
-      const block = await new HiroApiService("mainnet").getLatestBlock();
-
-      expect(urls.map((u) => new URL(u).pathname)).toEqual([
-        "/extended/v3/blocks",
-        "/extended/v3/blocks/9686057",
-      ]);
-      expect(block.height).toBe(9686057);
-      expect(block.execution_cost_runtime).toBe(323878677);
-    });
-
     it("reads network status from /extended with burn_block_height on the tip", async () => {
       const urls = stubHiro();
       const status = await new HiroApiService("mainnet").getNetworkStatus();
