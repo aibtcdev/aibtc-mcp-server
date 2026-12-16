@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
@@ -6,7 +7,6 @@ import { getWalletManager } from "../services/wallet-manager.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
-import { confirmedTxResponse } from "../services/tx-outcome.js";
 
 const HIGH_IMPACT_THRESHOLD = 0.05; // 5%
 

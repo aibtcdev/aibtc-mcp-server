@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
@@ -78,15 +79,12 @@ Example: To send 0.001 sBTC, use amount "100000" (satoshis).`,
 
         const btcAmount = satsToSbtcString(amount);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           from: account.address,
           recipient,
           amount: btcAmount + " sBTC",
           amountSats: amount,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -173,9 +171,7 @@ Signers later process the request and send BTC on L1.`,
           amount, btcRecipientAddress, maxFee, fee, sponsored,
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           requestId,
           network: NETWORK,
           recipient: {
@@ -188,7 +184,6 @@ Signers later process the request and send BTC on L1.`,
             maxFeeSats: maxFee,
             lockedSats: amount + maxFee,
           },
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           nextStep:
             requestId !== null
               ? `Track with sbtc_withdrawal_status using requestId=${requestId}`
@@ -214,11 +209,8 @@ Signers later process the request and send BTC on L1.`,
           amount, btcRecipientAddress, maxFee, fee, sponsored,
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -543,10 +535,7 @@ Set includeOrdinals=true to allow spending ordinal UTXOs (advanced users only).`
         const depositSats = BigInt(amount);
         const btcAmount = `${depositSats / BigInt(100_000_000)}.${(depositSats % BigInt(100_000_000)).toString().padStart(8, "0")}`;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: getMempoolTxUrl(result.txid, NETWORK),
+        return await confirmedTxResponse(result.txid, {
           deposit: {
             amount: btcAmount + " BTC",
             amountSats: amount,

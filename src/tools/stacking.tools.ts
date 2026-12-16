@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
@@ -262,10 +263,7 @@ The lock starts next reward cycle and lasts numCycles cycles (1-${MAX_STAKE_CYCL
           signerCalldata: resolveCalldata(payout),
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
+        return await confirmedTxResponse(result.txid, {
           staker: account.address,
           signerManager,
           amountUstx: amount,
@@ -324,10 +322,7 @@ Any combination in one call. Increasing locks more of the address's unlocked STX
           signerCalldata: resolveCalldata(payout),
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
+        return await confirmedTxResponse(result.txid, {
           staker: account.address,
           previous: stakerSummary(result.previous),
           signerManager: result.signerManager,
@@ -356,10 +351,7 @@ Any combination in one call. Increasing locks more of the address's unlocked STX
       try {
         const account = await getAccount();
         const result = await getStackingService(NETWORK).unstake(account);
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
+        return await confirmedTxResponse(result.txid, {
           staker: account.address,
           previous: stakerSummary(result.previous),
           unlockCycle: result.unlockCycle,
@@ -482,15 +474,12 @@ Any combination in one call. Increasing locks more of the address's unlocked STX
         }
 
         const claim = await service.claimStakerRewards(account, manager, rewardCycle, claimStyle);
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(claim.txid, {
           network: NETWORK,
           rewardCycle,
           signerManager: manager,
           unclaimedSatsBeforeFees: earnedSats.toString(),
           managerPull: pull,
-          txid: claim.txid,
-          explorerUrl: getExplorerTxUrl(claim.txid, NETWORK),
           note: pull
             ? "Two transactions were sent in nonce order: the manager's pull, then the staker claim."
             : undefined,

@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
@@ -74,16 +75,13 @@ Or use the full contract ID.`,
         const resolvedFee = await resolveFeeSetting(fee, NETWORK, "contract_call");
         const result = await tokensService.transfer(account, token, recipient, BigInt(amount), memo, resolvedFee);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           from: account.address,
           recipient,
           token,
           amount,
           memo: memo || null,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

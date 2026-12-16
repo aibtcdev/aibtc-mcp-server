@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
 import {
@@ -199,11 +200,9 @@ export function registerPillarDirectKeyTools(server: McpServer): void {
           sigAuth: formatSigAuthForApi(sigAuth),
         });
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.data.txId, {
           operation: "add-admin",
           txId: result.data.txId,
-          explorerUrl: explorerTxUrl(result.data.txId),
           walletAddress: session.smartWallet,
           newAdmin,
         });

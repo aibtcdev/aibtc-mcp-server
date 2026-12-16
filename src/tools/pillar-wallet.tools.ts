@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
@@ -176,11 +177,9 @@ export function registerPillarWalletTools(server: McpServer): void {
         const result = await pollOperationStatus(opId);
 
         if (result.status === "completed" && result.txId) {
-          return createJsonResponse({
-            success: true,
+          return await confirmedTxResponse(result.txId, {
             message: `Transaction submitted successfully!`,
             txId: result.txId,
-            explorerUrl: getExplorerTxUrl(result.txId, NETWORK),
           });
         }
 
@@ -254,11 +253,9 @@ export function registerPillarWalletTools(server: McpServer): void {
             btc: "BTC deposit",
             sbtc: "sBTC deposit",
           };
-          return createJsonResponse({
-            success: true,
+          return await confirmedTxResponse(result.txId, {
             message: `${methodLabels[method] || "Deposit"} submitted successfully!`,
             txId: result.txId,
-            explorerUrl: getExplorerTxUrl(result.txId, NETWORK),
           });
         }
 
@@ -310,11 +307,9 @@ export function registerPillarWalletTools(server: McpServer): void {
         const result = await pollOperationStatus(opId);
 
         if (result.status === "completed" && result.txId) {
-          return createJsonResponse({
-            success: true,
+          return await confirmedTxResponse(result.txId, {
             message: "Backup admin added successfully!",
             txId: result.txId,
-            explorerUrl: getExplorerTxUrl(result.txId, NETWORK),
           });
         }
 

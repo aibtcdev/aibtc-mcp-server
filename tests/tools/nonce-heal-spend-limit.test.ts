@@ -1,5 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+// Confirmation waits on the chain; these tests cover the tool wiring up to broadcast.
+vi.mock("../../src/services/tx-outcome.js", async () => {
+  const { createJsonResponse } = await import("../../src/utils/index.js");
+  return {
+    confirmedTxResponse: async (txid: string, body: Record<string, unknown>) => {
+      const { success: _s, ...rest } = body;
+      return createJsonResponse({ success: true, confirmed: true, txid, ...rest });
+    },
+  };
+});
+
 // #746: nonce_heal signs gap fills and an RBF bump of the chain head without
 // booking them on the spend limit, and feeMultiplier had no max.
 

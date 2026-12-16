@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
 import {
@@ -424,11 +425,9 @@ export function registerPillarDirectDcaTools(server: McpServer): void {
         const stxFormatted = (stxAmount / 1_000_000).toFixed(6);
         const poolLabel = pool === "fast-pool" ? "Fast Pool" : "Stacking DAO";
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.data.txId, {
           operation: pool === "fast-pool" ? "stack-stx-fast-pool" : "stake-stx-stacking-dao",
           txId: result.data.txId,
-          explorerUrl: explorerTxUrl(result.data.txId),
           walletAddress: session.smartWallet,
           stxAmount,
           stxFormatted: `${stxFormatted} STX`,
@@ -472,11 +471,9 @@ export function registerPillarDirectDcaTools(server: McpServer): void {
           sigAuth: formatSigAuthForApi(sigAuth),
         });
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.data.txId, {
           operation: "revoke-fast-pool",
           txId: result.data.txId,
-          explorerUrl: explorerTxUrl(result.data.txId),
           walletAddress: session.smartWallet,
           note: "Delegation revoked. STX will unlock after the current PoX cycle ends.",
         });

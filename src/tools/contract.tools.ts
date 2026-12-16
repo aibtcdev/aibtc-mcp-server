@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { PostConditionMode, PostCondition } from "@stacks/transactions";
@@ -185,14 +186,11 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
           });
         }
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           contract: `${contractAddress}.${contractName}`,
           function: functionName,
           args: functionArgs,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           ...(sponsored && { sponsored: true }),
         });
       } catch (error) {
@@ -233,12 +231,9 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
           });
         }
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           contractId: `${account.address}.${contractName}`,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           ...(sponsored && { sponsored: true }),
         });
       } catch (error) {

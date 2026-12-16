@@ -1,10 +1,10 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getBnsService } from "../services/bns.service.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import crypto from "crypto";
-import { confirmedTxResponse } from "../services/tx-outcome.js";
 
 export function registerBnsTools(server: McpServer): void {
   // Lookup BNS name

@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 
 // Jingswap Auction MCP Tools
@@ -360,14 +361,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions,
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: m.depositFn,
           amount: `${amount} ${m.tokenBSymbol}`,
           market: market || DEFAULT_MARKET,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -409,14 +407,11 @@ export function registerJingswapTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "deposit-sbtc",
           amount: `${amount} sats`,
           market: market || DEFAULT_MARKET,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -453,13 +448,10 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: m.cancelFn,
           market: market || DEFAULT_MARKET,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -496,13 +488,10 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "cancel-sbtc-deposit",
           market: market || DEFAULT_MARKET,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -542,14 +531,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "close-deposits",
           market: market || DEFAULT_MARKET,
           cycle: data.currentCycle,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -599,14 +585,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "settle",
           market: market || DEFAULT_MARKET,
           cycle: data.currentCycle,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -676,14 +659,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "settle-with-refresh",
           market: market || DEFAULT_MARKET,
           cycle: data.currentCycle,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -726,14 +706,11 @@ export function registerJingswapTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "cancel-cycle",
           market: market || DEFAULT_MARKET,
           cycle: data.currentCycle,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

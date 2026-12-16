@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { z } from "zod";
 import { McpServer } from "@modelcontextprotocol/server";
 import {
@@ -81,11 +82,9 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           sigAuth: formatSigAuthForApi(sigAuth),
         });
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.data.txId, {
           operation: "pillar-boost",
           txId: result.data.txId,
-          explorerUrl: explorerTxUrl(result.data.txId),
           walletAddress: session.smartWallet,
         });
       } catch (error) {
@@ -142,11 +141,9 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           sigAuth: formatSigAuthForApi(sigAuth),
         });
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.data.txId, {
           operation: "pillar-unwind",
           txId: result.data.txId,
-          explorerUrl: explorerTxUrl(result.data.txId),
           walletAddress: session.smartWallet,
         });
       } catch (error) {
@@ -193,11 +190,9 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           sigAuth: formatSigAuthForApi(sigAuth),
         });
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.data.txId, {
           operation: "pillar-add-collateral",
           txId: result.data.txId,
-          explorerUrl: explorerTxUrl(result.data.txId),
           walletAddress: session.smartWallet,
         });
       } catch (error) {
@@ -288,11 +283,9 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           sigAuth: formatSigAuthForApi(sigAuth),
         });
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.data.txId, {
           operation: "sip010-transfer",
           txId: result.data.txId,
-          explorerUrl: explorerTxUrl(result.data.txId),
           walletAddress: session.smartWallet,
           to,
           resolvedAddress,
@@ -352,11 +345,9 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           sigAuth: formatSigAuthForApi(sigAuth),
         });
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.data.txId, {
           operation: "set-keeper-auto-compound",
           txId: result.data.txId,
-          explorerUrl: explorerTxUrl(result.data.txId),
           walletAddress: session.smartWallet,
         });
       } catch (error) {
@@ -536,11 +527,9 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           sigAuth: formatSigAuthForApi(sigAuth),
         });
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.data.txId, {
           operation: "pillar-withdraw-collateral",
           txId: result.data.txId,
-          explorerUrl: explorerTxUrl(result.data.txId),
           walletAddress: session.smartWallet,
         });
       } catch (error) {

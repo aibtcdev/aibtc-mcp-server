@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
@@ -146,10 +147,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
         const voteStart = burnHeight + params.voteDelay;
         const voteEnd = burnHeight + params.voteDelay + params.voteWindow;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           legion: chosen.legion,
           side: chosen.argues,
           title,
@@ -289,10 +287,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
         const noAfter = proposal.noWeight + (support ? 0 : weight);
         const castAfter = yesAfter + noAfter;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           legion: chosen.legion,
           proposalId: proposal_id,
           support,
@@ -411,10 +406,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           legion: chosen.legion,
           proposalId: proposal_id,
           concludedBy: account.address,
@@ -512,10 +504,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           legion: chosen.legion,
           side: chosen.argues,
           vaultShares: status.vault,
@@ -605,10 +594,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           legion: chosen.legion,
           side: chosen.argues,
           creditBefore: credit,

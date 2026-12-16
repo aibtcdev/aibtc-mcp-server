@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, NETWORK } from "../services/x402.service.js";
@@ -44,16 +45,13 @@ Example: To send 2 STX, use amount "2000000" (micro-STX).
 
         const stxAmount = (BigInt(amount) / BigInt(1000000)).toString();
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           from: account.address,
           recipient,
           amount: stxAmount + " STX",
           amountMicroStx: amount,
           memo: memo || null,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           ...(sponsored && { sponsored: true }),
         });
       } catch (error) {
@@ -75,11 +73,8 @@ Example: To send 2 STX, use amount "2000000" (micro-STX).
       try {
         const result = await broadcastSignedTransaction(signedTx, NETWORK);
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);

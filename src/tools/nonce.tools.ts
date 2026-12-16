@@ -7,6 +7,7 @@
  * @see https://github.com/aibtcdev/aibtc-mcp-server/issues/413
  */
 
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
@@ -352,7 +353,7 @@ Requires the wallet to be unlocked. The fee is auto-estimated.`,
           fee,
         );
 
-        if (result.status === "failed") {
+        if (result.status === "failed" || !result.txid) {
           return createJsonErrorResponse({
             success: false,
             nonce,
@@ -360,10 +361,8 @@ Requires the wallet to be unlocked. The fee is auto-estimated.`,
           });
         }
 
-        return createJsonResponse({
-          success: true,
+        return await confirmedTxResponse(result.txid, {
           nonce,
-          txid: result.txid,
           explorer: result.explorer,
           message: `Gap-fill transaction sent at nonce ${nonce}. txid: ${result.txid}`,
         });

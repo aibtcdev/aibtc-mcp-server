@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
@@ -323,11 +324,8 @@ Note: Stackspot is only available on mainnet.`,
           callerSpendCaps: { ustx: amountBigInt, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           pot: {
             contractId: `${parsed.deployer}.${parsed.contractName}`,
             amountUstx: amount,
@@ -389,11 +387,8 @@ Note: Stackspot is only available on mainnet.`,
           callerSpendCaps: { ustx: 0n, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           pot: {
             contractId: `${parsed.deployer}.${parsed.contractName}`,
           },
@@ -456,11 +451,8 @@ Note: Stackspot is only available on mainnet.`,
           callerSpendCaps: { ustx: 0n, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           pot: {
             contractId: `${parsed.deployer}.${parsed.contractName}`,
           },
@@ -521,11 +513,8 @@ Note: Stackspot is only available on mainnet.`,
           callerSpendCaps: { ustx: 0n, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
           pot: {
             contractId: `${parsed.deployer}.${parsed.contractName}`,
           },

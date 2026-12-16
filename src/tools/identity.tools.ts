@@ -18,6 +18,7 @@
  * - identity_transfer          - Transfer identity NFT to new owner
  */
 
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
@@ -28,7 +29,6 @@ import { resolveFeeSetting } from "../utils/fee.js";
 import { sponsoredSchema } from "./schemas.js";
 import { normalizeHex, getCallerAddress } from "../utils/erc8004-helpers.js";
 import { EARNING_STRATEGIES } from "./earning.tools.js";
-import { confirmedTxResponse } from "../services/tx-outcome.js";
 
 const MAX_METADATA_KEY_LENGTH = 128;
 const MAX_METADATA_VALUE_BYTES = 512;

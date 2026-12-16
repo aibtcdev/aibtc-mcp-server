@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
@@ -46,11 +47,9 @@ export function registerPillarDefiTools(server: McpServer): void {
         const result = await pollOperationStatus(opId);
 
         if (result.status === "completed" && result.txId) {
-          return createJsonResponse({
-            success: true,
+          return await confirmedTxResponse(result.txId, {
             message: "Supply to Zest submitted successfully!",
             txId: result.txId,
-            explorerUrl: getExplorerTxUrl(result.txId, NETWORK),
           });
         }
 
@@ -157,11 +156,9 @@ export function registerPillarDefiTools(server: McpServer): void {
         const result = await pollOperationStatus(opId);
 
         if (result.status === "completed" && result.txId) {
-          return createJsonResponse({
-            success: true,
+          return await confirmedTxResponse(result.txId, {
             message: "Unwind position submitted successfully!",
             txId: result.txId,
-            explorerUrl: getExplorerTxUrl(result.txId, NETWORK),
           });
         }
 
@@ -217,11 +214,9 @@ export function registerPillarDefiTools(server: McpServer): void {
         const result = await pollOperationStatus(opId);
 
         if (result.status === "completed" && result.txId) {
-          return createJsonResponse({
-            success: true,
+          return await confirmedTxResponse(result.txId, {
             message: "Boost position submitted successfully!",
             txId: result.txId,
-            explorerUrl: getExplorerTxUrl(result.txId, NETWORK),
           });
         }
 

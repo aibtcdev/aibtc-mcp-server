@@ -20,6 +20,7 @@
  * - reputation_approve_client    - Approve a client with index limit
  */
 
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
@@ -29,7 +30,6 @@ import { Erc8004Service } from "../services/erc8004.service.js";
 import { resolveFeeSetting } from "../utils/fee.js";
 import { sponsoredSchema } from "./schemas.js";
 import { normalizeHex, getCallerAddress } from "../utils/erc8004-helpers.js";
-import { confirmedTxResponse } from "../services/tx-outcome.js";
 
 /** Zod schema for a Stacks principal address (mainnet SP... or testnet ST...) */
 const stacksAddressSchema = z

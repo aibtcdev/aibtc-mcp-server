@@ -25,6 +25,7 @@
  * permissionless NO settlement, `resolve-idle`, takes no arguments and is here.
  */
 
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
@@ -328,10 +329,7 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           spentSats: sats,
           minted: { bonded_yes: sats, idle_no: sats },
           netExposure: "flat — this pair is hedged",
@@ -413,10 +411,7 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           mergedPairs: sats,
           receivedSats: sats,
           remaining: {
@@ -523,10 +518,7 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           side: chosen.argues,
           shareLabel: chosen.label,
           amount,
@@ -639,10 +631,7 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           side: chosen.argues,
           refundUpToSats: bid.escrow,
           note:
@@ -722,10 +711,7 @@ export function registerAtStakeTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           side: chosen.argues,
           shareLabel: chosen.label,
           amount,
@@ -807,10 +793,7 @@ export function registerAtStakeTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           outcome: won,
           payoutSats: payout,
           burned: { bonded_yes: position.bonded, idle_no: position.idle },
@@ -873,10 +856,7 @@ export function registerAtStakeTools(server: McpServer): void {
           postConditions: [],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           settledAs: "idle (no)",
           calledBy: account.address,
           burnHeight,

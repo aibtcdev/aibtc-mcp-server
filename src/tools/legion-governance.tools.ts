@@ -1,3 +1,4 @@
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
@@ -128,10 +129,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
         const wasMember = num(weightBefore) >= params.minWeightToAct;
         const willBeMember = weightAfter >= params.minWeightToAct;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           address: account.address,
           contributedSats: sats,
           expectedWeightMinted: quotedWeight,
@@ -247,10 +245,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           from: account.address,
           sponsoredSats: sats,
           name,
@@ -354,10 +349,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
         const votingOpensAt = clock.height + params.voteDelay;
         const voteEnd = votingOpensAt + params.voteWindow;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           proposer: account.address,
           link: normalizedLink,
           inscriptionId: inscriptionIdFromLink(normalizedLink),
@@ -507,10 +499,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
         const yesAfter = support ? story.yesWeight + num(weight) : story.yesWeight;
         const yesNeeded = story.payout * params.yesMultiple;
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           proposalId,
           era: LIVE_ERA.version,
           support,
@@ -612,10 +601,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           ],
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
-          explorerUrl: explorerUrl(result.txid),
+        return await confirmedTxResponse(result.txid, {
           proposalId,
           concludedBy: account.address,
           network: LEGION_NETWORK,

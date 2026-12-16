@@ -18,6 +18,7 @@
  * - stacks_market_get_position  — Check YES/NO share balances for any address
  */
 
+import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
@@ -479,15 +480,12 @@ Requires an unlocked wallet. Only available on mainnet.`,
           callerSpendCaps: { ustx: BigInt(max_cost_ustx), sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "buy-yes",
           market_id,
           shares,
           max_cost_ustx,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -552,15 +550,12 @@ Requires an unlocked wallet. Only available on mainnet.`,
           callerSpendCaps: { ustx: BigInt(max_cost_ustx), sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "buy-no",
           market_id,
           shares,
           max_cost_ustx,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -619,15 +614,12 @@ Requires an unlocked wallet. Only available on mainnet.`,
           callerSpendCaps: { ustx: 0n, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "sell-yes",
           market_id,
           shares,
           min_proceeds_ustx,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -686,15 +678,12 @@ Requires an unlocked wallet. Only available on mainnet.`,
           callerSpendCaps: { ustx: 0n, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "sell-no",
           market_id,
           shares,
           min_proceeds_ustx,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -740,13 +729,10 @@ Requires an unlocked wallet. Only available on mainnet.`,
           callerSpendCaps: { ustx: 0n, sats: 0n },
         });
 
-        return createJsonResponse({
-          success: true,
-          txid: result.txid,
+        return await confirmedTxResponse(result.txid, {
           action: "redeem",
           market_id,
           network: NETWORK,
-          explorerUrl: getExplorerTxUrl(result.txid, NETWORK),
         });
       } catch (error) {
         return createErrorResponse(error);
