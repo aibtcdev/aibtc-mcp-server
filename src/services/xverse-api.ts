@@ -69,7 +69,7 @@ function parseAuthParams(input: string): Record<string, string> {
       while (i < n && !isSpace(input[i]) && input[i] !== ",") i++;
       value = input.slice(valueStart, i);
     }
-    params[name] = value;
+    params[name.toLowerCase()] = value;
   }
   return params;
 }

@@ -586,14 +586,14 @@ export function registerJingswapTools(server: McpServer): void {
         // close-deposits aborts with ERR_CLOSE_TOO_EARLY (u1015) before 150 blocks and
         // ERR_NOTHING_TO_SETTLE (u1012) when either side is under its minimum; both
         // still cost the fee, so read the same values from the contract first.
-        const elapsed = BigInt(String(await readJing(m, "get-blocks-elapsed")));
-        if (elapsed < 150n) {
+        const elapsed = data.blocksElapsed;
+        if (elapsed < 150) {
           throw new Error(
             `${m.contractName}: ${elapsed} blocks elapsed, close-deposits needs 150 (DEPOSIT_MIN_BLOCKS); ` +
             `the contract would abort with ERR_CLOSE_TOO_EARLY (u1015).`
           );
         }
-        const cycleNow = String(await readJing(m, "get-current-cycle"));
+        const cycleNow = String(data.currentCycle);
         const totals = (await readJing(m, "get-cycle-totals", [uintCV(BigInt(cycleNow))])) as Record<string, string>;
         const mins = (await readJing(m, "get-min-deposits")) as Record<string, string>;
         const short = Object.keys(mins)
