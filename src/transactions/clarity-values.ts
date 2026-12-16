@@ -16,6 +16,7 @@ import {
   deserializeCV,
   serializeCV,
 } from "@stacks/transactions";
+import { isStacksPrincipal } from "../utils/stacks-address.js";
 
 /**
  * Parse a uint/int type-hint value. Accepts an integer number or a non-empty
@@ -52,8 +53,8 @@ export function parseArgToClarityValue(arg: unknown): ClarityValue {
   }
 
   if (typeof arg === "string") {
-    // Check if it's a principal (Stacks address pattern)
-    if (arg.match(/^S[A-Z0-9]{38,}(\.[a-zA-Z][a-zA-Z0-9-]*)?$/)) {
+    // A valid address or contract principal is passed as a principal.
+    if (isStacksPrincipal(arg)) {
       return principalCV(arg);
     }
     // Default to string-utf8

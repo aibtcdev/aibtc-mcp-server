@@ -12,6 +12,7 @@ import {
 import { getSponsorRelayUrl } from "../config/sponsor.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletAddress } from "../services/x402.service.js";
+import { isStacksAddress } from "../utils/stacks-address.js";
 
 /**
  * Check if a directory contains an existing x402 project
@@ -142,7 +143,7 @@ npm run dev
           .describe("Array of endpoint configurations"),
         recipientAddress: z
           .string()
-          .regex(/^S[PT][A-Z0-9]+$/, "Must be a valid Stacks address")
+          .refine(isStacksAddress, "Must be a valid Stacks address")
           .optional()
           .describe("Stacks address to receive payments. If not provided, uses your configured wallet address or must be set in .dev.vars"),
         network: z
@@ -277,7 +278,7 @@ npm run dev
           .describe("Array of AI endpoint configurations"),
         recipientAddress: z
           .string()
-          .regex(/^S[PT][A-Z0-9]+$/, "Must be a valid Stacks address")
+          .refine(isStacksAddress, "Must be a valid Stacks address")
           .optional()
           .describe("Stacks address to receive payments. If not provided, uses your configured wallet address or must be set in .dev.vars"),
         network: z

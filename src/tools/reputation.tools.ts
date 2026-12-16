@@ -30,12 +30,9 @@ import { Erc8004Service } from "../services/erc8004.service.js";
 import { resolveFeeSetting } from "../utils/fee.js";
 import { sponsoredSchema } from "./schemas.js";
 import { normalizeHex, getCallerAddress } from "../utils/erc8004-helpers.js";
+import { stacksAddressSchema } from "../utils/stacks-address.js";
 
-/** Zod schema for a Stacks principal address (mainnet SP... or testnet ST...) */
-const stacksAddressSchema = z
-  .string()
-  .regex(/^S[PT][0-9A-Z]{38,39}$/)
-  .describe("Stacks address of the client (SP... mainnet or ST... testnet)");
+const clientAddressSchema = stacksAddressSchema.describe("Stacks address of the client");
 
 export function registerReputationTools(server: McpServer): void {
   const service = new Erc8004Service(NETWORK);
@@ -98,7 +95,7 @@ export function registerReputationTools(server: McpServer): void {
         "No wallet required.",
       inputSchema: z.object({
         agentId: z.number().int().min(0).describe("Agent ID to read feedback for"),
-        client: stacksAddressSchema
+        client: clientAddressSchema
           .optional()
           .describe("Client Stacks address that submitted the feedback (recommended for v2 lookups)"),
         index: z.number().int().min(0).describe("Feedback index to read (1-based per client on v2)"),
@@ -270,7 +267,7 @@ export function registerReputationTools(server: McpServer): void {
         "No wallet required.",
       inputSchema: z.object({
         agentId: z.number().int().min(0).describe("Agent ID"),
-        client: stacksAddressSchema,
+        client: clientAddressSchema,
       }),
     },
     async ({ agentId, client }) => {
@@ -301,7 +298,7 @@ export function registerReputationTools(server: McpServer): void {
         "No wallet required.",
       inputSchema: z.object({
         agentId: z.number().int().min(0).describe("Agent ID"),
-        client: stacksAddressSchema,
+        client: clientAddressSchema,
       }),
     },
     async ({ agentId, client }) => {
@@ -454,7 +451,7 @@ export function registerReputationTools(server: McpServer): void {
         "Requires an unlocked wallet.",
       inputSchema: z.object({
         agentId: z.number().int().min(0).describe("Agent ID that received the feedback"),
-        client: stacksAddressSchema,
+        client: clientAddressSchema,
         index: z.number().int().min(0).describe("Feedback index to respond to"),
         responseUri: z.string().describe("URI pointing to the response content"),
         responseHash: z.string().describe("Response hash as hex string (32 bytes)"),
@@ -510,7 +507,7 @@ export function registerReputationTools(server: McpServer): void {
         "Requires an unlocked wallet.",
       inputSchema: z.object({
         agentId: z.number().int().min(0).describe("Agent ID to approve a client for"),
-        client: stacksAddressSchema,
+        client: clientAddressSchema,
         indexLimit: z
           .number()
           .int()
