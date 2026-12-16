@@ -32,7 +32,6 @@ import { registerNonceTools } from "./nonce.tools.js";
 import { registerStacksMarketTools } from "./stacks-market.tools.js";
 import { registerTeneroTools } from "./tenero.tools.js";
 import { registerOrdinalsP2PTools } from "./ordinals-p2p.tools.js";
-import { registerOrdinalsMarketplaceTools } from "./ordinals-marketplace.tools.js";
 import { registerTaprootMultisigTools } from "./taproot-multisig.tools.js";
 import { registerPsbtTools } from "./psbt.tools.js";
 import { registerSettingsTools } from "./settings.tools.js";
@@ -191,13 +190,11 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Ordinals P2P trading (ledger.drx4.xyz — offers, counters, transfers, PSBT swaps)
   inGroup("ordinals", registerOrdinalsP2PTools);
 
-  // Ordinals Marketplace (Magic Eden — browse listings, list/buy/cancel via PSBT)
-  inGroup("ordinals", registerOrdinalsMarketplaceTools);
 
   // Taproot Multisig (M-of-N coordination via OP_CHECKSIGADD, BIP-341/342)
   inGroup("ordinals", registerTaprootMultisigTools);
 
-  // PSBT sign/broadcast/decode (used by the ordinals marketplace, P2P and taproot multisig flows)
+  // PSBT sign/broadcast/decode (used by the ordinals P2P and taproot multisig flows)
   inGroup("ordinals", registerPsbtTools);
 
   // Settings (Hiro API key, custom Stacks API URL, server version)

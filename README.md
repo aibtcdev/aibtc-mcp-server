@@ -138,7 +138,7 @@ npx @aibtc/mcp-server@latest --install --profile full   # writes AIBTC_TOOLS=all
 | `stacking` | PoX stacking, StackSpot, Dual Stacking history (ended) |
 | `defi` | ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics |
 | `pillar` | Pillar smart wallet |
-| `ordinals` | Inscriptions, runes, PSBT, ordinals marketplace/P2P, taproot multisig |
+| `ordinals` | Inscriptions, runes, PSBT, ordinals P2P, taproot multisig |
 | `bns` | BNS names |
 | `identity` | ERC-8004 identity and reputation, message signing |
 | `social` | Nostr, AIBTC inbox |
@@ -626,7 +626,6 @@ Or use any SIP-010 token by contract ID: `SP2X...::token-name`
 | `SPONSOR_API_KEY` | (Optional) Sponsor relay key for gasless transactions | - |
 | `SPONSOR_FALLBACK_ENABLED` | Set `false` so a refused sponsored transaction fails instead of retrying as a self-paid one | `true` |
 | `UNISAT_API_KEY` | (Optional) Unisat key for inscription/rune-aware UTXO classification | - |
-| `MAGIC_EDEN_API_KEY` | (Optional) Magic Eden key for the ordinals marketplace tools | - |
 | `PILLAR_API_URL` / `PILLAR_API_KEY` | Pillar API base URL / your own API key (a rate-limited public key is used when unset) | `https://pillar-be.vercel.app` / - |
 | `PILLAR_POLL_TIMEOUT_MS` | How long Pillar handoff tools wait for the browser step | `300000` |
 | `PILLAR_DEFAULT_REFERRAL` | Referral wallet used by `pillar_create_wallet` when none is given | built-in |

@@ -49,8 +49,6 @@ const ALLOWED_GROUPS: Record<string, string[]> = {
     "ordinals_p2p_list_trades.limit",
     "ordinals_p2p_my_trades.limit",
     "ordinals_p2p_agents.limit",
-    "ordinals_get_listings.limit",
-    "ordinals_get_listings.maxPriceSats",
     "legion_list_stories.limit",
     "bounty_list.limit",
     "bounty_submissions.limit",

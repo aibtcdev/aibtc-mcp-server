@@ -67,7 +67,7 @@ export const TOOL_GROUPS = {
   stacking: "PoX stacking, StackSpot, Dual Stacking history (ended)",
   defi: "ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics",
   pillar: "Pillar smart wallet",
-  ordinals: "Inscriptions, runes, PSBT, ordinals marketplace/P2P, taproot multisig",
+  ordinals: "Inscriptions, runes, PSBT, ordinals P2P, taproot multisig",
   bns: "BNS names",
   identity: "ERC-8004 identity and reputation, message signing",
   social: "Nostr, AIBTC inbox",

@@ -114,30 +114,6 @@ describe("tool audit regression fixes", () => {
     expect(seen.every((s) => s.apiKey === "test-tenero-key")).toBe(true);
   });
 
-  it("ordinals_get_listings explains Magic Eden Bitcoin API discontinuation on 503", async () => {
-    delete process.env.MAGIC_EDEN_API_KEY;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("no healthy upstream", { status: 503 }))
-    );
-
-    const { registerOrdinalsMarketplaceTools } = await import(
-      "../../src/tools/ordinals-marketplace.tools.js"
-    );
-    const handlers = new Map<string, (...args: any[]) => Promise<any>>();
-    const fakeServer = {
-      registerTool: (name: string, _cfg: any, cb: (...args: any[]) => Promise<any>) => {
-        handlers.set(name, cb);
-      },
-    } as unknown as McpServer;
-    registerOrdinalsMarketplaceTools(fakeServer);
-
-    const res = await handlers.get("ordinals_get_listings")!({});
-    expect(res.isError).toBe(true);
-    expect(res.content[0].text).toMatch(/discontinued its Bitcoin Ordinals marketplace/i);
-    expect(res.content[0].text).toMatch(/ordinals_p2p_\*/);
-  });
-
   it("stacks_market_list surfaces clear unreachable message mentioning on-chain tools", async () => {
     vi.stubGlobal(
       "fetch",
