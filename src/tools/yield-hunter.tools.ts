@@ -294,7 +294,7 @@ async function yieldCheck(): Promise<void> {
     () => zest.getUserPosition(ZEST_ASSETS.sBTC.token, account.address),
     "Fetch Zest position"
   );
-  const shares = position ? BigInt(position.suppliedShares) : 0n;
+  const shares = BigInt(position.suppliedShares);
   const supplied = await zest.sharesToUnderlying("sBTC", shares, account.address);
   addLog("info", `Zest supplied: ${formatSats(supplied)} (${shares} zsBTC shares)`);
 
@@ -664,7 +664,7 @@ async function getFullStatus() {
         fetchZestApy(),
       ]);
 
-      const shares = BigInt(position?.suppliedShares || "0");
+      const shares = BigInt(position.suppliedShares);
       const zestSupplied = await zest.sharesToUnderlying("sBTC", shares, address);
       const availableToDeposit = walletBalance > state.config.reserve
         ? walletBalance - state.config.reserve

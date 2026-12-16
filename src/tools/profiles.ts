@@ -66,7 +66,6 @@ export const TOOL_GROUPS = {
   lightning: "Lightning (Spark) wallet and L402 payments",
   stacking: "PoX stacking, StackSpot, Dual Stacking history (ended)",
   defi: "ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics",
-  pillar: "Pillar smart wallet",
   ordinals: "Inscriptions, runes, PSBT, taproot multisig",
   bns: "BNS names",
   identity: "ERC-8004 identity and reputation, message signing",
@@ -96,6 +95,11 @@ export function isToolSelected(
   return selection.all || CORE_TOOLS.has(name) || selection.groups.has(group);
 }
 
+/** Groups that existed in an earlier release, with why they are gone. */
+const REMOVED_GROUPS: Record<string, string> = {
+  pillar: "Pillar shut down and its tools were removed",
+};
+
 /**
  * Resolve the selection from `--profile <lean|full>` and `AIBTC_TOOLS`
  * (`all`, or `core` and/or comma-separated group names; unset means `all`).
@@ -113,10 +117,17 @@ export function resolveToolSelection(
   if (profile === "full") return ALL_TOOLS;
   if (profile === "lean") return { all: false, groups: new Set() };
 
-  const names = (env.AIBTC_TOOLS ?? "all")
+  const requested = (env.AIBTC_TOOLS ?? "all")
     .split(",")
     .map((s) => s.trim().toLowerCase())
     .filter((n) => n && n !== "core");
+  // A group whose tools were all removed selects nothing, so it is skipped
+  // rather than refused: older configs keep starting.
+  const removed = requested.filter((n) => Object.hasOwn(REMOVED_GROUPS, n));
+  for (const n of removed) {
+    console.error(`AIBTC_TOOLS: group "${n}" no longer exists (${REMOVED_GROUPS[n]}); skipping it.`);
+  }
+  const names = requested.filter((n) => !removed.includes(n));
   if (names.includes("all")) return ALL_TOOLS;
 
   const unknown = names.filter((n) => !isToolGroup(n));

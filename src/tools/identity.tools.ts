@@ -30,6 +30,7 @@ import { sponsoredSchema } from "./schemas.js";
 import { normalizeHex, getCallerAddress } from "../utils/erc8004-helpers.js";
 import { EARNING_STRATEGIES } from "./earning.tools.js";
 import { stacksAddressSchema } from "../utils/stacks-address.js";
+import { sponsorReport } from "../transactions/sponsor-builder.js";
 
 const MAX_METADATA_KEY_LENGTH = 128;
 const MAX_METADATA_VALUE_BYTES = 512;
@@ -204,6 +205,7 @@ export function registerIdentityTools(server: McpServer): void {
         const result = await service.registerIdentity(account, uri, parsedMetadata, feeAmount, sponsored);
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message:
             "Identity registration transaction submitted. " +
             "Check transaction result to get your agent ID.",
@@ -253,6 +255,7 @@ export function registerIdentityTools(server: McpServer): void {
         const result = await service.updateIdentityUri(account, agentId, uri, feeAmount, sponsored);
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message: `URI update transaction submitted for agent ${agentId}`,
           agentId,
           uri,
@@ -313,6 +316,7 @@ export function registerIdentityTools(server: McpServer): void {
         const result = await service.setMetadata(account, agentId, key, buf, feeAmount, sponsored);
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message: `Metadata update transaction submitted for agent ${agentId}, key "${key}"`,
           agentId,
           key,
@@ -358,6 +362,7 @@ export function registerIdentityTools(server: McpServer): void {
         const result = await service.setApproval(account, agentId, operator, approved, feeAmount, sponsored);
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message: `Operator ${approved ? "approved" : "revoked"} for agent ${agentId}`,
           agentId,
           operator,
@@ -397,6 +402,7 @@ export function registerIdentityTools(server: McpServer): void {
         const result = await service.setWallet(account, agentId, feeAmount, sponsored);
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message: `Wallet link transaction submitted for agent ${agentId}`,
           agentId,
           network: NETWORK,
@@ -434,6 +440,7 @@ export function registerIdentityTools(server: McpServer): void {
         const result = await service.unsetWallet(account, agentId, feeAmount, sponsored);
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message: `Wallet unlink transaction submitted for agent ${agentId}`,
           agentId,
           network: NETWORK,
@@ -473,6 +480,7 @@ export function registerIdentityTools(server: McpServer): void {
         const result = await service.transferIdentity(account, agentId, recipient, feeAmount, sponsored);
 
         return await confirmedTxResponse(result.txid, {
+          ...sponsorReport(sponsored, result),
           message:
             `Identity transfer transaction submitted for agent ${agentId} to ${recipient}. ` +
             "Note: agent wallet association is cleared on transfer.",

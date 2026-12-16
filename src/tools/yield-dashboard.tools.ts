@@ -139,7 +139,7 @@ async function readZestPosition(walletAddress: string | null): Promise<ProtocolP
 
     // zsBTC shares: those held as collateral plus any loose in the wallet
     const position = await getZestProtocolService("mainnet").getUserPosition("sBTC", walletAddress);
-    const collateralShares = BigInt(position?.suppliedShares ?? "0");
+    const collateralShares = BigInt(position.suppliedShares);
     const looseRes = hexToCV(await read(ZEST_SBTC_VAULT, "get-balance", [principalCV(walletAddress)]));
     if (looseRes.type !== ClarityType.ResponseOk || looseRes.value.type !== ClarityType.UInt) {
       throw new Error(`${ZEST_SBTC_VAULT}.get-balance returned an unexpected value`);

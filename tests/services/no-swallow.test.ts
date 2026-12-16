@@ -87,8 +87,20 @@ describe("errors surface instead of being swallowed", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify({ okay: true, result: errHex }), { status: 200 }))
     );
+    // ERR-NO-POSITION is the contract's answer for an account that never used Zest.
+    await expect(zest.getUserPosition("sBTC", "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1")).resolves.toEqual({
+      asset: "sBTC",
+      suppliedShares: "0",
+      borrowed: "0",
+    });
+
+    const otherErrHex = hexOf(responseErrorCV(uintCV(900001n)), serializeCV);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ okay: true, result: otherErrHex }), { status: 200 }))
+    );
     await expect(zest.getUserPosition("sBTC", "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1")).rejects.toThrow(
-      /err u900003/
+      /err u900001/
     );
   });
 

@@ -50,7 +50,9 @@ function parseAuthParams(input: string): Record<string, string> {
     while (i < n && isTokenChar(input[i])) i++;
     const name = input.slice(nameStart, i);
     while (i < n && isSpace(input[i])) i++;
-    if (!name || input[i] !== "=") {
+    // A token without "=" is the next challenge's scheme: its params are not ours.
+    if (name && input[i] !== "=") break;
+    if (!name) {
       while (i < n && input[i] !== ",") i++;
       continue;
     }

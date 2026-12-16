@@ -34,6 +34,7 @@ import {
   buildStoryMarkdown,
   assertCommitMatches,
 } from "./legion-helpers.js";
+import { UnisatIndexer } from "../services/unisat-indexer.js";
 
 export function registerLegionInscribeTools(server: McpServer): void {
   server.registerTool(
@@ -184,11 +185,13 @@ export function registerLegionInscribeTools(server: McpServer): void {
         const mempoolApi = new MempoolApi(NETWORK);
         const actualFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
 
-        const utxos = await mempoolApi.getUtxos(sessionInfo.btcAddress);
+        // Only cardinal UTXOs: one carrying an inscription or rune would be
+        // spent into the commit and its asset lost.
+        const utxos = await new UnisatIndexer(NETWORK).getCardinalUtxos(sessionInfo.btcAddress);
         if (utxos.length === 0) {
           return createErrorResponse(
             new Error(
-              `No UTXOs at ${sessionInfo.btcAddress}. Fund the address before inscribing.`
+              `No cardinal (inscription- and rune-free) UTXOs at ${sessionInfo.btcAddress}. Fund the address before inscribing.`
             )
           );
         }

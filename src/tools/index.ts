@@ -21,8 +21,6 @@ import { registerScaffoldTools } from "./scaffold.tools.js";
 import { registerOpenRouterTools } from "./openrouter.tools.js";
 import { registerYieldHunterTools } from "./yield-hunter.tools.js";
 import { registerYieldDashboardTools } from "./yield-dashboard.tools.js";
-import { registerPillarTools } from "./pillar.tools.js";
-import { registerPillarDirectTools } from "./pillar-direct.tools.js";
 import { registerBitcoinTools } from "./bitcoin.tools.js";
 import { registerLightningTools } from "./lightning.tools.js";
 import { registerMempoolTools } from "./mempool.tools.js";
@@ -155,11 +153,6 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Yield Dashboard (read-only cross-protocol DeFi yield aggregation)
   inGroup("defi", registerYieldDashboardTools);
 
-  // Pillar (handoff to frontend + polling)
-  inGroup("pillar", registerPillarTools);
-
-  // Pillar Direct (agent-signed, no browser handoff)
-  inGroup("pillar", registerPillarDirectTools);
 
   // Bitcoin L1 (balance, fees, UTXOs, transfers)
   inGroup("bitcoin", registerBitcoinTools);

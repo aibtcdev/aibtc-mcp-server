@@ -35,12 +35,16 @@ export interface TxOutcome {
   tx_result?: unknown;
   /** The node's own reason for an aborted transaction, when it gives one. */
   vm_error?: string | null;
+  /** Why the last status read failed, when it did (the status is then "unknown"). */
+  statusError?: string;
 }
 
 /**
  * Poll until the transaction succeeds, aborts or is dropped, or the timeout passes
- * (then the last status, `pending` or `not_found`, is returned). A status lookup
- * error is thrown with the txid, since the transaction was already broadcast.
+ * (then the last status, `pending` or `not_found`, is returned). The transaction
+ * was already broadcast, so a failed status read is retried on the next poll; if
+ * the time runs out with the read still failing, the status is "unknown" with the
+ * read's error. Each read is cut off at the deadline so the wait stays bounded.
  */
 export async function waitForTxOutcome(
   txid: string,
@@ -51,22 +55,27 @@ export async function waitForTxOutcome(
 ): Promise<TxOutcome> {
   const hiro = getHiroApi(network);
   const deadline = Date.now() + timeoutMs;
+  let last: TxOutcome = { status: "unknown" };
   for (;;) {
-    let outcome: TxOutcome;
+    let timer: NodeJS.Timeout | undefined;
     try {
-      outcome = await hiro.getTransactionStatus(txid);
+      const read = await Promise.race([
+        hiro.getTransactionStatus(txid),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), Math.max(deadline - Date.now(), 0));
+        }),
+      ]);
+      if (read) last = read;
     } catch (error) {
-      throw new Error(
-        `Transaction ${txid} was broadcast, but reading its status failed: ${
-          error instanceof Error ? error.message : String(error)
-        }. Check get_transaction_status for ${txid} before retrying.`
-      );
+      last = { status: "unknown", statusError: error instanceof Error ? error.message : String(error) };
+    } finally {
+      clearTimeout(timer);
     }
-    if (outcome.status === "success" || FAILED_STATUSES.has(outcome.status)) {
-      return outcome;
+    if (last.status === "success" || FAILED_STATUSES.has(last.status)) {
+      return last;
     }
     const remaining = deadline - Date.now();
-    if (remaining <= 0) return outcome;
+    if (remaining <= 0) return last;
     await new Promise((resolve) => setTimeout(resolve, Math.min(pollMs, remaining)));
   }
 }
@@ -137,6 +146,7 @@ export async function confirmedTxResponse(
     txid,
     ...fields,
     txStatus: outcome.status,
+    ...(outcome.statusError ? { statusReadError: outcome.statusError } : {}),
     message:
       `Broadcast, but not mined within ${TX_OUTCOME_TIMEOUT_MS / 1000}s, so the outcome is not known yet. ` +
       `Check get_transaction_status for ${txid} before retrying.`,

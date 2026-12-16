@@ -72,4 +72,11 @@ describe("tool profiles", () => {
     expect(() => resolveToolSelection([], { AIBTC_TOOLS: "defi,nope" })).toThrow(/nope/);
     expect(() => resolveToolSelection(["--profile", "huge"], {})).toThrow(/huge/);
   });
+
+  it("skips a removed group instead of refusing the config", () => {
+    const sel = resolveToolSelection([], { AIBTC_TOOLS: "core,pillar,defi" });
+    expect(sel.all).toBe(false);
+    expect([...sel.groups]).toEqual(["defi"]);
+    expect(() => resolveToolSelection([], { AIBTC_TOOLS: "core,pilar" })).toThrow(/Unknown AIBTC_TOOLS/);
+  });
 });

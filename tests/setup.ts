@@ -28,7 +28,6 @@ for (const name of [
   "AIBTC_ALLOW_BLIND_SIGN",
   "HIRO_API_KEY",
   "XVERSE_API_KEY",
-  "PILLAR_API_KEY",
   "ARC_CREDS_PASSWORD",
 ]) {
   delete process.env[name];

@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { mkdtemp, readFile, rm } from "fs/promises";
 import { tmpdir } from "os";
 import path from "path";
-import { scaffoldAIProject, scaffoldProject } from "../../src/services/scaffold.service.js";
+import { commentText, scaffoldAIProject, scaffoldProject } from "../../src/services/scaffold.service.js";
 
 const RECIPIENT = "ST1PQHQKV0RJXZFY1DGX8MNSNYVE3VGZJSRTPGZGM";
 const dirs: string[] = [];
@@ -68,5 +68,11 @@ describe("scaffold amounts", () => {
 
   it("refuses text that is not a number", async () => {
     await expect(scaffold("1e-3", "STX")).rejects.toThrow("not a decimal number");
+  });
+
+  it("keeps a description on one comment line, whatever line terminator it carries", () => {
+    for (const t of ["\n", "\r", "\u2028", "\u2029"]) {
+      expect(commentText(`a${t}process.exit()`)).toBe("a process.exit()");
+    }
   });
 });

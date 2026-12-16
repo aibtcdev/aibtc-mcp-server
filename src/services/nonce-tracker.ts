@@ -2,8 +2,8 @@
  * Shared Nonce Tracker
  *
  * Unified, file-backed nonce tracker that prevents client-side nonce conflicts
- * across all tx-submitting MCP tools. Replaces the separate in-memory trackers
- * in builder.ts and inbox.tools.ts.
+ * across all tx-submitting MCP tools (builder.ts, sponsor-builder.ts,
+ * x402.service.ts, nonce.tools.ts).
  *
  * Design principles (issue #413):
  * - Local state is primary — no network calls on the hot path for nonce assignment

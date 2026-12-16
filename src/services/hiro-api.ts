@@ -14,7 +14,8 @@ import { timedFetch } from "../utils/http.js";
 export class HiroApiRateLimitError extends Error {
   constructor(
     message: string,
-    public readonly retryAfterSeconds: number
+    /** Hiro's Retry-After, or null when the response had none. */
+    public readonly retryAfterSeconds: number | null
   ) {
     super(message);
     this.name = "HiroApiRateLimitError";
@@ -600,12 +601,12 @@ export class HiroApiService {
     if (!response.ok) {
       if (response.status === 429) {
         const parsed = parseInt(response.headers.get("Retry-After") ?? "", 10);
-        const retryAfterSeconds = isNaN(parsed) ? 60 : parsed;
+        const retryAfterSeconds = isNaN(parsed) ? null : parsed;
         const keyHint = key.keySource
           ? ""
           : ". Call set_hiro_api_key (or set HIRO_API_KEY in the MCP client's env) for higher rate limits.";
         throw new HiroApiRateLimitError(
-          `Hiro API rate limit exceeded. Retry after ${retryAfterSeconds}s${keyHint}`,
+          `Hiro API rate limit exceeded${retryAfterSeconds === null ? "" : `. Retry after ${retryAfterSeconds}s`}${keyHint}`,
           retryAfterSeconds
         );
       }
@@ -640,12 +641,13 @@ export class HiroApiService {
         if (
           !(error instanceof HiroApiRateLimitError) ||
           attempt === maxAttempts - 1 ||
-          error.retryAfterSeconds > HIRO_MAX_RETRY_WAIT_S
+          (error.retryAfterSeconds ?? 0) > HIRO_MAX_RETRY_WAIT_S
         ) {
           throw error;
         }
 
-        const retryAfterMs = error.retryAfterSeconds * 1000;
+        // No Retry-After: the backoff alone sets the wait.
+        const retryAfterMs = (error.retryAfterSeconds ?? 0) * 1000;
         const delay = Math.max(retryAfterMs, backoffDelays[attempt]);
         await new Promise(resolve => setTimeout(resolve, delay));
       }

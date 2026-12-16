@@ -4,7 +4,7 @@
  * Helpers for extracting transaction IDs from payment-signature headers
  * and polling transaction confirmation status.
  *
- * Used by inbox.tools.ts and endpoint.tools.ts as an operational fallback
+ * Used by endpoint.tools.ts as an operational fallback
  * when canonical paymentId polling is unavailable or inconclusive.
  */
 

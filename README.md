@@ -10,7 +10,7 @@ Bitcoin-native MCP server for AI agents: BTC/STX wallets, DeFi yield, sBTC peg, 
 - **Bitcoin L1** - Check balances, send BTC, manage UTXOs via mempool.space
 - **Agent's Own Wallet** - Agents get their own wallet to perform blockchain transactions
 - **Secure Storage** - Wallets encrypted with AES-256-GCM and stored locally
-- **330+ Tools** - Bitcoin L1 + comprehensive Stacks L2 operations
+- **290+ Tools** - Bitcoin L1 + comprehensive Stacks L2 operations
 - **sBTC Support** - Native Bitcoin on Stacks operations
 - **Token Operations** - SIP-010 fungible token transfers and queries
 - **NFT Support** - SIP-009 NFT holdings, transfers, and metadata
@@ -137,7 +137,6 @@ npx @aibtc/mcp-server@latest --install --profile full   # writes AIBTC_TOOLS=all
 | `lightning` | Lightning (Spark) wallet and L402 payments |
 | `stacking` | PoX stacking, StackSpot, Dual Stacking history (ended) |
 | `defi` | ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics |
-| `pillar` | Pillar smart wallet |
 | `ordinals` | Inscriptions, runes, PSBT, taproot multisig |
 | `bns` | BNS names |
 | `identity` | ERC-8004 identity and reputation, message signing |
@@ -325,7 +324,7 @@ Claude: Done! Transaction broadcast: abc123...
 
 Both addresses are derived from the same recovery phrase, making it easy to manage both Layer 1 (Bitcoin) and Layer 2 (Stacks) assets.
 
-## Available Tools (338 total)
+## Available Tools (298 total)
 
 The tables below cover the main tools. The complete list, generated from the code, is [docs/TOOL_INDEX.md](docs/TOOL_INDEX.md).
 
@@ -347,7 +346,7 @@ The tables below cover the main tools. The complete list, generated from the cod
 |------|-------------|
 | `get_btc_balance` | Get BTC balance (total, confirmed, unconfirmed) |
 | `get_btc_fees` | Get fee estimates (fast, medium, slow) |
-| `get_btc_utxos` | List UTXOs for an address |
+| `get_btc_utxos` | List UTXOs for an address; `type` `cardinal` or `ordinal` filters by inscriptions/runes (Unisat) |
 | `transfer_btc` | Send BTC to a recipient |
 
 ### Mempool Watch (Bitcoin)
@@ -497,19 +496,6 @@ DEX aggregator that routes trades across multiple liquidity sources.
 | `bitflow_get_quote` | Get swap quote |
 | `bitflow_swap` | Execute token swap |
 
-### Pillar Smart Wallet
-
-sBTC smart wallet with Zest Protocol integration and passkey authentication.
-
-| Tool | Description |
-|------|-------------|
-| `pillar_connect` | Connect to Pillar wallet |
-| `pillar_send` | Send sBTC to BNS names or addresses |
-| `pillar_boost` | Create leveraged sBTC position |
-| `pillar_position` | View wallet and Zest position |
-
-For autonomous agents, use `pillar_direct_*` tools (no browser needed).
-
 ### Blockchain Queries
 | Tool | Description |
 |------|-------------|
@@ -625,9 +611,6 @@ Or use any SIP-010 token by contract ID: `SP2X...::token-name`
 | `SPONSOR_API_KEY` | (Optional) Sponsor relay key for gasless transactions | - |
 | `SPONSOR_FALLBACK_ENABLED` | Set `false` so a refused sponsored transaction fails instead of retrying as a self-paid one | `true` |
 | `UNISAT_API_KEY` | (Optional) Unisat key for inscription/rune-aware UTXO classification | - |
-| `PILLAR_API_URL` / `PILLAR_API_KEY` | Pillar API base URL / your own API key (a rate-limited public key is used when unset) | `https://pillar-be.vercel.app` / - |
-| `PILLAR_POLL_TIMEOUT_MS` | How long Pillar handoff tools wait for the browser step | `300000` |
-| `PILLAR_DEFAULT_REFERRAL` | Referral wallet used by `pillar_create_wallet` when none is given | built-in |
 | `JINGSWAP_API_URL` / `JINGSWAP_API_KEY` | Jingswap API base URL / key | built-in |
 | `BITFLOW_KEEPER_API_HOST` | Bitflow Keeper API host | `https://keeper.bitflowapis.finance` |
 | `TASKMARKET_API_URL` | TaskMarket API base URL | `https://api.taskmarket.dev` |
