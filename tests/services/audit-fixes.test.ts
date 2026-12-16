@@ -430,7 +430,7 @@ describe("tool audit regression fixes", () => {
       "Bearer test-pyth-key",
     ]);
 
-    // Without PYTH_API_KEY on 401 -> error includes PYTH_API_KEY guidance
+    // Without PYTH_API_KEY on 401 -> error carries Hermes status
     delete process.env.PYTH_API_KEY;
     const zestNoKey = new ZestProtocolService("mainnet");
     const noDebtVaultHex =
@@ -482,10 +482,10 @@ describe("tool audit regression fixes", () => {
       })
     );
 
-    // Indebted user must hit Hermes and surface PYTH_API_KEY hint on 401
+    // Indebted user must hit Hermes and surface its 401
     await expect(
       zestNoKey.withdraw({ address: addr, privateKey: priv, network: "mainnet" }, "sBTC", 50n)
-    ).rejects.toThrow(/PYTH_API_KEY/);
+    ).rejects.toThrow(/HTTP 401/);
     expect(hermesCalled).toBe(3);
 
     // Zero-debt user skips Hermes completely (no 401 failure) — fails only at broadcast mock if reached

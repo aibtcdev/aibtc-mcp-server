@@ -64,21 +64,18 @@ const ZEST_PYTH_FEED_IDS = [
 const VAA_CACHE_TTL_MS = 110_000;
 
 /**
- * Thrown when Hermes (Pyth price oracle) is unreachable or returns a non-OK response.
- * Callers can detect this vs. on-chain rejection and apply the direct-broadcast workaround
- * (borrow-helper-v2-1-7 pattern) without catching generic Error.
+ * Thrown when Pyth Hermes does not return a price update. Carries Hermes' own
+ * HTTP status and response body.
  */
 export class ZestPythUnavailableError extends Error {
   readonly feedId: string;
   readonly status?: number;
-  constructor(feedId: string, status?: number) {
-    const message =
-      status === 401 || status === 403
-        ? `Hermes ${status} for feed ${feedId.slice(0, 8)} — set PYTH_API_KEY in .env (Pyth Hermes requires Bearer token authentication) or use borrow-helper-v2-1-7 direct-broadcast as workaround`
-        : status
-          ? `Hermes ${status} for feed ${feedId.slice(0, 8)} — use borrow-helper-v2-1-7 direct-broadcast as workaround`
-          : `No VAA data returned for feed ${feedId.slice(0, 8)} — use borrow-helper-v2-1-7 direct-broadcast as workaround`;
-    super(message);
+  constructor(feedId: string, status?: number, body?: string) {
+    super(
+      status
+        ? `Pyth Hermes price update for feed ${feedId} failed (HTTP ${status}): ${body ?? ""}`.trim()
+        : `Pyth Hermes returned no price update data for feed ${feedId}: ${body ?? ""}`.trim()
+    );
     this.name = "ZestPythUnavailableError";
     this.feedId = feedId;
     this.status = status;
@@ -127,10 +124,10 @@ export class ZestProtocolService {
             const res = pythApiKey
               ? await fetch(url, { headers: { Authorization: `Bearer ${pythApiKey}` } })
               : await fetch(url);
-            if (!res.ok) throw new ZestPythUnavailableError(id, res.status);
-            const data = await res.json() as { binary: { data: string[] } };
+            if (!res.ok) throw new ZestPythUnavailableError(id, res.status, await res.text());
+            const data = (await res.json()) as { binary?: { data?: string[] } };
             const hex = data?.binary?.data?.[0];
-            if (!hex) throw new ZestPythUnavailableError(id);
+            if (!hex) throw new ZestPythUnavailableError(id, undefined, JSON.stringify(data).slice(0, 500));
             return bufferCV(Buffer.from(hex, "hex"));
           })
         );
@@ -627,6 +624,16 @@ export class ZestProtocolService {
     const assetConfig = this.getAssetConfig(asset);
     const { address, name } = parseContractId(this.contracts!.market);
     const [assetAddr, assetName] = parseContractIdTuple(assetConfig.token);
+
+    // v0-8-market.repay unwraps the borrower's debt entry for this asset; with no debt the
+    // call aborts (err none) and the fee is lost. Read the debt first.
+    const borrower = onBehalfOf ?? account.address;
+    const position = await this.getUserPosition(asset, borrower);
+    if (!position || BigInt(position.borrowed) === 0n) {
+      throw new Error(
+        `Zest reports no ${assetConfig.symbol} debt for ${borrower} (get-user-position actual-debt = 0); nothing to repay.`
+      );
+    }
 
     const functionArgs: ClarityValue[] = [
       contractPrincipalCV(assetAddr, assetName),                               // ft

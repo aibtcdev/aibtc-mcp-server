@@ -48,7 +48,7 @@ function makeOkResponse(hex: string) {
 }
 
 function makeErrorResponse(status: number) {
-  return { ok: false, status };
+  return { ok: false, status, text: async () => "upstream error body" };
 }
 
 function makeService() {
@@ -129,7 +129,7 @@ describe("ZestProtocolService.fetchZestPriceFeeds", () => {
     );
   });
 
-  it("ZestPythUnavailableError carries status and workaround hint", async () => {
+  it("ZestPythUnavailableError carries Hermes status and body", async () => {
     mockFetch.mockResolvedValueOnce(makeErrorResponse(502));
 
     const svc = makeService();
@@ -143,7 +143,8 @@ describe("ZestProtocolService.fetchZestPriceFeeds", () => {
 
     expect(err).toBeInstanceOf(ZestPythUnavailableError);
     expect(err?.status).toBe(502);
-    expect(err?.message).toContain("borrow-helper-v2-1-7");
+    expect(err?.message).toContain("HTTP 502");
+    expect(err?.message).toContain("upstream error body");
   });
 
   it("ZestPythUnavailableError thrown when VAA data is missing", async () => {
