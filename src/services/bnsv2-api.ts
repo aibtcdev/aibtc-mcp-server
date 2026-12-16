@@ -2,6 +2,7 @@
  * BNS V2 API client (api.bnsv2.com) for .btc name lookups.
  */
 import { HiroApiError, isNotFoundError } from "./hiro-api.js";
+import type { Network } from "../config/networks.js";
 
 export interface BnsV2NameData {
   name_string: string;
@@ -38,13 +39,17 @@ export interface BnsV2NamesOwnedResponse {
   }>;
 }
 
-const BNSV2_API_URL = "https://api.bnsv2.com";
+// The same host serves testnet under /testnet.
+const BNSV2_API_URL: Record<Network, string> = {
+  mainnet: "https://api.bnsv2.com",
+  testnet: "https://api.bnsv2.com/testnet",
+};
 
 export class BnsV2ApiService {
   private baseUrl: string;
 
-  constructor() {
-    this.baseUrl = BNSV2_API_URL;
+  constructor(network: Network) {
+    this.baseUrl = BNSV2_API_URL[network];
   }
 
   private async fetch<T>(path: string, options?: RequestInit): Promise<T> {
@@ -71,9 +76,8 @@ export class BnsV2ApiService {
   /**
    * Get BNS V2 name info
    */
-  async getNameInfo(name: string): Promise<BnsV2NameResponse> {
-    const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
-    return this.fetch<BnsV2NameResponse>(`/names/${fullName}`);
+  async getNameInfo(fullName: string): Promise<BnsV2NameResponse> {
+    return this.fetch<BnsV2NameResponse>(`/names/${encodeURIComponent(fullName)}`);
   }
 
   /**
@@ -86,44 +90,26 @@ export class BnsV2ApiService {
   /**
    * Check if a name exists (is registered)
    */
-  async nameExists(name: string): Promise<boolean> {
+  async nameExists(fullName: string): Promise<boolean> {
     try {
-      const info = await this.getNameInfo(name);
+      const info = await this.getNameInfo(fullName);
       return info.status === "active" && info.data.is_valid && !info.data.revoked;
     } catch (error) {
-      if (error instanceof Error && error.message.includes("404")) {
-        return false;
-      }
-      if (error instanceof Error && error.message.includes("Name not found")) {
-        return false;
-      }
+      if (isNotFoundError(error)) return false;
       throw error;
     }
   }
 
-  /**
-   * Resolve a name to an address
-   */
-  async resolveName(name: string): Promise<string | null> {
-    try {
-      const info = await this.getNameInfo(name);
-      if (info.status === "active" && info.data.is_valid && !info.data.revoked) {
-        return info.data.owner;
-      }
-      return null;
-    } catch (error) {
-      if (isNotFoundError(error)) return null;
-      throw error;
-    }
-  }
 }
 
 // BNS V2 singleton
-let _bnsV2ApiInstance: BnsV2ApiService | null = null;
+const _bnsV2Api = new Map<Network, BnsV2ApiService>();
 
-export function getBnsV2Api(): BnsV2ApiService {
-  if (!_bnsV2ApiInstance) {
-    _bnsV2ApiInstance = new BnsV2ApiService();
+export function getBnsV2Api(network: Network): BnsV2ApiService {
+  let api = _bnsV2Api.get(network);
+  if (!api) {
+    api = new BnsV2ApiService(network);
+    _bnsV2Api.set(network, api);
   }
-  return _bnsV2ApiInstance;
+  return api;
 }

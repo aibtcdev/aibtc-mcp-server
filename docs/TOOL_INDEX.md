@@ -317,7 +317,7 @@ BNS names.
 | `get_bns_info` | Get detailed information about a BNS domain name. |
 | `get_bns_price` | Get the registration price for a BNS domain name. |
 | `list_user_domains` | List all BNS domains owned by an address. |
-| `lookup_bns_name` | Resolve a .btc domain name to its Stacks address. |
+| `lookup_bns_name` | Resolve a BNS name (any namespace: .btc, .id, ...) to its Stacks address. |
 | `preorder_bns_name` | Preorder a BNS domain name (step 1 of 2-step registration). |
 | `register_bns_name` | Register a BNS domain name after preorder is confirmed. |
 | `reverse_bns_lookup` | Get the BNS domain names owned by an address. |

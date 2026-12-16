@@ -120,7 +120,7 @@ aibtc-mcp-server MCP Server (src/index.ts)
 
 | System | Used for |
 |--------|----------|
-| BNS V2 (`api.bnsv2.com`, contract `SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF.BNS-V2`) | All name lookups, availability and `.btc` registration (`name-claim-fast`) |
+| BNS V2 (`api.bnsv2.com`, contract `SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF.BNS-V2`) | All name lookups and availability (every namespace), and `name-claim-fast` registration in any namespace (testnet: `ST2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D9SZJQ0M.BNS-V2`) |
 | BNS V1 (legacy contract) | Preorder/register for namespaces other than `.btc` |
 
 Lookups read BNS V2 only; there is no V1 fallback.

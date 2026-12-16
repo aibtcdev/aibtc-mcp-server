@@ -13,8 +13,9 @@ export const MAINNET_CONTRACTS = {
   // Stablecoins
   USDCX: "SP120SBRBQJ00MCWS7TM5R8WJNTTKD5K0HFRC2CNE.usdcx",
 
-  // BNS
+  // BNS (V1 legacy, and V2: the registry for every namespace)
   BNS: "SP000000000000000000002Q6VF78.bns",
+  BNS_V2: "SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF.BNS-V2",
 
   // Stacking
   POX_5: "SP000000000000000000002Q6VF78.pox-5",
@@ -140,8 +141,9 @@ export const TESTNET_CONTRACTS = {
   // Stablecoins (testnet — no known testnet USDCx deployment yet, placeholder)
   USDCX: "ST1F7QA2MDF17S807EPA36TSS8AMEFY4KA9TVGWXT.usdcx",
 
-  // BNS
+  // BNS (V1 legacy, and V2: the registry for every namespace)
   BNS: "ST000000000000000000002AMW42H.bns",
+  BNS_V2: "ST2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D9SZJQ0M.BNS-V2",
 
   // Stacking
   POX_5: "ST000000000000000000002AMW42H.pox-5",

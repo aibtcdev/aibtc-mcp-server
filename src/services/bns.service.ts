@@ -1,11 +1,11 @@
 import { formatStx } from "../utils/formatting.js";
-import { ClarityValue, bufferCV, uintCV, stringUtf8CV, hexToCV, cvToJSON, tupleCV, principalCV, Pc } from "@stacks/transactions";
+import { ClarityValue, bufferCV, uintCV, hexToCV, cvToJSON, principalCV, Pc } from "@stacks/transactions";
 import { asciiToBytes } from "@stacks/common";
-import { HiroApiService, getHiroApi } from "./hiro-api.js";
+import { HiroApiService, getHiroApi, isNotFoundError } from "./hiro-api.js";
 import { getBnsV2Api, BnsV2ApiService } from "./bnsv2-api.js";
 import { getContracts, parseContractId, type Network } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
-import { createStxPostCondition, createNftSendPostCondition } from "../transactions/post-conditions.js";
+import { createStxPostCondition } from "../transactions/post-conditions.js";
 
 // ============================================================================
 // Types
@@ -42,13 +42,17 @@ export interface BnsPrice {
 // ============================================================================
 
 /**
- * Check if an error is a "not found" error (404)
+ * A name with its namespace. A bare label is a .btc name; anything with a
+ * dot already names its namespace (alice.id stays alice.id).
  */
-function isNotFoundError(error: unknown): boolean {
-  if (error instanceof Error) {
-    return error.message.includes("(404)") || error.message.includes("not found");
-  }
-  return false;
+export function bnsFullName(name: string): string {
+  return name.includes(".") ? name : `${name}.btc`;
+}
+
+/** Split a full name into its label and namespace. */
+function splitName(fullName: string): [string, string] {
+  const dot = fullName.lastIndexOf(".");
+  return [fullName.slice(0, dot), fullName.slice(dot + 1)];
 }
 
 export class BnsService {
@@ -58,16 +62,16 @@ export class BnsService {
 
   constructor(private network: Network) {
     this.hiro = getHiroApi(network);
-    this.bnsV2 = getBnsV2Api();
+    this.bnsV2 = getBnsV2Api(network);
     this.contracts = getContracts(network);
   }
 
   /**
    * Lookup a BNS name and get the associated address
-   * Resolved through the BNS V2 API, the source of truth for .btc names
+   * Resolved through the BNS V2 API, the registry for every namespace
    */
   async lookupName(name: string): Promise<BnsLookupResult | null> {
-    const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
+    const fullName = bnsFullName(name);
 
     try {
       const info = await this.bnsV2.getNameInfo(fullName);
@@ -107,10 +111,10 @@ export class BnsService {
 
   /**
    * Get detailed info about a BNS name
-   * Read from the BNS V2 API, the source of truth for .btc names
+   * Read from the BNS V2 API, the registry for every namespace
    */
   async getNameInfo(name: string): Promise<BnsNameInfo | null> {
-    const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
+    const fullName = bnsFullName(name);
 
     try {
       const info = await this.bnsV2.getNameInfo(fullName);
@@ -136,7 +140,7 @@ export class BnsService {
    * has no active registration for it
    */
   async checkAvailability(name: string): Promise<boolean> {
-    const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
+    const fullName = bnsFullName(name);
 
     try {
       return !(await this.bnsV2.nameExists(fullName));
@@ -147,46 +151,40 @@ export class BnsService {
   }
 
   /**
-   * Get the price of a BNS name
-   * Uses appropriate contract based on namespace (V2 for .btc, V1 for others)
+   * Get the price of a BNS name, from the contract the registration will
+   * call: BNS V2 for name-claim-fast, else V2 for .btc and V1 for the 2-step
+   * flow in other namespaces.
    */
-  async getPrice(name: string): Promise<BnsPrice> {
-    const fullName = name.includes(".") ? name : `${name}.btc`;
-    const [baseName, namespace] = fullName.split(".");
-
-    // Get the appropriate contract for this namespace
-    const { address, name: contractName } = this.getBnsContract(namespace);
-    const contractId = `${address}.${contractName}`;
+  async getPrice(name: string, version?: 1 | 2): Promise<BnsPrice> {
+    const fullName = bnsFullName(name);
+    const [baseName, namespace] = splitName(fullName);
+    const contract = this.getBnsContract(namespace, version);
+    const contractId = `${contract.address}.${contract.name}`;
 
     const result = await this.hiro.callReadOnlyFunction(
       contractId,
       "get-name-price",
-      [
-        bufferCV(Buffer.from(namespace)),
-        bufferCV(Buffer.from(baseName)),
-      ],
-      address
+      [bufferCV(Buffer.from(namespace)), bufferCV(Buffer.from(baseName))],
+      contract.address
     );
-
     if (!result.okay || !result.result) {
-      throw new Error(`Failed to get price for ${fullName}: ${result.cause || "unknown error"}`);
+      throw new Error(`${contractId}.get-name-price failed for ${fullName}: ${result.cause}`);
     }
 
-    // Parse the Clarity response
-    const decoded = cvToJSON(hexToCV(result.result));
-    // Handle nested response structure: V2 returns (ok (ok u<price>)), V1 returns (ok u<price>)
-    const priceValue = decoded?.value?.value?.value ?? decoded?.value?.value ?? decoded?.value ?? decoded;
-
-    if (priceValue === undefined || priceValue === null) {
-      throw new Error(`Failed to parse price response for ${fullName}`);
+    // V1 returns (ok uint); V2 returns (ok (ok uint)), the inner err carrying
+    // the namespace's error code.
+    const outer = cvToJSON(hexToCV(result.result));
+    const inner = contract.version === 2 ? outer.value : outer;
+    if (!outer.success || !inner.success) {
+      throw new Error(
+        `${contractId}.get-name-price returned an error for ${fullName}: ${JSON.stringify(inner.value)}`
+      );
     }
-
-    const amountMicroStx = String(priceValue);
-    const amountStx = formatStx(amountMicroStx).replace(" STX", "");
+    const amountMicroStx = String(inner.value.value);
     return {
       units: "ustx",
       amount: amountMicroStx,
-      amountStx,
+      amountStx: formatStx(amountMicroStx).replace(" STX", ""),
     };
   }
 
@@ -198,31 +196,13 @@ export class BnsService {
   }
 
   /**
-   * Resolve a name to an address (convenient wrapper)
+   * The BNS contract for a namespace: V2 for .btc (and whenever V2 is asked
+   * for), V1 for the 2-step flow in other namespaces.
    */
-  async resolve(name: string): Promise<string | null> {
-    const result = await this.lookupName(name);
-    return result?.address || null;
-  }
-
-  /**
-   * Get BNS contract based on namespace
-   * - V2 for .btc namespace (active registry)
-   * - V1 for other namespaces (legacy)
-   */
-  private getBnsContract(namespace: string): { address: string; name: string; version: 1 | 2 } {
-    if (namespace === "btc") {
-      // BNS V2 for .btc names
-      return {
-        address: "SP2QEZ06AGJ3RKJPBV14SY1V5BBFNAW33D96YPGZF",
-        name: "BNS-V2",
-        version: 2,
-      };
-    } else {
-      // BNS V1 for other namespaces
-      const { address, name } = parseContractId(this.contracts.BNS);
-      return { address, name, version: 1 };
-    }
+  private getBnsContract(namespace: string, version?: 1 | 2): { address: string; name: string; version: 1 | 2 } {
+    const useV2 = version === 2 || (version === undefined && namespace === "btc");
+    const { address, name } = parseContractId(useV2 ? this.contracts.BNS_V2 : this.contracts.BNS);
+    return { address, name, version: useV2 ? 2 : 1 };
   }
 
   /**
@@ -247,13 +227,14 @@ export class BnsService {
     name: string,
     sendTo?: string
   ): Promise<TransferResult> {
-    const fullName = name.includes(".") ? name : `${name}.btc`;
-    const [baseName, namespace] = fullName.split(".");
+    const fullName = bnsFullName(name);
+    const [baseName, namespace] = splitName(fullName);
 
-    const { address: contractAddress, name: contractName } = this.getBnsContract(namespace);
+    // name-claim-fast exists only in BNS V2, which holds every namespace.
+    const { address: contractAddress, name: contractName } = this.getBnsContract(namespace, 2);
 
     // Get the price to burn (for post-condition)
-    const price = await this.getPrice(fullName);
+    const price = await this.getPrice(fullName, 2);
     const stxToBurn = BigInt(price.amount);
 
     const recipient = sendTo || account.address;
@@ -289,8 +270,8 @@ export class BnsService {
     name: string,
     salt: string
   ): Promise<TransferResult> {
-    const fullName = name.includes(".") ? name : `${name}.btc`;
-    const [baseName, namespace] = fullName.split(".");
+    const fullName = bnsFullName(name);
+    const [baseName, namespace] = splitName(fullName);
 
     const { address: contractAddress, name: contractName, version } = this.getBnsContract(namespace);
 
@@ -344,8 +325,8 @@ export class BnsService {
     salt: string,
     zonefileHash?: string
   ): Promise<TransferResult> {
-    const fullName = name.includes(".") ? name : `${name}.btc`;
-    const [baseName, namespace] = fullName.split(".");
+    const fullName = bnsFullName(name);
+    const [baseName, namespace] = splitName(fullName);
 
     const { address: contractAddress, name: contractName, version } = this.getBnsContract(namespace);
 
@@ -388,127 +369,6 @@ export class BnsService {
     });
   }
 
-  /**
-   * Update a name's zonefile
-   */
-  async updateZonefile(
-    account: Account,
-    name: string,
-    zonefile: string
-  ): Promise<TransferResult> {
-    const { address: contractAddress, name: contractName } = parseContractId(this.contracts.BNS);
-
-    const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
-    const [baseName, namespace] = fullName.split(".");
-
-    const functionArgs: ClarityValue[] = [
-      bufferCV(Buffer.from(namespace)),
-      bufferCV(Buffer.from(baseName)),
-      bufferCV(Buffer.from(zonefile)),
-    ];
-
-    // No post conditions needed for zonefile updates (doesn't move assets)
-    return callContract(account, {
-      contractAddress,
-      contractName,
-      functionName: "name-update",
-      functionArgs,
-      postConditions: [],
-    });
-  }
-
-  /**
-   * Transfer a BNS name to a new owner
-   */
-  async transferName(
-    account: Account,
-    name: string,
-    newOwner: string,
-    zonefile?: string
-  ): Promise<TransferResult> {
-    const { address: contractAddress, name: contractName } = parseContractId(this.contracts.BNS);
-
-    const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
-    const [baseName, namespace] = fullName.split(".");
-
-    const functionArgs: ClarityValue[] = [
-      bufferCV(Buffer.from(namespace)),
-      bufferCV(Buffer.from(baseName)),
-      { type: "principal", value: newOwner } as unknown as ClarityValue,
-      zonefile ? bufferCV(Buffer.from(zonefile)) : bufferCV(Buffer.alloc(0)),
-    ];
-
-    // Fetch the BNS contract interface to get the NFT name
-    const bnsContractId = this.contracts.BNS;
-    const contractInterface = await this.hiro.getContractInterface(bnsContractId);
-    if (!contractInterface.non_fungible_tokens || contractInterface.non_fungible_tokens.length === 0) {
-      throw new Error(`No NFT tokens found in BNS contract ${bnsContractId}`);
-    }
-    const nftName = contractInterface.non_fungible_tokens[0].name;
-
-    // BNS NFT token ID is a tuple: {name: (buff 48), namespace: (buff 20)}
-    const nftTokenId = tupleCV({
-      name: bufferCV(Buffer.from(baseName)),
-      namespace: bufferCV(Buffer.from(namespace)),
-    });
-
-    // Add post condition: sender must send the BNS name NFT
-    const postCondition = createNftSendPostCondition(
-      account.address,
-      bnsContractId,
-      nftName,
-      nftTokenId
-    );
-
-    return callContract(account, {
-      contractAddress,
-      contractName,
-      functionName: "name-transfer",
-      functionArgs,
-      postConditions: [postCondition],
-    });
-  }
-
-  /**
-   * Renew a BNS name
-   */
-  async renewName(
-    account: Account,
-    name: string
-  ): Promise<TransferResult> {
-    const { address: contractAddress, name: contractName } = parseContractId(this.contracts.BNS);
-
-    const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
-    const [baseName, namespace] = fullName.split(".");
-
-    // Get the renewal price
-    const price = await this.getPrice(fullName);
-    if (!price) {
-      throw new Error("Could not determine renewal price");
-    }
-    const stxToBurn = BigInt(price.amount);
-
-    const functionArgs: ClarityValue[] = [
-      bufferCV(Buffer.from(namespace)),
-      bufferCV(Buffer.from(baseName)),
-      uintCV(stxToBurn),
-    ];
-
-    // Add post condition: sender must burn exactly stxToBurn amount for renewal
-    const postCondition = createStxPostCondition(
-      account.address,
-      "eq",
-      stxToBurn
-    );
-
-    return callContract(account, {
-      contractAddress,
-      contractName,
-      functionName: "name-renewal",
-      functionArgs,
-      postConditions: [postCondition],
-    });
-  }
 }
 
 // ============================================================================

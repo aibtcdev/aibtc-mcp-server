@@ -2,7 +2,7 @@ import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
-import { getBnsService } from "../services/bns.service.js";
+import { getBnsService, bnsFullName } from "../services/bns.service.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import crypto from "crypto";
 
@@ -11,7 +11,7 @@ export function registerBnsTools(server: McpServer): void {
   server.registerTool(
     "lookup_bns_name",
     {
-      description: "Resolve a .btc domain name to its Stacks address.",
+      description: "Resolve a BNS name (any namespace: .btc, .id, ...) to its Stacks address. A name without a namespace is read as .btc.",
       inputSchema: z.object({
         name: z.string().describe("BNS name to lookup (e.g., 'alice.btc' or 'alice')"),
       }),
@@ -122,7 +122,7 @@ export function registerBnsTools(server: McpServer): void {
         const available = await bnsService.checkAvailability(name);
 
         return createJsonResponse({
-          name: name.endsWith(".btc") ? name : `${name}.btc`,
+          name: bnsFullName(name),
           available,
           network: NETWORK,
         });
@@ -147,7 +147,7 @@ export function registerBnsTools(server: McpServer): void {
         const price = await bnsService.getPrice(name);
 
         return createJsonResponse({
-          name: name.endsWith(".btc") ? name : `${name}.btc`,
+          name: bnsFullName(name),
           network: NETWORK,
           price: {
             units: price.units,
@@ -223,13 +223,13 @@ export function registerBnsTools(server: McpServer): void {
           );
         }
 
-        // Get the price for reference
-        const price = await bnsService.getPrice(name);
+        // The price name-claim-fast burns (BNS V2)
+        const price = await bnsService.getPrice(name, 2);
 
         // Perform the claim
         const result = await bnsService.claimNameFast(account, name, sendTo);
 
-        const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
+        const fullName = bnsFullName(name);
 
         return await confirmedTxResponse(result.txid, {
           method: "name-claim-fast (single transaction)",
@@ -242,7 +242,7 @@ export function registerBnsTools(server: McpServer): void {
                 stx: price.amountStx + " STX",
               }
             : null,
-          message: `Name "${fullName}" claimed! Once confirmed (~10 min), it will be registered to ${sendTo || account.address}.`,
+          message: `name-claim-fast for "${fullName}" to ${sendTo || account.address}.`,
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -292,7 +292,7 @@ export function registerBnsTools(server: McpServer): void {
         // Perform the preorder
         const result = await bnsService.preorderName(account, name, usedSalt);
 
-        const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
+        const fullName = bnsFullName(name);
 
         return await confirmedTxResponse(result.txid, {
           step: "1 of 2 (preorder)",
@@ -340,7 +340,7 @@ export function registerBnsTools(server: McpServer): void {
         // Perform the registration
         const result = await bnsService.registerName(account, name, salt);
 
-        const fullName = name.endsWith(".btc") ? name : `${name}.btc`;
+        const fullName = bnsFullName(name);
 
         return await confirmedTxResponse(result.txid, {
           step: "2 of 2 (register)",
