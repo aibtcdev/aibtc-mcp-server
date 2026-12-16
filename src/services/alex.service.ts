@@ -107,7 +107,36 @@ export class AlexDexService {
   }
 
   /**
-   * Get a swap quote for token X to token Y using ALEX SDK
+   * The token's own decimals. The ALEX SDK takes and returns every amount in
+   * 8-decimal fixed point, whatever the token, so amounts in the token's smallest
+   * units (micro-STX for STX) are converted at the SDK boundary.
+   */
+  private async underlyingDecimals(currency: Currency): Promise<number> {
+    const info = (await this.getTokenInfos()).find((t) => t.id === currency);
+    if (!info) throw new Error(`ALEX has no token info for ${currency}`);
+    return info.underlyingTokenDecimals;
+  }
+
+  private async toAlexUnits(amount: bigint, currency: Currency): Promise<bigint> {
+    const decimals = await this.underlyingDecimals(currency);
+    if (decimals <= 8) return amount * 10n ** BigInt(8 - decimals);
+    const scale = 10n ** BigInt(decimals - 8);
+    if (amount % scale !== 0n) {
+      throw new Error(
+        `${currency} has ${decimals} decimals but ALEX uses 8: ${amount} is not a whole multiple of ${scale}.`
+      );
+    }
+    return amount / scale;
+  }
+
+  private async fromAlexUnits(amount: bigint, currency: Currency): Promise<bigint> {
+    const decimals = await this.underlyingDecimals(currency);
+    return decimals <= 8 ? amount / 10n ** BigInt(8 - decimals) : amount * 10n ** BigInt(decimals - 8);
+  }
+
+  /**
+   * Get a swap quote for token X to token Y using ALEX SDK. Amounts are in each
+   * token's smallest units.
    */
   async getSwapQuote(
     tokenX: string,
@@ -120,7 +149,10 @@ export class AlexDexService {
     const currencyX = await this.resolveCurrency(tokenX);
     const currencyY = await this.resolveCurrency(tokenY);
 
-    const amountOut = await this.sdk.getAmountTo(currencyX, amountIn, currencyY);
+    const amountOut = await this.fromAlexUnits(
+      await this.sdk.getAmountTo(currencyX, await this.toAlexUnits(amountIn, currencyX), currencyY),
+      currencyY
+    );
 
     // Get route info
     const routeCurrencies = await this.sdk.getRouter(currencyX, currencyY);
@@ -155,8 +187,8 @@ export class AlexDexService {
       account.address,
       currencyX,
       currencyY,
-      amountIn,
-      minAmountOut
+      await this.toAlexUnits(amountIn, currencyX),
+      await this.toAlexUnits(minAmountOut, currencyY)
     );
 
     // Use callContract from builder so nonce tracking and fee clamping apply automatically.

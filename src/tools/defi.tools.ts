@@ -24,7 +24,7 @@ Note: ALEX DEX is only available on mainnet.`,
       inputSchema: z.object({
         tokenX: z.string().describe("Input token contract ID"),
         tokenY: z.string().describe("Output token contract ID"),
-        amountIn: z.string().describe("Amount of tokenX to swap (in smallest units)"),
+        amountIn: z.string().describe("Amount of tokenX to swap, in its smallest units (micro-STX for STX)"),
       }),
     },
     async ({ tokenX, tokenY, amountIn }) => {
@@ -74,7 +74,7 @@ Note: ALEX DEX is only available on mainnet.`,
       inputSchema: z.object({
         tokenX: z.string().describe("Input token contract ID"),
         tokenY: z.string().describe("Output token contract ID"),
-        amountIn: z.string().describe("Amount of tokenX to swap (in smallest units)"),
+        amountIn: z.string().describe("Amount of tokenX to swap, in its smallest units (micro-STX for STX)"),
         minAmountOut: z
           .string()
           .optional()
