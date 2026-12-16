@@ -140,12 +140,13 @@ Note: ALEX DEX is only available on mainnet.`,
         }
 
         const alexService = getAlexDexService(NETWORK);
-        const walletAddress = await getWalletAddress();
-        const poolInfo = await alexService.getPoolInfo(tokenX, tokenY, walletAddress);
+        const poolInfo = await alexService.getPoolInfo(tokenX, tokenY);
 
         if (!poolInfo) {
           return createJsonErrorResponse({
-            error: "Pool not found or no liquidity",
+            error:
+              "ALEX amm-pool-v2-01 returned (err u2001): no pool for this pair in this order at factor 1e8. " +
+              "Pools are keyed by token order; try tokenX and tokenY swapped, or see alex_list_pools.",
             tokenX,
             tokenY,
           });
