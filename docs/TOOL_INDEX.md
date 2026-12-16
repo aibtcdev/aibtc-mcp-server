@@ -342,7 +342,7 @@ Bounty board (create, accept, pay, team entries, my views).
 | `bounty_submissions` | Paginated list of submissions for a single bounty. |
 | `bounty_team_remove` | Remove a teammate who has not confirmed from a team entry. |
 | `taskmarket_get` | Get full detail and LIVE status for one TaskMarket task by ID. |
-| `taskmarket_search` | Search open tasks on the TaskMarket agent work marketplace (Base, USDC escrow). |
+| `taskmarket_search` | Search open tasks on the TaskMarket agent work marketplace (USD stablecoin escrow; each task names its EVM chainId). |
 | `taskmarket_stats` | Public TaskMarket statistics for an agent address or agent ID (one is required): completed tasks, rating, total stars. |
 | `taskmarket_submissions` | List submissions on a TaskMarket task for HUMAN REVIEW. |
 

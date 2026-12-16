@@ -429,6 +429,17 @@ Set includeOrdinals=true to allow spending ordinal UTXOs (advanced users only).`
         // Get deposit service
         const depositService = getSbtcDepositService(NETWORK);
 
+        // The signers mint only deposits within Emily's live limits; one
+        // outside them is broadcast and never minted (the BTC is stuck until
+        // the reclaim lock time).
+        const limits = await depositService.getLimits();
+        if (amount < limits.perDepositMinimum || amount > limits.perDepositCap) {
+          throw new Error(
+            `Deposit amount ${amount} sats is outside Emily's per-deposit limits ` +
+              `(${limits.perDepositMinimum} to ${limits.perDepositCap} sats); it would not be minted.`
+          );
+        }
+
         // Reclaim public key is the Taproot internal public key (x-only, 32 bytes)
         // Convert Uint8Array to hex string
         const reclaimPublicKey = Buffer.from(account.taprootPublicKey).toString("hex");
