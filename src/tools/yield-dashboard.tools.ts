@@ -100,11 +100,17 @@ function formatStxAmount(microStx: number): string {
   return (microStx / 1e6).toFixed(6);
 }
 
+/** The read error of a position, when it has one, for the tool output. */
+function readError(p: ProtocolPosition): { error?: string } {
+  return p.details.error ? { error: String(p.details.error) } : {};
+}
+
 // ============================================================================
 // Protocol Readers
 // ============================================================================
 
-async function readZestPosition(walletAddress: string): Promise<ProtocolPosition> {
+/** walletAddress null reads the rates only (no wallet position). */
+async function readZestPosition(walletAddress: string | null): Promise<ProtocolPosition> {
   const pos: ProtocolPosition = {
     protocol: "Zest Protocol",
     asset: "sBTC",
@@ -118,7 +124,7 @@ async function readZestPosition(walletAddress: string): Promise<ProtocolPosition
   try {
     const hiro = getHiroApi("mainnet");
     const read = async (contract: string, fn: string, args: ClarityValue[]) => {
-      const res = await hiro.callReadOnlyFunction(contract, fn, args, walletAddress);
+      const res = await hiro.callReadOnlyFunction(contract, fn, args, walletAddress ?? ZEST_DATA.split(".")[0]);
       if (!res.okay || !res.result) {
         throw new Error(`${contract}.${fn} failed: ${res.cause ?? "no result"}`);
       }
@@ -130,6 +136,7 @@ async function readZestPosition(walletAddress: string): Promise<ProtocolPosition
     pos.apyPct = Number(uintField(apys, "supply-apy")) / 100;
     pos.details.borrowApyPct = Number(uintField(apys, "borrow-apy")) / 100;
     pos.details.utilizationPct = Number(uintField(apys, "utilization")) / 100;
+    if (walletAddress === null) return pos;
 
     // zsBTC shares: those held as collateral plus any loose in the wallet
     const position = await getZestProtocolService("mainnet").getUserPosition("sBTC", walletAddress);
@@ -343,19 +350,23 @@ Bitflow and Stacking report apyPct: null.`,
             zest: {
               valueSats: zest.valueSats,
               apyPct: zest.apyPct,
+              ...readError(zest),
             },
             alex: {
               valueSats: alex.valueSats,
               apyPct: alex.apyPct,
+              ...readError(alex),
             },
             bitflow: {
               valueSats: bitflow.valueSats,
               apyPct: bitflow.apyPct,
+              ...readError(bitflow),
             },
             stacking: {
               valueMicroStx: stacking.valueSats,
               valueStx: stacking.valueSats / 1_000_000,
               apyPct: stacking.apyPct,
+              ...readError(stacking),
             },
           },
           walletSbtcSats: balances.sbtcSats,
@@ -446,13 +457,11 @@ Mainnet data only (contract addresses are mainnet-specific).`,
     },
     async () => {
       try {
-        // APY breakdown does not require a wallet — use burn address as dummy
-        const dummyAddress = "SP000000000000000000002Q6VF78";
-
+        // Rates only: no wallet position is read.
         const [zest, alex, bitflow] = await Promise.all([
-          readZestPosition(dummyAddress),
-          readAlexPosition(dummyAddress),
-          readBitflowPosition(dummyAddress),
+          readZestPosition(null),
+          readAlexPosition(ALEX_CONTRACT),
+          readBitflowPosition(ALEX_CONTRACT),
         ]);
 
         return createJsonResponse({
@@ -463,12 +472,14 @@ Mainnet data only (contract addresses are mainnet-specific).`,
               asset: "sBTC",
               supplyApyPct: zest.apyPct,
               riskScore: zest.riskScore,
+              ...readError(zest),
             },
             {
               protocol: "ALEX DEX",
               asset: "aBTC/STX LP",
               apyPct: alex.apyPct,
               riskScore: alex.riskScore,
+              ...readError(alex),
             },
             {
               protocol: "Bitflow",
@@ -531,12 +542,26 @@ Read-only. Mainnet-only. Requires an unlocked wallet for address context.`,
           readStackingPosition(walletAddress),
         ]);
 
-        const totalValue = positions.reduce((s, p) => s + p.valueSats, 0);
+        // An allocation built from a position that failed to read would advise
+        // from a 0, so refuse instead.
+        const failed = positions.filter((p) => p.details.error);
+        if (failed.length > 0) {
+          throw new Error(
+            "Could not read every position: " +
+              failed.map((p) => `${p.protocol}: ${p.details.error}`).join("; ")
+          );
+        }
+
+        // Stacking is in micro-STX and there is no price source to convert it,
+        // so allocations are over the sats positions only.
         const keys = ["zest", "alex", "bitflow", "stacking"];
-        const currentAllocation: Record<string, number> = {};
+        const totalValue = positions
+          .filter((p) => p.valueUnit === "sats")
+          .reduce((s, p) => s + p.valueSats, 0);
+        const currentAllocation: Record<string, number | null> = {};
         positions.forEach((p, i) => {
           currentAllocation[keys[i]] =
-            totalValue > 0 ? Math.round((p.valueSats / totalValue) * 100) : 0;
+            p.valueUnit !== "sats" ? null : totalValue > 0 ? Math.round((p.valueSats / totalValue) * 100) : 0;
         });
 
         const targets: Record<string, Record<string, number>> = {
@@ -549,7 +574,9 @@ Read-only. Mainnet-only. Requires an unlocked wallet for address context.`,
 
         const suggestions: string[] = [];
         for (const key of keys) {
-          const diff = suggested[key] - (currentAllocation[key] || 0);
+          const current = currentAllocation[key];
+          if (current === null) continue;
+          const diff = suggested[key] - current;
           if (Math.abs(diff) >= 5) {
             const protocol = positions[keys.indexOf(key)].protocol;
             if (diff > 0) {
@@ -587,6 +614,10 @@ Read-only. Mainnet-only. Requires an unlocked wallet for address context.`,
           riskTolerance: riskLevel,
           totalValueSats: totalValue,
           currentAllocation,
+          stackingMicroStx: positions[3].valueSats,
+          note:
+            "currentAllocation covers sats positions only; stacking is in STX (stackingMicroStx) " +
+            "with no price source to convert it, so it is null and not compared to its target.",
           suggestedAllocation: suggested,
           suggestions,
           positions: positions.map((p) => ({
