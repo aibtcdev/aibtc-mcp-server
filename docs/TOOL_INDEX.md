@@ -91,7 +91,7 @@ Stacks transactions, contracts, tokens, NFTs, chain queries, nonce tools.
 | `nonce_fill_gap` | Fill a nonce gap by sending a minimal STX transfer at the specified nonce. |
 | `nonce_heal` | Diagnose and heal the full nonce state for the active wallet in one shot. |
 | `nonce_health` | Check the sender nonce health for the active wallet. |
-| `recover_sponsor_nonce` | Attempt automated recovery of stuck sponsor transactions via the relay API, or resync the local nonce counter. |
+| `recover_sponsor_nonce` | Force-reset the MCP server's in-memory nonce counter for the active wallet. |
 | `transfer_nft` | Transfer an NFT (SIP-009) to a recipient address. |
 | `transfer_token` | Transfer any SIP-010 token to a recipient address. |
 | `tx_status_deep` | Deep diagnostic view correlating sender nonces with sponsor nonces for sponsored transactions. |

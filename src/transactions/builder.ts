@@ -100,7 +100,7 @@ export async function getNextNonce(address: string, network: Network): Promise<b
     if (nonceInfo.detected_missing_nonces && nonceInfo.detected_missing_nonces.length > 0) {
       console.warn(
         `[nonce] detected_missing_nonces for ${address}: [${nonceInfo.detected_missing_nonces.join(", ")}]. ` +
-        `These gaps may stall pending transactions. Use recover_sponsor_nonce with action=fill-gaps to resolve.`
+        `These gaps may stall pending transactions. Use nonce_fill_gap to fill them.`
       );
     }
 

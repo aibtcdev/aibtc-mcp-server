@@ -5,7 +5,7 @@
  * separate from the caller-facing x402 payment state machine.
  */
 
-import { getSponsorRelayUrl, getSponsorApiKey } from "../config/sponsor.js";
+import { getSponsorRelayUrl } from "../config/sponsor.js";
 import type { Network } from "../config/networks.js";
 import { getHiroApi } from "../services/hiro-api.js";
 
@@ -368,103 +368,4 @@ export function formatRelayHealthStatus(status: RelayHealthStatus): string {
   }
   
   return lines.join("\n");
-}
-
-export interface RelayRecoveryResult {
-  supported: boolean;
-  message?: string;
-  result?: unknown;
-}
-
-/**
- * Send a recovery request to the relay API.
- *
- * Shared implementation for RBF and gap-fill operations which differ only in
- * path, request body, and the "unsupported" message shown when the relay
- * returns 404 or 501.
- */
-async function relayRecoveryRequest(
-  network: Network,
-  relayPath: string,
-  body: Record<string, unknown>,
-  unsupportedMessage: string,
-  apiKey?: string,
-): Promise<RelayRecoveryResult> {
-  const relayUrl = getSponsorRelayUrl(network);
-  const resolvedKey = apiKey || getSponsorApiKey();
-
-  if (!resolvedKey) {
-    return {
-      supported: true,
-      message: "No sponsor API key available. Set SPONSOR_API_KEY env var or use a wallet with sponsorApiKey configured.",
-    };
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30000);
-
-  try {
-    const res = await fetch(`${relayUrl}${relayPath}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${resolvedKey}`,
-      },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-
-    if (res.status === 404 || res.status === 501) {
-      return { supported: false, message: unsupportedMessage };
-    }
-
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`Relay ${relayPath} failed: HTTP ${res.status} — ${text}`);
-    }
-
-    const result = await res.json();
-    return { supported: true, result };
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-/**
- * Attempt RBF (replace-by-fee) on stuck transactions via the relay API.
- * If txids is provided, only those transactions are bumped; otherwise the relay
- * bumps all stuck transactions it knows about.
- *
- * Gracefully returns { supported: false } if the relay returns 404 or 501.
- */
-export function attemptRbf(network: Network, txids?: string[], apiKey?: string): Promise<RelayRecoveryResult> {
-  const body: Record<string, unknown> = {};
-  if (txids && txids.length > 0) body.txids = txids;
-
-  return relayRecoveryRequest(
-    network,
-    "/recovery/rbf",
-    body,
-    "Relay does not support RBF recovery yet. Share stuck txids with the AIBTC team for manual recovery.",
-    apiKey,
-  );
-}
-
-/**
- * Attempt to fill nonce gaps on the relay by having it submit placeholder transactions.
- * If nonces is provided, only those gaps are filled; otherwise the relay fills all detected gaps.
- *
- * Gracefully returns { supported: false } if the relay returns 404 or 501.
- */
-export function attemptFillGaps(network: Network, nonces?: number[], apiKey?: string): Promise<RelayRecoveryResult> {
-  const body: Record<string, unknown> = {};
-  if (nonces && nonces.length > 0) body.nonces = nonces;
-
-  return relayRecoveryRequest(
-    network,
-    "/recovery/fill-gaps",
-    body,
-    "Relay does not support nonce gap-fill recovery yet. Share missing nonces with the AIBTC team for manual recovery.",
-    apiKey,
-  );
 }
