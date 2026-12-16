@@ -174,7 +174,7 @@ export class ZestProtocolService {
   }
 
   /**
-   * Get all supported assets from Zest Protocol (v0-4-market)
+   * Get all supported assets from Zest Protocol (v0-8-market)
    */
   async getAssets(): Promise<ZestAsset[]> {
     this.ensureMainnet();
@@ -210,61 +210,52 @@ export class ZestProtocolService {
 
     const assetConfig = this.getAssetConfig(asset);
 
-    try {
-      const result = await this.hiro.callReadOnlyFunction(
-        this.contracts!.data,
-        "get-user-position",
-        [principalCV(userAddress), noneCV()],
-        userAddress
+    const result = await this.hiro.callReadOnlyFunction(
+      this.contracts!.data,
+      "get-user-position",
+      [principalCV(userAddress), noneCV()],
+      userAddress
+    );
+
+    if (!result.okay || !result.result) {
+      throw new Error(
+        `Failed to read Zest position for ${userAddress}: ${result.cause || "read-only call failed"}`
       );
-
-      if (!result.okay || !result.result) {
-        return null;
-      }
-
-      const decoded = cvToJSON(hexToCV(result.result));
-      if (!decoded || decoded.success === false) {
-        return null;
-      }
-
-      // Unwrap (ok ...) → tuple with nested .value from cvToJSON
-      const position = decoded.value?.value ?? decoded.value;
-      if (!position) {
-        return null;
-      }
-
-      // Extract collateral shares for this asset from collateral list
-      // collateral: list of { aid: uint, amount: uint }
-      // Collateral uses zToken IDs (assetId + 1): zSTX=1, zsBTC=3, zstSTX=5, etc.
-      const zTokenId = assetConfig.assetId + 1;
-      const collateralList: any[] = position["collateral"]?.value ?? [];
-      const collateralEntry = collateralList.find(
-        (c: any) => String(c.value?.aid?.value) === String(zTokenId)
-      );
-      const suppliedShares = collateralEntry?.value?.amount?.value ?? "0";
-
-      // Extract debt for this asset from debt list
-      const debtList: any[] = position["debt"]?.value ?? [];
-      const debtEntry = debtList.find(
-        (d: any) =>
-          String(d.value?.["asset-id"]?.value ?? d.value?.aid?.value) ===
-          String(assetConfig.assetId)
-      );
-      const borrowed =
-        debtEntry?.value?.["actual-debt"]?.value ??
-        debtEntry?.value?.scaled?.value ??
-        "0";
-
-      return {
-        asset,
-        suppliedShares,
-        borrowed,
-        healthFactor: position["health-factor"]?.value,
-      };
-    } catch (error) {
-      if (isNotFoundError(error)) return null;
-      throw error;
     }
+
+    const decoded = cvToJSON(hexToCV(result.result));
+    if (decoded.success === false) {
+      throw new Error(
+        `Zest get-user-position returned (err u${decoded.value?.value}) for ${userAddress}`
+      );
+    }
+
+    // Unwrap (ok ...) → tuple with nested .value from cvToJSON
+    const position = decoded.value?.value;
+    if (!position || !Array.isArray(position["collateral"]?.value) || !Array.isArray(position["debt"]?.value)) {
+      throw new Error(`Unexpected Zest get-user-position response: ${JSON.stringify(decoded).slice(0, 500)}`);
+    }
+
+    // collateral: list of { aid: uint, amount: uint }
+    // Collateral uses zToken IDs (assetId + 1): zSTX=1, zsBTC=3, zstSTX=5, etc.
+    const zTokenId = assetConfig.assetId + 1;
+    const collateralEntry = position["collateral"].value.find(
+      (c: any) => String(c.value?.aid?.value) === String(zTokenId)
+    );
+    const suppliedShares = collateralEntry?.value?.amount?.value ?? "0";
+
+    // debt: list of { actual-debt, asset-id, scaled-debt, ... }
+    const debtEntry = position["debt"].value.find(
+      (d: any) => String(d.value?.["asset-id"]?.value) === String(assetConfig.assetId)
+    );
+    const borrowed = debtEntry?.value?.["actual-debt"]?.value ?? "0";
+
+    return {
+      asset,
+      suppliedShares,
+      borrowed,
+      healthFactor: position["health-factor"]?.value,
+    };
   }
 
   /**
@@ -280,15 +271,21 @@ export class ZestProtocolService {
       userAddress
     );
     if (!vaultResult.okay || !vaultResult.result) {
-      return false;
+      throw new Error(
+        `Failed to read Zest vault position for ${userAddress}: ${vaultResult.cause || "read-only call failed"}`
+      );
     }
     const decoded = cvToJSON(hexToCV(vaultResult.result));
-    if (!decoded || decoded.success === false) {
-      return false;
+    if (decoded.success === false) {
+      throw new Error(
+        `Zest v0-market-vault get-position returned (err u${decoded.value?.value}) for ${userAddress}`
+      );
     }
-    const position = decoded.value?.value ?? decoded.value;
-    const debtList: unknown[] = position?.["debt"]?.value ?? [];
-    return Array.isArray(debtList) && debtList.length > 0;
+    const debtList = decoded.value?.value?.["debt"]?.value;
+    if (!Array.isArray(debtList)) {
+      throw new Error(`Unexpected Zest get-position response: ${JSON.stringify(decoded).slice(0, 500)}`);
+    }
+    return debtList.length > 0;
   }
 
   /**
@@ -413,7 +410,7 @@ export class ZestProtocolService {
    * 2. market → vault (underlying)
    * 3. user → market-vault (zTokens, minted to user then transferred)
    *
-   * Contract: v0-4-market.supply-collateral-add(ft, amount, min-shares, price-feeds)
+   * Contract: v0-8-market.supply-collateral-add(ft, amount, min-shares, price-feeds)
    */
   async supply(
     account: Account,
@@ -469,7 +466,7 @@ export class ZestProtocolService {
    * Token flow (1 ft-transfer):
    * 1. user → market-vault (zTokens registered as collateral)
    *
-   * Contract: v0-4-market.collateral-add(ft, amount, price-feeds)
+   * Contract: v0-8-market.collateral-add(ft, amount, price-feeds)
    */
   async enableCollateral(
     account: Account,
@@ -514,7 +511,7 @@ export class ZestProtocolService {
    * 2. market → vault (zTokens for redemption/burn)
    * 3. vault → user (underlying redeemed)
    *
-   * Contract: v0-4-market.collateral-remove-redeem(ft, amount, min-underlying, receiver, price-feeds)
+   * Contract: v0-8-market.collateral-remove-redeem(ft, amount, min-underlying, receiver, price-feeds)
    *
    * @param amount - Amount in zToken shares to withdraw
    */
@@ -576,7 +573,7 @@ export class ZestProtocolService {
    * Token flow (1 ft-transfer):
    * 1. vault → user (borrowed underlying)
    *
-   * Contract: v0-4-market.borrow(ft, amount, receiver, price-feeds)
+   * Contract: v0-8-market.borrow(ft, amount, receiver, price-feeds)
    */
   async borrow(
     account: Account,
@@ -617,7 +614,7 @@ export class ZestProtocolService {
    * Token flow (1 ft-transfer):
    * 1. user → vault (repayment, amount may be capped to actual debt on-chain)
    *
-   * Contract: v0-4-market.repay(ft, amount, on-behalf-of)
+   * Contract: v0-8-market.repay(ft, amount, on-behalf-of)
    */
   async repay(
     account: Account,

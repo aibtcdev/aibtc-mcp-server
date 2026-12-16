@@ -334,7 +334,7 @@ export function registerTeneroTools(server: McpServer): void {
     {
       description:
         "Get token holder distribution and concentration statistics. " +
-        "Shows total holders, top holder percentages, and Gini coefficient. " +
+        "Shows total holders, top holder and dev/sniper concentration, and the top holders list. " +
         "Powered by the Tenero API (optional TENERO_API_KEY in .env for higher rate limits).",
       inputSchema: z.object({
         contractId: z

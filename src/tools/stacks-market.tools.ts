@@ -109,36 +109,32 @@ async function callReadOnly(
   return cvToJSON(cv);
 }
 
-function parseQuoteTuple(
+/**
+ * Unwrap a `(response (tuple ...) err)` quote and read the named uint fields.
+ * Throws on `(err ...)` or when a field is missing, so a quote is never reported as 0.
+ */
+function parseQuoteTuple<K extends string>(
   result: unknown,
-  functionName: string
-): Record<string, unknown> {
-  if (result === null || result === undefined || typeof result !== "object") {
-    throw new Error(`Unexpected empty response from ${functionName}`);
+  functionName: string,
+  fields: readonly K[]
+): Record<K, number> {
+  const obj = result as { success?: boolean; value?: { value?: Record<string, unknown> } } | null;
+  if (!obj || typeof obj !== "object" || typeof obj.success !== "boolean") {
+    throw new Error(`Unexpected response from ${functionName}: ${JSON.stringify(result)}`);
   }
-  const obj = result as Record<string, unknown>;
-  let inner: unknown = obj;
-  if ("success" in obj) {
-    if (!obj.success) {
-      throw new Error(
-        `${functionName} returned contract error: ${JSON.stringify(obj.value)}`
-      );
+  if (!obj.success) {
+    throw new Error(`${functionName} returned contract error: ${JSON.stringify(obj.value)}`);
+  }
+  const tuple = obj.value?.value;
+  const out = {} as Record<K, number>;
+  for (const field of fields) {
+    const node = tuple?.[field] as { value?: string } | undefined;
+    if (node?.value === undefined) {
+      throw new Error(`${functionName} response is missing "${field}": ${JSON.stringify(obj.value)}`);
     }
-    inner = obj.value;
+    out[field] = Number(node.value);
   }
-  if (
-    inner &&
-    typeof inner === "object" &&
-    "value" in inner &&
-    typeof (inner as Record<string, unknown>).value === "object" &&
-    (inner as Record<string, unknown>).value !== null
-  ) {
-    return (inner as { value: Record<string, unknown> }).value;
-  }
-  if (inner && typeof inner === "object") {
-    return inner as Record<string, unknown>;
-  }
-  throw new Error(`Unexpected tuple response from ${functionName}`);
+  return out;
 }
 
 function parseUintResult(val: unknown): number {
@@ -336,11 +332,12 @@ Note: Stacks Market is only available on mainnet.`,
           uintCV(BigInt(shares)),
         ]);
 
-        const tuple = parseQuoteTuple(result, fnName);
-        const cost = parseUintResult(tuple.cost);
-        const total = parseUintResult(tuple.total ?? tuple.cost);
-        const feeLp = parseUintResult(tuple.feeLP);
-        const feeProtocol = parseUintResult(tuple.feeProtocol);
+        const {
+          cost,
+          total,
+          feeLP: feeLp,
+          feeProtocol,
+        } = parseQuoteTuple(result, fnName, ["cost", "total", "feeLP", "feeProtocol"] as const);
         return createJsonResponse({
           network: NETWORK,
           market_id,
@@ -401,11 +398,12 @@ Note: Stacks Market is only available on mainnet.`,
           uintCV(BigInt(shares)),
         ]);
 
-        const tuple = parseQuoteTuple(result, fnName);
-        const proceeds = parseUintResult(tuple.proceeds);
-        const total = parseUintResult(tuple.total ?? tuple.proceeds);
-        const feeLp = parseUintResult(tuple.feeLP);
-        const feeProtocol = parseUintResult(tuple.feeProtocol);
+        const {
+          proceeds,
+          total,
+          feeLP: feeLp,
+          feeProtocol,
+        } = parseQuoteTuple(result, fnName, ["proceeds", "total", "feeLP", "feeProtocol"] as const);
         return createJsonResponse({
           network: NETWORK,
           market_id,

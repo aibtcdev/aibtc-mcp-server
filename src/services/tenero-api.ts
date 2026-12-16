@@ -77,6 +77,22 @@ async function fetchTenero(
   return json.data;
 }
 
+function asObject(data: unknown, what: string): Record<string, unknown> {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error(`Tenero API returned an unexpected ${what} payload: ${JSON.stringify(data).slice(0, 300)}`);
+  }
+  return data as Record<string, unknown>;
+}
+
+function extractRows(data: unknown, what: string): unknown[] {
+  if (Array.isArray(data)) return data;
+  const rows = asObject(data, what).rows;
+  if (!Array.isArray(rows)) {
+    throw new Error(`Tenero API returned ${what} without a rows list: ${JSON.stringify(data).slice(0, 300)}`);
+  }
+  return rows;
+}
+
 /**
  * Get token details including metadata, price, and volume.
  * @param contractId - Token contract address (e.g. SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-alex)
@@ -103,35 +119,11 @@ export async function getMarketSummary(
   chain = "stacks"
 ): Promise<unknown> {
   const encoded = encodeURIComponent(contractId);
-  const [tokenRes, poolsRes] = await Promise.allSettled([
+  const [token, pools] = await Promise.all([
     fetchTenero(`/v1/${chain}/tokens/${encoded}`),
     fetchTenero(`/v1/${chain}/pools/?token_address=${encoded}&limit=10`),
   ]);
-
-  if (tokenRes.status === "rejected" && poolsRes.status === "rejected") {
-    throw tokenRes.reason;
-  }
-
-  const tokenData =
-    tokenRes.status === "fulfilled" &&
-    tokenRes.value &&
-    typeof tokenRes.value === "object"
-      ? (tokenRes.value as Record<string, unknown>)
-      : {};
-  const poolsPayload =
-    poolsRes.status === "fulfilled" &&
-    poolsRes.value &&
-    typeof poolsRes.value === "object" &&
-    "rows" in (poolsRes.value as Record<string, unknown>)
-      ? (poolsRes.value as { rows: unknown[] }).rows
-      : poolsRes.status === "fulfilled" && Array.isArray(poolsRes.value)
-        ? poolsRes.value
-        : undefined;
-
-  return {
-    ...tokenData,
-    ...(poolsPayload !== undefined ? { pools: poolsPayload } : {}),
-  };
+  return { ...asObject(token, "token"), pools: extractRows(pools, "pools") };
 }
 
 /**
@@ -232,39 +224,24 @@ export async function getHolderStats(
   chain = "stacks"
 ): Promise<unknown> {
   const encoded = encodeURIComponent(contractId);
-  const [holdersRes, tokenRes] = await Promise.allSettled([
+  const [holders, tokenData] = await Promise.all([
     fetchTenero(`/v1/${chain}/tokens/${encoded}/holders?limit=20`),
     fetchTenero(`/v1/${chain}/tokens/${encoded}`),
   ]);
-
-  if (holdersRes.status === "rejected" && tokenRes.status === "rejected") {
-    throw holdersRes.reason;
-  }
-
-  const token =
-    tokenRes.status === "fulfilled" &&
-    tokenRes.value &&
-    typeof tokenRes.value === "object"
-      ? (tokenRes.value as Record<string, unknown>)
-      : {};
-  const holdersObj =
-    holdersRes.status === "fulfilled" &&
-    holdersRes.value &&
-    typeof holdersRes.value === "object"
-      ? (holdersRes.value as { rows?: unknown[]; next?: unknown })
-      : {};
+  const token = asObject(tokenData, "token");
+  const holdersObj = asObject(holders, "holders");
 
   return {
     contractId,
-    holder_count: token.holder_count ?? null,
-    top10_holders_pct: token.top10_holders_pct ?? null,
-    dev_holdings_pct: token.dev_holdings_pct ?? null,
-    dev_sell_count: token.dev_sell_count ?? null,
-    sniper_wallets: token.sniper_wallets ?? null,
-    sniper_holdings_pct: token.sniper_holdings_pct ?? null,
-    holder_stats_available: token.holder_stats_available ?? null,
-    holders: holdersObj.rows ?? [],
-    next: holdersObj.next ?? null,
+    holder_count: token.holder_count,
+    top10_holders_pct: token.top10_holders_pct,
+    dev_holdings_pct: token.dev_holdings_pct,
+    dev_sell_count: token.dev_sell_count,
+    sniper_wallets: token.sniper_wallets,
+    sniper_holdings_pct: token.sniper_holdings_pct,
+    holder_stats_available: token.holder_stats_available,
+    holders: extractRows(holders, "holders"),
+    next: holdersObj.next,
   };
 }
 
@@ -280,35 +257,17 @@ export async function searchTokens(
   chain = "stacks"
 ): Promise<unknown> {
   const encoded = encodeURIComponent(query);
-  const [tokensRes, poolsRes, walletsRes] = await Promise.allSettled([
+  const [tokens, pools, wallets] = await Promise.all([
     fetchTenero(`/v1/${chain}/tokens/?search=${encoded}&limit=10`),
     fetchTenero(`/v1/${chain}/pools/?search=${encoded}&limit=10`),
     fetchTenero(`/v1/${chain}/wallets/search?q=${encoded}&limit=10`),
   ]);
 
-  if (
-    tokensRes.status === "rejected" &&
-    poolsRes.status === "rejected" &&
-    walletsRes.status === "rejected"
-  ) {
-    throw tokensRes.reason;
-  }
-
-  const extractRows = (res: PromiseSettledResult<unknown>): unknown[] => {
-    if (res.status !== "fulfilled" || !res.value) return [];
-    if (Array.isArray(res.value)) return res.value;
-    if (typeof res.value === "object" && "rows" in (res.value as Record<string, unknown>)) {
-      const rows = (res.value as { rows?: unknown }).rows;
-      return Array.isArray(rows) ? rows : [];
-    }
-    return [];
-  };
-
   return {
     query,
     chain,
-    tokens: extractRows(tokensRes),
-    pools: extractRows(poolsRes),
-    wallets: extractRows(walletsRes),
+    tokens: extractRows(tokens, "tokens"),
+    pools: extractRows(pools, "pools"),
+    wallets: extractRows(wallets, "wallets"),
   };
 }

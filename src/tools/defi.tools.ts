@@ -215,7 +215,7 @@ Note: ALEX DEX is only available on mainnet.`,
   );
 
   // ==========================================================================
-  // Zest Protocol Tools (v0-4-market + v0-market-vault)
+  // Zest Protocol Tools (v0-8-market + v0-market-vault)
   // ==========================================================================
 
   // List available assets

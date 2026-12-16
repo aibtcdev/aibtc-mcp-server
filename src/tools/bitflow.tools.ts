@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getBitflowService, type BitflowService } from "../services/bitflow.service.js";
+import { getWalletManager } from "../services/wallet-manager.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
@@ -618,12 +619,11 @@ Note: Bitflow is only available on mainnet.`,
 
         const bitflowService = getBitflowService(NETWORK);
 
-        let account;
-        try {
-          account = await getAccount();
-        } catch {
-          account = undefined;
-        }
+        // A wallet is optional here (reading an existing Keeper contract needs none),
+        // so only load one when it is configured; errors loading it still surface.
+        const walletConfigured =
+          getWalletManager().isUnlocked() || Boolean(process.env.CLIENT_MNEMONIC);
+        const account = walletConfigured ? await getAccount() : undefined;
         const address = stacksAddress || account?.address || (await getWalletAddress());
         const result = await bitflowService.getOrCreateKeeperContract(
           address,

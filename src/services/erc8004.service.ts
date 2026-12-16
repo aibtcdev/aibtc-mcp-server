@@ -90,26 +90,39 @@ export interface ValidationSummary {
 // ============================================================================
 
 /**
+ * Decode a read-only call result, throwing when the node could not run it.
+ */
+function readOnlyJson(
+  result: { okay: boolean; result?: string; cause?: unknown },
+  context: string
+): any {
+  if (!result.okay || !result.result) {
+    throw new Error(`${context}: ${result.cause || "read-only call failed"}`);
+  }
+  return cvToJSON(hexToCV(result.result));
+}
+
+/**
  * Unwrap a cvToJSON result that may be either a Clarity `(response T E)`
  * (has boolean `.success`) or a bare Clarity value (no `.success` property,
  * as returned by most ERC-8004 v2 read-only functions).
- * Returns `null` if the value is an `(err ...)`.
+ * Throws if the value is an `(err ...)`.
  */
-function unwrapResponse(data: any): any | null {
-  if (data === null || data === undefined) return null;
-  if (typeof data.success === "boolean") {
-    return data.success ? data.value : null;
+function unwrapResponse(data: any, context: string): any {
+  if (typeof data?.success === "boolean" && !data.success) {
+    throw new Error(`${context}: contract returned (err ${JSON.stringify(data.value?.value ?? data.value)})`);
   }
-  return data;
+  return typeof data?.success === "boolean" ? data.value : data;
 }
 
 /**
  * Unwrap a cvToJSON `(optional T)` or `(response (optional T) E)`.
- * Returns the inner Clarity JSON node (e.g. `{ type, value }`), or `null` for `(none)` / `(err ...)`.
+ * Returns the inner Clarity JSON node (e.g. `{ type, value }`), or `null` for `(none)`.
+ * Throws on `(err ...)`.
  */
-function unwrapOptional(data: any): any | null {
-  const inner = unwrapResponse(data);
-  if (!inner || inner.value === null || inner.value === undefined) {
+function unwrapOptional(data: any, context: string): any | null {
+  const inner = unwrapResponse(data, context);
+  if (inner === null || inner === undefined || inner.value === null || inner.value === undefined) {
     return null;
   }
   return inner.value;
@@ -219,13 +232,9 @@ export class Erc8004Service {
       callerAddress
     );
 
-    let uri = "";
-    if (uriResult.okay && uriResult.result) {
-      const uriNode = unwrapOptional(cvToJSON(hexToCV(uriResult.result)));
-      if (uriNode && typeof uriNode.value === "string") {
-        uri = uriNode.value;
-      }
-    }
+    const uriContext = `Failed to read URI for agent ${agentId}`;
+    const uriNode = unwrapOptional(readOnlyJson(uriResult, uriContext), uriContext);
+    const uri = uriNode && typeof uriNode.value === "string" ? uriNode.value : "";
 
     // Get agent wallet (identity-registry-v2 `get-agent-wallet` returns bare `(optional principal)`)
     const walletResult = await this.hiro.callReadOnlyFunction(
@@ -235,13 +244,10 @@ export class Erc8004Service {
       callerAddress
     );
 
-    let wallet: string | undefined;
-    if (walletResult.okay && walletResult.result) {
-      const walletNode = unwrapOptional(cvToJSON(hexToCV(walletResult.result)));
-      if (walletNode && typeof walletNode.value === "string") {
-        wallet = walletNode.value;
-      }
-    }
+    const walletContext = `Failed to read agent wallet for agent ${agentId}`;
+    const walletNode = unwrapOptional(readOnlyJson(walletResult, walletContext), walletContext);
+    const wallet: string | undefined =
+      walletNode && typeof walletNode.value === "string" ? walletNode.value : undefined;
 
     return {
       agentId,
@@ -262,16 +268,13 @@ export class Erc8004Service {
       callerAddress
     );
 
-    if (!result.okay || !result.result) {
-      return null;
+    const context = "Failed to read last agent ID";
+    const unwrapped = unwrapResponse(readOnlyJson(result, context), context);
+    if (unwrapped?.value === null || unwrapped?.value === undefined) {
+      throw new Error(`${context}: unexpected response ${JSON.stringify(unwrapped)}`);
     }
 
-    const data = cvToJSON(hexToCV(result.result));
-    if (!data.success || data.value.value === null) {
-      return null;
-    }
-
-    return parseInt(data.value.value, 10);
+    return parseInt(String(unwrapped.value), 10);
   }
 
   /**
@@ -285,11 +288,8 @@ export class Erc8004Service {
       callerAddress
     );
 
-    if (!result.okay || !result.result) {
-      return null;
-    }
-
-    const node = unwrapOptional(cvToJSON(hexToCV(result.result)));
+    const context = `Failed to read metadata "${key}" for agent ${agentId}`;
+    const node = unwrapOptional(readOnlyJson(result, context), context);
     if (!node || typeof node.value !== "string") {
       return null;
     }
@@ -525,7 +525,10 @@ export class Erc8004Service {
       );
     }
 
-    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    const unwrapped = unwrapResponse(
+      cvToJSON(hexToCV(result.result)),
+      `Failed to read reputation for agent ${agentId}`
+    );
     const rep = unwrapped?.value;
     if (!rep || rep.count === undefined || rep["summary-value"] === undefined) {
       throw new Error(
@@ -552,13 +555,10 @@ export class Erc8004Service {
       callerAddress
     );
 
-    if (!result.okay || !result.result) {
-      return 0;
-    }
-
-    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
-    if (!unwrapped || unwrapped.value === undefined || unwrapped.value === null) {
-      return 0;
+    const context = `Failed to read feedback count for agent ${agentId}`;
+    const unwrapped = unwrapResponse(readOnlyJson(result, context), context);
+    if (unwrapped?.value === undefined || unwrapped.value === null) {
+      throw new Error(`${context}: unexpected response ${JSON.stringify(unwrapped)}`);
     }
 
     return parseInt(String(unwrapped.value), 10);
@@ -586,11 +586,8 @@ export class Erc8004Service {
         callerAddress
       );
 
-      if (!result.okay || !result.result) {
-        return null;
-      }
-
-      const node = unwrapOptional(cvToJSON(hexToCV(result.result)));
+      const context = `Failed to read feedback ${index} from ${client} for agent ${agentId}`;
+      const node = unwrapOptional(readOnlyJson(result, context), context);
       const fb = node?.value;
       if (!fb) {
         return null;
@@ -610,7 +607,9 @@ export class Erc8004Service {
     // Backwards-compatible fallback when caller only supplies (agentId, index)
     const matches: Array<FeedbackEntry & { index: number; revoked: boolean }> = [];
     let cursor: number | undefined;
-    for (let pageCount = 0; pageCount < 20; pageCount++) {
+    const MAX_PAGES = 20;
+    let exhausted = false;
+    for (let pageCount = 0; pageCount < MAX_PAGES; pageCount++) {
       const page = await this.readAllFeedback(
         agentId,
         callerAddress,
@@ -624,8 +623,16 @@ export class Erc8004Service {
           matches.push(entry);
         }
       }
-      if (page.nextCursor === undefined) break;
+      if (page.nextCursor === undefined) {
+        exhausted = true;
+        break;
+      }
       cursor = page.nextCursor;
+    }
+    if (!exhausted) {
+      throw new Error(
+        `Agent ${agentId} has more than ${MAX_PAGES} pages of feedback; pass the client Stacks address to read index ${index} directly.`
+      );
     }
 
     if (matches.length === 0) {
@@ -682,13 +689,14 @@ export class Erc8004Service {
       );
     }
 
-    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    const context = `Failed to read feedback for agent ${agentId}`;
+    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)), context);
     const tuple = unwrapped?.value;
-    if (!tuple) {
-      return { entries: [] };
+    if (!tuple || !Array.isArray(tuple.items?.value)) {
+      throw new Error(`${context}: unexpected response ${JSON.stringify(unwrapped)}`);
     }
 
-    const rawItems: any[] = Array.isArray(tuple.items?.value) ? tuple.items.value : [];
+    const rawItems: any[] = tuple.items.value;
     const entries: Array<FeedbackEntry & { index: number; revoked: boolean }> = rawItems.map(
       (item: any) => {
         const fb = item.value;
@@ -707,7 +715,7 @@ export class Erc8004Service {
       }
     );
 
-    const nextCursorNode = unwrapOptional(tuple.cursor);
+    const nextCursorNode = unwrapOptional(tuple.cursor, context);
     const nextCursor =
       nextCursorNode && nextCursorNode.value !== undefined && nextCursorNode.value !== null
         ? parseInt(String(nextCursorNode.value), 10)
@@ -735,22 +743,16 @@ export class Erc8004Service {
       callerAddress
     );
 
-    if (!result.okay || !result.result) {
-      return { clients: [] };
-    }
-
-    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    const context = `Failed to read clients for agent ${agentId}`;
+    const unwrapped = unwrapResponse(readOnlyJson(result, context), context);
     const val = unwrapped?.value;
-    if (!val) {
-      return { clients: [] };
+    if (!val || !Array.isArray(val.clients?.value)) {
+      throw new Error(`${context}: unexpected response ${JSON.stringify(unwrapped)}`);
     }
 
-    const clients: string[] = Array.isArray(val.clients?.value)
-      ? val.clients.value.map((c: { value: string }) => c.value)
-      : [];
+    const clients: string[] = val.clients.value.map((c: { value: string }) => c.value);
 
-    const cursorField = val.cursor ?? val["next-cursor"];
-    const nextCursorNode = unwrapOptional(cursorField);
+    const nextCursorNode = unwrapOptional(val.cursor, context);
     const nextCursor =
       nextCursorNode && nextCursorNode.value !== undefined && nextCursorNode.value !== null
         ? parseInt(String(nextCursorNode.value), 10)
@@ -783,13 +785,10 @@ export class Erc8004Service {
       );
     }
 
-    if (!result.result) {
-      return null;
-    }
-
-    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
-    if (!unwrapped || unwrapped.value === null || unwrapped.value === undefined) {
-      return null;
+    const context = `Failed to read approved limit for agent ${agentId} / client ${client}`;
+    const unwrapped = unwrapResponse(readOnlyJson(result, context), context);
+    if (unwrapped?.value === null || unwrapped?.value === undefined) {
+      throw new Error(`${context}: unexpected response ${JSON.stringify(unwrapped)}`);
     }
 
     return parseInt(String(unwrapped.value), 10);
@@ -819,13 +818,10 @@ export class Erc8004Service {
       );
     }
 
-    if (!result.result) {
-      return null;
-    }
-
-    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
-    if (!unwrapped || unwrapped.value === null || unwrapped.value === undefined) {
-      return null;
+    const context = `Failed to read last index for agent ${agentId} / client ${client}`;
+    const unwrapped = unwrapResponse(readOnlyJson(result, context), context);
+    if (unwrapped?.value === null || unwrapped?.value === undefined) {
+      throw new Error(`${context}: unexpected response ${JSON.stringify(unwrapped)}`);
     }
 
     return parseInt(String(unwrapped.value), 10);
@@ -976,11 +972,8 @@ export class Erc8004Service {
       callerAddress
     );
 
-    if (!result.okay || !result.result) {
-      return null;
-    }
-
-    const node = unwrapOptional(cvToJSON(hexToCV(result.result)));
+    const context = "Failed to read validation status";
+    const node = unwrapOptional(readOnlyJson(result, context), context);
     const vs = node?.value;
     if (!vs) {
       return null;
@@ -1017,7 +1010,10 @@ export class Erc8004Service {
       );
     }
 
-    const unwrapped = unwrapResponse(cvToJSON(hexToCV(result.result)));
+    const unwrapped = unwrapResponse(
+      cvToJSON(hexToCV(result.result)),
+      `Failed to read validation summary for agent ${agentId}`
+    );
     const summary = unwrapped?.value;
     if (!summary || summary.count === undefined || summary["avg-response"] === undefined) {
       throw new Error(

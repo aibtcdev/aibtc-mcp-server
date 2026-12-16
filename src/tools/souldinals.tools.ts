@@ -16,6 +16,7 @@
 
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { base64ContentSchema } from "../utils/base64.js";
 import { NETWORK } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse, resolveBtcFeeRate } from "../utils/index.js";
 import { MempoolApi, getMempoolTxUrl } from "../services/mempool-api.js";
@@ -473,8 +474,7 @@ export function registerSouldinalsTools(server: McpServer): void {
           .describe(
             "Amount in the commit output (from souldinals_inscribe_soul response)"
           ),
-        contentBase64: z
-          .string()
+        contentBase64: base64ContentSchema
           .describe(
             "Base64-encoded soul.md content (from souldinals_inscribe_soul response)"
           ),

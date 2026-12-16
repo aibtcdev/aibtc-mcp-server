@@ -554,20 +554,31 @@ export class BitflowService {
       signal: AbortSignal.timeout(15_000),
     });
     const text = await response.text();
-    let parsed: Record<string, unknown> | null = null;
-    try {
-      parsed = text ? (JSON.parse(text) as Record<string, unknown>) : null;
-    } catch {
-      parsed = null;
+    let parsed: Record<string, unknown> | undefined;
+    let parseError: string | undefined;
+    if (text) {
+      try {
+        parsed = JSON.parse(text) as Record<string, unknown>;
+      } catch (error) {
+        parseError = error instanceof Error ? error.message : String(error);
+      }
     }
     if (!response.ok) {
       const errMsg =
         (typeof parsed?.error === "string" && parsed.error) ||
         (typeof parsed?.message === "string" && parsed.message) ||
-        `HTTP error! status: ${response.status}`;
-      throw new Error(errMsg);
+        text.slice(0, 500) ||
+        response.statusText;
+      throw new Error(`Bitflow Keeper ${path.split("?")[0]} failed (HTTP ${response.status}): ${errMsg}`);
     }
-    return (parsed ?? {}) as T;
+    if (parsed === undefined) {
+      throw new Error(
+        `Bitflow Keeper ${path.split("?")[0]} returned ${
+          parseError ? `invalid JSON (${parseError})` : "an empty body"
+        } with HTTP ${response.status}: ${text.slice(0, 500)}`
+      );
+    }
+    return parsed as T;
   }
 
   async getOrCreateKeeperContract(
@@ -585,9 +596,12 @@ export class BitflowService {
       }>;
     }>(`/getKeeperContracts?${query.toString()}`, { method: "GET" });
 
-    const contracts = existing.keeperContracts ?? [];
-    const matched =
-      contracts.find((c) => c.keeperType === keeperType) ?? contracts[0];
+    if (!Array.isArray(existing.keeperContracts)) {
+      throw new Error(
+        `Bitflow Keeper /getKeeperContracts returned no keeperContracts list: ${JSON.stringify(existing).slice(0, 500)}`
+      );
+    }
+    const matched = existing.keeperContracts.find((c) => c.keeperType === keeperType);
     if (matched) {
       return {
         contractIdentifier: matched.contractIdentifier,
@@ -609,7 +623,7 @@ export class BitflowService {
       keeperType
     );
     const created = await this.keeperRequest<{
-      keeperContract: { contractIdentifier: string; contractStatus: string };
+      keeperContract?: { contractIdentifier?: string; contractStatus?: string };
     }>("/createKeeperContract", {
       method: "POST",
       body: JSON.stringify({
@@ -623,9 +637,15 @@ export class BitflowService {
       }),
     });
 
+    const createdContract = created.keeperContract;
+    if (!createdContract?.contractIdentifier || !createdContract.contractStatus) {
+      throw new Error(
+        `Bitflow Keeper /createKeeperContract returned no keeperContract: ${JSON.stringify(created).slice(0, 500)}`
+      );
+    }
     return {
-      contractIdentifier: created.keeperContract.contractIdentifier,
-      status: created.keeperContract.contractStatus,
+      contractIdentifier: createdContract.contractIdentifier,
+      status: createdContract.contractStatus,
     };
   }
 
@@ -646,7 +666,7 @@ export class BitflowService {
       params.contractIdentifier
     );
     const result = await this.keeperRequest<{
-      keeperOrder: { orderId: string; orderStatus: string };
+      keeperOrder?: { orderId?: string; orderStatus?: string };
     }>("/createOrder", {
       method: "POST",
       body: JSON.stringify({
@@ -664,9 +684,15 @@ export class BitflowService {
         publicKey: auth.publicKey,
       }),
     });
+    const order = result.keeperOrder;
+    if (!order?.orderId || !order.orderStatus) {
+      throw new Error(
+        `Bitflow Keeper /createOrder returned no keeperOrder: ${JSON.stringify(result).slice(0, 500)}`
+      );
+    }
     return {
-      orderId: result.keeperOrder.orderId,
-      status: result.keeperOrder.orderStatus,
+      orderId: order.orderId,
+      status: order.orderStatus,
     };
   }
 
@@ -711,7 +737,12 @@ export class BitflowService {
         }),
       }
     );
-    return { success: Boolean(result.success ?? true) };
+    if (result.success !== true) {
+      throw new Error(
+        `Bitflow Keeper /cancelOrder did not confirm the cancellation: ${JSON.stringify(result).slice(0, 500)}`
+      );
+    }
+    return { success: true };
   }
 
   async getKeeperUser(stacksAddress: string): Promise<{

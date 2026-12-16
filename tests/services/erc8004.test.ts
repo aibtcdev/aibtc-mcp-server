@@ -304,3 +304,30 @@ describe("Erc8004Service (v2 contract ABI)", () => {
     expect(summary).toEqual({ count: 4, avgResponse: 92 });
   });
 });
+
+describe("Erc8004Service surfaces read failures", () => {
+  let service: Erc8004Service;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service = new Erc8004Service("mainnet");
+  });
+
+  it("getFeedbackCount throws when the read-only call fails", async () => {
+    mockCallReadOnly.mockResolvedValueOnce({ okay: false, cause: "NoSuchContract" });
+    await expect(service.getFeedbackCount(0, CALLER)).rejects.toThrow(/NoSuchContract/);
+  });
+
+  it("getClients throws on a contract (err ...) instead of returning no clients", async () => {
+    const { responseErrorCV } = await import("@stacks/transactions");
+    mockCallReadOnly.mockResolvedValueOnce({ okay: true, result: toHex(responseErrorCV(uintCV(3000))) });
+    await expect(service.getClients(0, CALLER)).rejects.toThrow(/err/);
+  });
+
+  it("getIdentity throws when the URI read fails", async () => {
+    mockCallReadOnly
+      .mockResolvedValueOnce({ okay: true, result: toHex(responseOkCV(someCV(principalCV(CLIENT_A)))) })
+      .mockResolvedValueOnce({ okay: false, cause: "timeout" });
+    await expect(service.getIdentity(1, CALLER)).rejects.toThrow(/Failed to read URI for agent 1: timeout/);
+  });
+});
