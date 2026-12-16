@@ -116,7 +116,12 @@ Note: Bitflow is only available on mainnet.`,
           });
         }
 
-        const tickers = await bitflowService.getTicker();
+        // One filter alone narrows by that side of the pair.
+        const tickers = (await bitflowService.getTicker()).filter(
+          (t) =>
+            (!baseCurrency || t.base_currency === baseCurrency) &&
+            (!targetCurrency || t.target_currency === targetCurrency)
+        );
 
         return createJsonResponse({
           network: NETWORK,
