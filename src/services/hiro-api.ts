@@ -568,6 +568,9 @@ export interface TokenMetadata {
 // Hiro API Service
 // ============================================================================
 
+/** The longest Retry-After (seconds) worth sleeping through before retrying. */
+const HIRO_MAX_RETRY_WAIT_S = 10;
+
 export class HiroApiService {
   private defaultBaseUrl: string;
   private mempoolFeesCache: { data: MempoolFeeResponse; expires: number } | null = null;
@@ -621,8 +624,10 @@ export class HiroApiService {
 
   /**
    * Fetch data from the Hiro API with automatic retry on rate limits.
-   * Retries up to 3 times with exponential backoff (1s, 2s, 4s).
-   * Respects Retry-After header if present.
+   * Retries up to 3 times with backoff (1s, 2s, 4s) when Hiro asks for a
+   * short wait (Retry-After up to HIRO_MAX_RETRY_WAIT_S). A longer wait is
+   * returned at once as Hiro's rate-limit error: sleeping through it would
+   * outlast the MCP client's wait for the tool.
    */
   private async fetch<T>(path: string, options?: RequestInit): Promise<T> {
     const backoffDelays = [1000, 2000, 4000];
@@ -632,7 +637,11 @@ export class HiroApiService {
       try {
         return await this.attemptFetch<T>(path, options);
       } catch (error) {
-        if (!(error instanceof HiroApiRateLimitError) || attempt === maxAttempts - 1) {
+        if (
+          !(error instanceof HiroApiRateLimitError) ||
+          attempt === maxAttempts - 1 ||
+          error.retryAfterSeconds > HIRO_MAX_RETRY_WAIT_S
+        ) {
           throw error;
         }
 

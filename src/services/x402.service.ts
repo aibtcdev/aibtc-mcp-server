@@ -90,7 +90,7 @@ const l402PaymentsInFlight: Map<string, L402InFlight> = new Map();
  * before giving up without paying. The payer's paid retry after it is not
  * timed here: axios bounds it.
  */
-export const L402_INFLIGHT_WAIT_MS = 150_000;
+export const L402_INFLIGHT_WAIT_MS = 55_000;
 
 /** Wait for an in-flight L402 payment, or report "timeout" at the deadline. */
 async function waitForL402Payment(

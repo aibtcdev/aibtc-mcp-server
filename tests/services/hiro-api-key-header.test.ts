@@ -122,4 +122,15 @@ describe("Hiro API key header (#854)", () => {
     }
   });
 
+  it("returns a long Retry-After at once instead of sleeping through it", async () => {
+    const fetchMock = vi.fn(
+      async () => new Response("Too Many Requests", { status: 429, headers: { "Retry-After": "60" } })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const started = Date.now();
+    const err = await new HiroApiService("mainnet").getAccountInfo(ADDR).catch((e) => e);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(err.message).toMatch(/Retry after 60s/);
+  });
 });
