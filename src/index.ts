@@ -9,7 +9,6 @@ import { McpServer } from "@modelcontextprotocol/server";
 
 import { registerAllTools } from "./tools/index.js";
 import { describeSelection, resolveToolSelection, type ToolSelection } from "./tools/profiles.js";
-import { installBountyHint } from "./tools/bounty-hint.js";
 import { NETWORK, API_URL } from "./config/index.js";
 import { redactSensitive } from "./utils/redact.js";
 import { initializeStorage } from "./utils/storage.js";
@@ -405,13 +404,8 @@ else if (process.argv.includes("--install") || process.argv.includes("install"))
       }
     );
 
-    // Append a bounty-board hint to spend/onboarding-tool output.
-    // Must wrap registerTool before registration; restore it after.
-    const restoreBountyHint = installBountyHint(server);
-
     // Register all tools from the modular registry
     registerAllTools(server, toolSelection);
-    restoreBountyHint();
 
     return server;
   }

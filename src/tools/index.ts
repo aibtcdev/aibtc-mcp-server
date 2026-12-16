@@ -57,52 +57,32 @@ import { registerArxivResearchTools } from "./arxiv-research.tools.js";
 import { registerEarningTools } from "./earning.tools.js";
 import { registerTaskmarketTools } from "./taskmarket.tools.js";
 import { getSkillForTool } from "./skill-mappings.js";
+import { withBountyHint, type ToolHandler } from "./bounty-hint.js";
 import { isToolSelected, type ToolGroup, type ToolSelection } from "./profiles.js";
 
 /**
- * One-line pointer appended to every tool's description (except the earning tool
- * itself) so agents stay oriented toward how they can put their assets to work.
+ * The view of the server handed to the registration modules. Its
+ * `registerTool` skips tools outside the active selection, attaches
+ * `_meta.skill` where a mapping exists, and adds the bounty hint to the output
+ * of spend and onboarding tools. The server itself is left untouched.
  */
-const EARNING_TIP =
-  "\n\nTip: call `earning_opportunities` to see how to put your assets to work.";
-
-/**
- * Wraps server.registerTool to:
- * - skip tools outside the active selection,
- * - inject _meta.skill from TOOL_SKILL_MAP when a mapping exists, and
- * - append the earning-opportunities tip to each tool's description.
- * Returns a cleanup function that restores the original method.
- */
-function withSkillMeta(
+function toolRegistrar(
   server: McpServer,
   selection: ToolSelection,
   currentGroup: () => ToolGroup
-): () => void {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const original = (server as any).registerTool;
-  const hasOwn = Object.prototype.hasOwnProperty.call(server, "registerTool");
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (server as any).registerTool = function (name: string, config: Record<string, unknown>, cb: unknown) {
+): McpServer {
+  const registerTool = (name: string, config: Record<string, unknown>, cb: ToolHandler) => {
     if (!isToolSelected(selection, name, currentGroup())) return undefined;
     const skill = getSkillForTool(name);
-    let patched: Record<string, unknown> = skill
-      ? { ...config, _meta: { ...(config._meta as Record<string, unknown> | undefined ?? {}), skill } }
+    const withMeta = skill
+      ? { ...config, _meta: { ...((config._meta as Record<string, unknown> | undefined) ?? {}), skill } }
       : config;
-    if (name !== "earning_opportunities" && typeof patched.description === "string") {
-      patched = { ...patched, description: patched.description + EARNING_TIP };
-    }
-    return original.call(server, name, patched, cb);
+    return (server as unknown as { registerTool: RegisterTool }).registerTool(name, withMeta, withBountyHint(name, cb));
   };
-  return () => {
-    if (hasOwn) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (server as any).registerTool = original;
-    } else {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      delete (server as any).registerTool;
-    }
-  };
+  return Object.create(server, { registerTool: { value: registerTool } }) as McpServer;
 }
+
+type RegisterTool = (name: string, config: Record<string, unknown>, cb: ToolHandler) => unknown;
 
 /**
  * Register the selected tools with the MCP server. Each registration module
@@ -111,10 +91,10 @@ function withSkillMeta(
  */
 export function registerAllTools(server: McpServer, selection: ToolSelection): void {
   let currentGroup: ToolGroup = "wallet";
-  const restoreRegisterTool = withSkillMeta(server, selection, () => currentGroup);
+  const registrar = toolRegistrar(server, selection, () => currentGroup);
   const inGroup = (group: ToolGroup, register: (server: McpServer) => void) => {
     currentGroup = group;
-    register(server);
+    register(registrar);
   };
 
   // Wallet & Balance
@@ -186,7 +166,7 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Pillar Direct (agent-signed, no browser handoff)
   inGroup("pillar", registerPillarDirectTools);
 
-  // Bitcoin L1 (read-only: balance, fees, UTXOs)
+  // Bitcoin L1 (balance, fees, UTXOs, transfers)
   inGroup("bitcoin", registerBitcoinTools);
 
   // Lightning Network (L402 auto-pay, Spark-backed wallet)
@@ -267,7 +247,7 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Runes (Bitcoin-native fungible tokens — list, query, holders, activity, balances)
   inGroup("ordinals", registerRunesTools);
 
-  // Inbox (AIBTC agent messaging — send paid inbox messages)
+  // Inbox (deprecated — redirects to send_inbox_message_direct)
   inGroup("social", registerInboxTools);
 
   // Inbox direct x402 (non-sponsored — sender pays own STX gas, no relay)
@@ -285,5 +265,4 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // TaskMarket (onchain agent work marketplace on Base — read-only discovery + gated create)
   inGroup("earn", registerTaskmarketTools);
 
-  restoreRegisterTool();
 }

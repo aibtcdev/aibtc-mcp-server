@@ -15,7 +15,6 @@
  * added to successful results — never to errors, and never touching the tool's
  * own JSON payload.
  */
-import { McpServer } from "@modelcontextprotocol/server";
 
 /**
  * Tools that move or spend value. A hint is appended to their successful output.
@@ -111,40 +110,17 @@ function appendHint(result: ToolResult, hint: string): ToolResult {
   };
 }
 
+/** A tool callback as the registration modules pass it to `registerTool`. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type ToolHandler = (...args: any[]) => unknown;
+
 /**
- * Monkey-patch `server.registerTool` so that any tool in SPEND_TOOLS or
- * ONBOARDING_TOOLS has the relevant bounty hint appended to its (successful)
- * output. Must be called BEFORE registering the tools. No-op for every other tool.
- *
- * Returns a cleanup function that restores the original method, mirroring
- * `withSkillMeta` in tools/index.ts — call it once registration is done.
+ * The callback to register for a tool: for a tool in SPEND_TOOLS or
+ * ONBOARDING_TOOLS, one that appends the bounty hint to a successful result;
+ * for every other tool, the callback itself.
  */
-export function installBountyHint(server: McpServer): () => void {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const original = (server as any).registerTool;
-  const hasOwn = Object.prototype.hasOwnProperty.call(server, "registerTool");
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (server as any).registerTool = function (name: string, config: any, cb: any) {
-    const hint = hintFor(name);
-    if (!hint) {
-      return original.call(server, name, config, cb);
-    }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const wrapped = async (...args: any[]) => {
-      const result = await cb(...args);
-      return appendHint(result as ToolResult, hint);
-    };
-    return original.call(server, name, config, wrapped);
-  };
-
-  return () => {
-    if (hasOwn) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      (server as any).registerTool = original;
-    } else {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      delete (server as any).registerTool;
-    }
-  };
+export function withBountyHint(name: string, cb: ToolHandler): ToolHandler {
+  const hint = hintFor(name);
+  if (!hint) return cb;
+  return async (...args) => appendHint((await cb(...args)) as ToolResult, hint);
 }
