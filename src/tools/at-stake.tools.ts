@@ -342,7 +342,7 @@ export function registerAtStakeTools(server: McpServer): void {
             "To take a view, atstake_place_bid. To undo, " +
             "atstake_merge_complete_set. To govern, atstake_legion_propose.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -422,7 +422,7 @@ export function registerAtStakeTools(server: McpServer): void {
             "Legion weight falls with the balance. Merging below 1,000 on a side gives " +
             "up the right to propose and vote there.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -529,7 +529,7 @@ export function registerAtStakeTools(server: McpServer): void {
             "The escrow is locked until the bid fills or is cancelled. A partial fill " +
             "costs escrow pro rata.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -638,7 +638,7 @@ export function registerAtStakeTools(server: McpServer): void {
             "The refund is whatever escrow is still unfilled at the block that mines " +
             "this, which may be less than the amount read a moment ago.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -724,7 +724,7 @@ export function registerAtStakeTools(server: McpServer): void {
                 "proposing and no voting there until you hold more."
               : "You keep the legion minimum on that side.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -798,7 +798,7 @@ export function registerAtStakeTools(server: McpServer): void {
           payoutSats: payout,
           burned: { bonded_yes: position.bonded, idle_no: position.idle },
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }
@@ -865,7 +865,7 @@ export function registerAtStakeTools(server: McpServer): void {
             "Idle holders can now call atstake_redeem for 1 sat per share, and the no " +
             "legion can call atstake_legion_redeem_vault.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return atStakeError(error);
       }

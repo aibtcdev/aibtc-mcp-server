@@ -175,7 +175,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
             "concludes settles it not-holding and pays nothing. Someone must also " +
             "conclude it inside the window or it expires and pays nobody.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -303,7 +303,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
           concludeFrom: proposal.voteEnd,
           concludeBy: proposal.voteEnd + params.concludeWindow,
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -427,7 +427,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
             "Expected outcome is the tally as of now run through the contract's own " +
             "decision order; the chain decides for real at the block that mines this.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -516,7 +516,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
             "out of what the vault actually redeemed, so a short pot pays pro rata in " +
             "the order people claim.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -607,7 +607,7 @@ export function registerAtStakeLegionWriteTools(server: McpServer): void {
                 "but only if the pot is ever refilled."
               : "This clears the credit in full.",
           network: AT_STAKE_NETWORK,
-        });
+        }, { network: AT_STAKE_NETWORK });
       } catch (error) {
         return legionError(error);
       }

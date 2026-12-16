@@ -151,7 +151,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
                 `legion reaches ${membership.membersToActivate} members (u441).`
             : `You will still be below minWeightToAct (${params.minWeightToAct}) — contribute ` +
               `more to vote or propose.`,
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -259,7 +259,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           note:
             "How long a sponsor badge shows is decided off-chain by the reader at " +
             `${LEGION_SITE_URL}, not by the contract.`,
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -375,7 +375,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
               `you cannot vote for your own piece, so that weight must come from others`,
             "Someone must call legion_conclude inside the conclude window or the piece expires and pays nobody",
           ],
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -513,7 +513,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           yesWeightNeeded: yesNeeded,
           yesWeightMet: yesAfter >= yesNeeded,
           note: "One vote per principal — this cannot be changed or withdrawn.",
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }
@@ -620,7 +620,7 @@ export function registerLegionGovernanceTools(server: McpServer): void {
           note:
             "Expected outcome is computed from the tally as of now with the contract's own " +
             "decision order; the chain decides for real at the block that mines this tx.",
-        });
+        }, { network: LEGION_NETWORK });
       } catch (error) {
         return legionError(error);
       }

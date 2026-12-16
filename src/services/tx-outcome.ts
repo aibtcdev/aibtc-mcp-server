@@ -8,6 +8,7 @@
  */
 import { getHiroApi } from "./hiro-api.js";
 import { NETWORK } from "./x402.service.js";
+import type { Network } from "../config/networks.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 
@@ -44,9 +45,11 @@ export interface TxOutcome {
 export async function waitForTxOutcome(
   txid: string,
   timeoutMs = TX_OUTCOME_TIMEOUT_MS,
-  pollMs = TX_OUTCOME_POLL_MS
+  pollMs = TX_OUTCOME_POLL_MS,
+  /** The network the transaction was broadcast on (tools pinned to mainnet pass it). */
+  network: Network = NETWORK
 ): Promise<TxOutcome> {
-  const hiro = getHiroApi(NETWORK);
+  const hiro = getHiroApi(network);
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     let outcome: TxOutcome;
@@ -83,13 +86,19 @@ function resultRepr(txResult: unknown): string {
 export async function confirmedTxResponse(
   txid: string,
   body: Record<string, unknown>,
-  /** An outcome the caller already waited for; skips a second wait. */
-  knownOutcome?: TxOutcome
+  opts: {
+    /** An outcome the caller already waited for; skips a second wait. */
+    outcome?: TxOutcome;
+    /** The network the transaction was broadcast on, when the tool is pinned to one. */
+    network?: Network;
+  } = {}
 ): Promise<ReturnType<typeof createJsonResponse>> {
   // The outcome decides success; never let a caller-supplied flag through.
   const { success: _ignored, ...fields } = body;
-  const outcome = knownOutcome ?? (await waitForTxOutcome(txid));
-  const explorerUrl = getExplorerTxUrl(txid, NETWORK);
+  const network = opts.network ?? NETWORK;
+  const outcome =
+    opts.outcome ?? (await waitForTxOutcome(txid, TX_OUTCOME_TIMEOUT_MS, TX_OUTCOME_POLL_MS, network));
+  const explorerUrl = getExplorerTxUrl(txid, network);
 
   if (ABORTED_STATUSES.has(outcome.status)) {
     return createErrorResponse(
