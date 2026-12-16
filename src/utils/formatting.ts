@@ -45,6 +45,14 @@ export function formatSbtc(sats: string | bigint): string {
 }
 
 /**
+ * Format satoshis as a trimmed BTC string (e.g. "0.001 BTC")
+ */
+export function formatBtc(satoshis: number): string {
+  const btc = satoshis / 100_000_000;
+  return btc.toFixed(8).replace(/\.?0+$/, "") + " BTC";
+}
+
+/**
  * Format token amount with decimals
  */
 export function formatTokenAmount(

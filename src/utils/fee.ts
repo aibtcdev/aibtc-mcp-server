@@ -15,6 +15,7 @@ import {
 } from "@stacks/transactions";
 import { bytesToHex } from "@stacks/common";
 import { getHiroApi, type MempoolFeePriorities, type MempoolFeeResponse } from "../services/hiro-api.js";
+import type { MempoolApi } from "../services/mempool-api.js";
 import { getStacksNetwork, type Network } from "../config/networks.js";
 
 /**
@@ -286,4 +287,35 @@ export async function resolveFeeSetting(
   if (!fee) return undefined;
   if (isFeePreset(fee)) return fee.toLowerCase() as FeePreset;
   return resolveFee(fee, network, txType);
+}
+
+/**
+ * Resolve a BTC fee rate in sat/vB from a named tier or explicit positive number.
+ */
+export async function resolveBtcFeeRate(
+  mempoolApi: MempoolApi,
+  feeRate?: "fast" | "medium" | "slow" | number | string
+): Promise<number> {
+  let resolved: number;
+  if (typeof feeRate === "number") {
+    resolved = feeRate;
+  } else {
+    const fees = await mempoolApi.getFeeEstimates();
+    resolved =
+      feeRate === "fast"
+        ? fees.fastestFee
+        : feeRate === "slow"
+          ? fees.hourFee
+          : fees.halfHourFee;
+    if (!Number.isFinite(resolved) || resolved <= 0) {
+      throw new Error(
+        `mempool.space returned an unusable fee estimate (${resolved}) for the ` +
+          `"${feeRate ?? "medium"}" tier. Pass an explicit feeRate in sat/vB.`
+      );
+    }
+  }
+  if (!Number.isFinite(resolved) || resolved <= 0) {
+    throw new Error(`feeRate must be a positive number of sat/vB, got ${resolved}.`);
+  }
+  return resolved;
 }

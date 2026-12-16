@@ -24,8 +24,55 @@ import { concatBytes } from "@stacks/common";
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-function doubleSha256(data: Uint8Array): Uint8Array {
+const BITCOIN_MSG_PREFIX = "\x18Bitcoin Signed Message:\n";
+
+export function doubleSha256(data: Uint8Array): Uint8Array {
   return hashSha256Sync(hashSha256Sync(data));
+}
+
+/**
+ * Encode a variable-length integer (Bitcoin varint format)
+ * Used for encoding message length in BIP-137 and BIP-322 scripts.
+ */
+export function encodeVarInt(n: number): Uint8Array {
+  if (n < 0xfd) {
+    return new Uint8Array([n]);
+  }
+  if (n <= 0xffff) {
+    const buf = new Uint8Array(3);
+    buf[0] = 0xfd;
+    buf[1] = n & 0xff;
+    buf[2] = (n >> 8) & 0xff;
+    return buf;
+  }
+  if (n <= 0xffffffff) {
+    const buf = new Uint8Array(5);
+    buf[0] = 0xfe;
+    buf[1] = n & 0xff;
+    buf[2] = (n >> 8) & 0xff;
+    buf[3] = (n >> 16) & 0xff;
+    buf[4] = (n >> 24) & 0xff;
+    return buf;
+  }
+  throw new Error("Message too long for varint encoding");
+}
+
+/**
+ * Format a message for Bitcoin signing (BIP-137):
+ * prefix || varint(message.length) || message
+ */
+export function formatBitcoinMessage(message: string): Uint8Array {
+  const prefixBytes = new TextEncoder().encode(BITCOIN_MSG_PREFIX);
+  const messageBytes = new TextEncoder().encode(message);
+  const lengthBytes = encodeVarInt(messageBytes.length);
+
+  const result = new Uint8Array(
+    prefixBytes.length + lengthBytes.length + messageBytes.length
+  );
+  result.set(prefixBytes, 0);
+  result.set(lengthBytes, prefixBytes.length);
+  result.set(messageBytes, prefixBytes.length + lengthBytes.length);
+  return result;
 }
 
 // ---------------------------------------------------------------------------

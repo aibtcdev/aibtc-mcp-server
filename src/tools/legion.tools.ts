@@ -35,6 +35,7 @@ import {
   PostConditionMode,
 } from "@stacks/transactions";
 import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
+import { resolveBtcFeeRate } from "../utils/fee.js";
 import { DUST_THRESHOLD } from "../config/bitcoin-constants.js";
 import {
   LEGION_ERAS,
@@ -160,42 +161,6 @@ async function sbtcBalance(
 /** The block explorer link for a legion transaction. */
 function explorerUrl(txid: string): string {
   return getExplorerTxUrl(txid, LEGION_NETWORK);
-}
-
-/**
- * Resolve a named fee tier against live mempool estimates.
- *
- * The builders reject `feeRate <= 0`, which `NaN` slips past — and a NaN rate
- * propagates through every size calculation into a transaction with garbage
- * amounts. mempool.space does intermittently return junk here, so the estimate
- * is validated as a finite positive number rather than trusted.
- */
-async function resolveFeeRate(
-  mempoolApi: MempoolApi,
-  feeRate?: "fast" | "medium" | "slow" | number
-): Promise<number> {
-  let resolved: number;
-  if (typeof feeRate === "number") {
-    resolved = feeRate;
-  } else {
-    const fees = await mempoolApi.getFeeEstimates();
-    resolved =
-      feeRate === "fast"
-        ? fees.fastestFee
-        : feeRate === "slow"
-          ? fees.hourFee
-          : fees.halfHourFee;
-    if (!Number.isFinite(resolved) || resolved <= 0) {
-      throw new Error(
-        `mempool.space returned an unusable fee estimate (${resolved}) for the ` +
-          `"${feeRate ?? "medium"}" tier. Pass an explicit feeRate in sat/vB.`
-      );
-    }
-  }
-  if (!Number.isFinite(resolved) || resolved <= 0) {
-    throw new Error(`feeRate must be a positive number of sat/vB, got ${resolved}.`);
-  }
-  return resolved;
 }
 
 /** The markdown a title+body pair inscribes to. One definition, both steps. */
@@ -1464,7 +1429,7 @@ export function registerLegionTools(server: McpServer): void {
         };
 
         const mempoolApi = new MempoolApi(NETWORK);
-        const actualFeeRate = await resolveFeeRate(mempoolApi, feeRate);
+        const actualFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
 
         const utxos = await mempoolApi.getUtxos(sessionInfo.btcAddress);
         if (utxos.length === 0) {
@@ -1698,7 +1663,7 @@ export function registerLegionTools(server: McpServer): void {
         };
 
         const mempoolApi = new MempoolApi(NETWORK);
-        const resolvedFeeRate = await resolveFeeRate(mempoolApi, feeRate);
+        const resolvedFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
 
         // #759: honour the ceiling the commit reported. Both sides compute it
         // from the reveal script, which the same content always derives, so

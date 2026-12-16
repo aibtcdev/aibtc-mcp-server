@@ -18,7 +18,7 @@ import {
 } from "../services/signing-key.service.js";
 import { getPillarApi, PillarApiError } from "../services/pillar-api.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
-import { NETWORK } from "../config/networks.js";
+import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
 import { PILLAR_USER_API_KEY } from "../config/pillar.js";
 import { currentPillarKeyPassword, unlockPillarKey } from "../services/pillar-key-password.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
@@ -32,7 +32,7 @@ const AEUSDC_CONTRACT = "SP3Y2ZSH8P7D50B0VBTSX11S7XSG24M1VB9YFQA4K.token-aeusdc"
 
 function explorerTxUrl(txId: string): string {
   const id = txId.startsWith("0x") ? txId : `0x${txId}`;
-  return `https://explorer.hiro.so/txid/${id}?chain=mainnet`;
+  return getExplorerTxUrl(id, "mainnet");
 }
 
 // ============================================================================

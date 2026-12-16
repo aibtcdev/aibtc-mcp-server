@@ -68,10 +68,13 @@ import {
 import { NETWORK } from "../config/networks.js";
 import { parseIntegerHint } from "../transactions/clarity-values.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
-import { getWalletManager } from "../services/wallet-manager.js";
+import { getWalletManager, requireUnlockedWallet } from "../services/wallet-manager.js";
 import {
   bip322BuildToSpendTxId,
   bip322Sign,
+  doubleSha256,
+  encodeVarInt,
+  formatBitcoinMessage,
 } from "../utils/bip322.js";
 
 /**
@@ -117,58 +120,6 @@ const BIP137_HEADER_BASE = {
   P2SH_P2WPKH: 35,
   P2WPKH: 39,
 } as const;
-
-/**
- * Encode a variable-length integer (Bitcoin varint format)
- * Used for encoding message length in BIP-137
- */
-function encodeVarInt(n: number): Uint8Array {
-  if (n < 0xfd) {
-    return new Uint8Array([n]);
-  } else if (n <= 0xffff) {
-    const buf = new Uint8Array(3);
-    buf[0] = 0xfd;
-    buf[1] = n & 0xff;
-    buf[2] = (n >> 8) & 0xff;
-    return buf;
-  } else if (n <= 0xffffffff) {
-    const buf = new Uint8Array(5);
-    buf[0] = 0xfe;
-    buf[1] = n & 0xff;
-    buf[2] = (n >> 8) & 0xff;
-    buf[3] = (n >> 16) & 0xff;
-    buf[4] = (n >> 24) & 0xff;
-    return buf;
-  } else {
-    throw new Error("Message too long for varint encoding");
-  }
-}
-
-/**
- * Format a message for Bitcoin signing (BIP-137)
- * Returns: prefix || varint(message.length) || message
- */
-function formatBitcoinMessage(message: string): Uint8Array {
-  const prefixBytes = new TextEncoder().encode(BITCOIN_MSG_PREFIX);
-  const messageBytes = new TextEncoder().encode(message);
-  const lengthBytes = encodeVarInt(messageBytes.length);
-
-  const result = new Uint8Array(
-    prefixBytes.length + lengthBytes.length + messageBytes.length
-  );
-  result.set(prefixBytes, 0);
-  result.set(lengthBytes, prefixBytes.length);
-  result.set(messageBytes, prefixBytes.length + lengthBytes.length);
-
-  return result;
-}
-
-/**
- * Double SHA-256 hash (Bitcoin standard)
- */
-function doubleSha256(data: Uint8Array): Uint8Array {
-  return hashSha256Sync(hashSha256Sync(data));
-}
 
 /**
  * Concatenate multiple Uint8Arrays into one.
@@ -644,22 +595,6 @@ function buildDomainCV(
     version: stringAsciiCV(version),
     "chain-id": uintCV(chainId),
   });
-}
-
-/**
- * Get the active wallet account or throw a consistent error message
- */
-function requireUnlockedWallet() {
-  const walletManager = getWalletManager();
-  const account = walletManager.getActiveAccount();
-
-  if (!account) {
-    throw new Error(
-      "Wallet is not unlocked. Use wallet_unlock first to enable signing."
-    );
-  }
-
-  return account;
 }
 
 export function registerSigningTools(server: McpServer): void {

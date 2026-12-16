@@ -17,7 +17,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { NETWORK } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, resolveBtcFeeRate } from "../utils/index.js";
 import { MempoolApi, getMempoolTxUrl } from "../services/mempool-api.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import type { InscriptionData } from "../transactions/inscription-builder.js";
@@ -261,23 +261,6 @@ function parseSoulTraits(markdown: string): SoulTraits {
 // Fee rate resolver
 // ---------------------------------------------------------------------------
 
-async function resolveFeeRate(
-  feeRate: string | number | undefined,
-  mempoolApi: MempoolApi
-): Promise<number> {
-  if (typeof feeRate === "number") return feeRate;
-
-  const fees = await mempoolApi.getFeeEstimates();
-  switch (feeRate) {
-    case "fast":
-      return fees.fastestFee;
-    case "slow":
-      return fees.hourFee;
-    default:
-      return fees.halfHourFee;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Tool registration
 // ---------------------------------------------------------------------------
@@ -374,7 +357,7 @@ export function registerSouldinalsTools(server: McpServer): void {
         };
 
         const mempoolApi = new MempoolApi(NETWORK);
-        const actualFeeRate = await resolveFeeRate(feeRate, mempoolApi);
+        const actualFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
 
         // Get UTXOs for funding
         const utxos = await mempoolApi.getUtxos(sessionInfo.btcAddress);
@@ -541,7 +524,7 @@ export function registerSouldinalsTools(server: McpServer): void {
         };
 
         const mempoolApi = new MempoolApi(NETWORK);
-        const actualFeeRate = await resolveFeeRate(feeRate, mempoolApi);
+        const actualFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
 
         // Derive the child reveal script deterministically
         const p2trReveal = deriveChildRevealScript({

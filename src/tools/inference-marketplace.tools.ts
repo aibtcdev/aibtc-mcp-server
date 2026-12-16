@@ -31,7 +31,7 @@ import {
 import { hashMessage } from "@stacks/encryption";
 import { bytesToHex } from "@stacks/common";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
-import { getWalletManager } from "../services/wallet-manager.js";
+import { requireUnlockedWallet } from "../services/wallet-manager.js";
 
 /** Default marketplace gateway; override with the `gateway` arg for local dev. */
 const DEFAULT_GATEWAY = "https://inference.aibtc.com";
@@ -77,16 +77,6 @@ function resolveGateway(gateway: string | undefined, allowUnsafe: boolean): stri
 }
 
 type AuthAction = "register" | "update" | "reveal-key";
-
-function requireUnlockedWallet() {
-  const account = getWalletManager().getActiveAccount();
-  if (!account) {
-    throw new Error(
-      "Wallet is not unlocked. Use wallet_unlock first to enable signing."
-    );
-  }
-  return account;
-}
 
 /** The exact message the gateway rebuilds and verifies. Must match byte-for-byte. */
 export function authMessage(action: AuthAction, providerId: string, timestamp: number): string {
