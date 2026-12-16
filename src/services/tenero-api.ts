@@ -65,7 +65,7 @@ async function fetchTenero(
     const keyHint =
       (response.status === 401 || response.status === 403 || response.status === 429) &&
       !apiKey
-        ? " Set TENERO_API_KEY in your .env file for authenticated access and higher rate limits (see https://docs.tenero.io)."
+        ? " Set TENERO_API_KEY in the MCP client's env block for authenticated access and higher rate limits (see https://docs.tenero.io)."
         : "";
     throw new Error(`Tenero API error ${response.status}: ${text}${keyHint}`);
   }

@@ -599,7 +599,7 @@ export class HiroApiService {
         const retryAfterSeconds = isNaN(parsed) ? 60 : parsed;
         const keyHint = key.keySource
           ? ""
-          : ". Set HIRO_API_KEY in .env or call set_hiro_api_key for higher rate limits.";
+          : ". Call set_hiro_api_key (or set HIRO_API_KEY in the MCP client's env) for higher rate limits.";
         throw new HiroApiRateLimitError(
           `Hiro API rate limit exceeded. Retry after ${retryAfterSeconds}s${keyHint}`,
           retryAfterSeconds

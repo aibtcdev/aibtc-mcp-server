@@ -139,8 +139,8 @@ function formatUnisatHttpError(status: number, statusText: string, body: string)
   const hasKey = Boolean(process.env.UNISAT_API_KEY?.trim());
   if (status === 401 || status === 403 || status === 429) {
     return hasKey
-      ? `${base}. Check that UNISAT_API_KEY in .env is valid and within its rate limit (https://developer.unisat.io).`
-      : `${base}. Set UNISAT_API_KEY in .env (get a key at https://developer.unisat.io) for authenticated access and higher rate limits.`;
+      ? `${base}. Check that UNISAT_API_KEY (MCP client env) is valid and within its rate limit (https://developer.unisat.io).`
+      : `${base}. Set UNISAT_API_KEY in the MCP client's env (get a key at https://developer.unisat.io) for authenticated access and higher rate limits.`;
   }
   return base;
 }
@@ -206,6 +206,12 @@ export class UnisatIndexer {
         throw new UnisatApiError(`Unisat API error: ${json.msg}`, json.code);
       }
 
+      if (json.data.detail.length === 0 && all.length < json.data.total) {
+        throw new UnisatApiError(
+          `Unisat reported ${json.data.total} results but returned an empty page after ${all.length}`,
+          0
+        );
+      }
       all.push(...json.data.detail);
 
       if (all.length >= json.data.total) {
@@ -247,6 +253,12 @@ export class UnisatIndexer {
         throw new UnisatApiError(`Unisat API error: ${json.msg}`, json.code);
       }
 
+      if (json.data.utxo.length === 0 && all.length < json.data.total) {
+        throw new UnisatApiError(
+          `Unisat reported ${json.data.total} results but returned an empty page after ${all.length}`,
+          0
+        );
+      }
       all.push(...json.data.utxo);
 
       if (all.length >= json.data.total) {
@@ -307,6 +319,12 @@ export class UnisatIndexer {
         throw new UnisatApiError(`Unisat API error: ${json.msg}`, json.code);
       }
 
+      if (json.data.inscription.length === 0 && all.length < json.data.total) {
+        throw new UnisatApiError(
+          `Unisat reported ${json.data.total} results but returned an empty page after ${all.length}`,
+          0
+        );
+      }
       all.push(...json.data.inscription);
 
       if (all.length >= json.data.total) {
@@ -317,6 +335,62 @@ export class UnisatIndexer {
     }
 
     return all;
+  }
+
+  /**
+   * One inscription's info (content type, length, height, timestamp...).
+   */
+  async getInscriptionInfo(inscriptionId: string): Promise<UnisatInscription> {
+    const url = `${this.apiBase}/v1/indexer/inscription/info/${encodeURIComponent(inscriptionId)}`;
+    const response = await fetch(url, {
+      headers: this.headers(),
+      signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "Unknown error");
+      throw new UnisatApiError(
+        formatUnisatHttpError(response.status, response.statusText, errorText),
+        response.status
+      );
+    }
+    const json = (await response.json()) as { code: number; msg: string; data: UnisatInscription | null };
+    if (json.code !== 0 || !json.data) {
+      throw new UnisatApiError(`Unisat API error: ${json.msg}`, json.code);
+    }
+    return json.data;
+  }
+
+  /**
+   * An inscription's raw content as text. Unisat answers an unknown or invalid
+   * id with HTTP 200 and a JSON error body ({code:-1, msg, data:null}), so that
+   * shape is reported as the error it is.
+   */
+  async getInscriptionContent(inscriptionId: string): Promise<string> {
+    const url = `${this.apiBase}/v1/indexer/inscription/content/${encodeURIComponent(inscriptionId)}`;
+    const response = await fetch(url, {
+      headers: this.headers(),
+      signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
+    });
+    const body = await response.text();
+    if (!response.ok) {
+      throw new UnisatApiError(
+        formatUnisatHttpError(response.status, response.statusText, body),
+        response.status
+      );
+    }
+    if ((response.headers.get("content-type") ?? "").startsWith("application/json")) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(body);
+      } catch {
+        return body;
+      }
+      const err = parsed as { code?: unknown; msg?: unknown; data?: unknown };
+      if (typeof err.code === "number" && err.code !== 0 && typeof err.msg === "string" && err.data === null) {
+        throw new UnisatApiError(`Unisat API error: ${err.msg}`, err.code);
+      }
+    }
+    return body;
   }
 
   // -------------------------------------------------------------------------

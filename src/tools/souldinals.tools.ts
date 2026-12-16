@@ -29,6 +29,8 @@ import {
   buildChildRevealTransaction,
   deriveChildRevealScript,
   lookupParentInscription,
+  computeMaxRevealFeeRate,
+  capRevealFeeRate,
 } from "../transactions/child-inscription-builder.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
 
@@ -37,147 +39,33 @@ import { meteredBtcBroadcast } from "../services/btc-spend.js";
 // ---------------------------------------------------------------------------
 
 const SOUL_CONTENT_TYPE = "text/markdown";
-const UNISAT_API_BASE = "https://open-api.unisat.io";
 
 // ---------------------------------------------------------------------------
-// Unisat API helpers
+// Unisat reads
 // ---------------------------------------------------------------------------
 
-const UNISAT_TIMEOUT_MS = 15_000;
-
-function unisatHeaders(): Record<string, string> {
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-  };
-  if (process.env.UNISAT_API_KEY) {
-    headers["Authorization"] = `Bearer ${process.env.UNISAT_API_KEY}`;
-  }
-  return headers;
-}
-
-function unisatApiError(prefix: string, status: number, body: string): Error {
-  const hasKey = Boolean(process.env.UNISAT_API_KEY?.trim());
-  const hint =
-    status === 401 || status === 403 || status === 429
-      ? hasKey
-        ? " Check that UNISAT_API_KEY in .env is valid and within its rate limit (https://developer.unisat.io)."
-        : " Set UNISAT_API_KEY in .env (get a key at https://developer.unisat.io) for authenticated access and higher rate limits."
-      : "";
-  return new Error(`${prefix} (${status}): ${body}${hint}`);
-}
-
-interface UnisatInscription {
-  inscriptionId: string;
-  inscriptionNumber: number;
-  contentType: string;
-  contentLength: number;
-  timestamp: number;
-  genesisBlockHeight: number;
+/** A soul is a Markdown inscription; the type may carry parameters (;charset=utf-8). */
+function isSoulContentType(contentType: string): boolean {
+  return contentType.split(";")[0].trim().toLowerCase() === SOUL_CONTENT_TYPE;
 }
 
 /**
- * Fetch soul inscriptions (text/markdown) for a Taproot address from Unisat.
+ * Soul inscriptions for a Taproot address, oldest first (by inscription number),
+ * across every page of Unisat's list.
  */
-async function fetchSoulInscriptions(
-  address: string
-): Promise<
-  Array<{
-    id: string;
-    number: number;
-    contentType: string;
-    contentLength: number;
-    timestamp: string;
-    genesisBlockHeight: number;
-  }>
-> {
-  const url = `${UNISAT_API_BASE}/v1/indexer/address/${address}/inscription-data?cursor=0&size=60`;
-  const response = await fetch(url, {
-    headers: unisatHeaders(),
-    signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
-  });
-
-  if (!response.ok) {
-    throw unisatApiError("Unisat API error", response.status, await response.text());
-  }
-
-  const data = (await response.json()) as {
-    code: number;
-    data: { inscription: UnisatInscription[] };
-  };
-  const items = data.data?.inscription ?? [];
-
-  return items
-    .filter((item) => item.contentType === SOUL_CONTENT_TYPE)
+async function fetchSoulInscriptions(address: string) {
+  const all = await new UnisatIndexer(NETWORK).getInscriptionsForAddress(address);
+  return all
+    .filter((item) => isSoulContentType(item.contentType))
+    .sort((a, b) => a.inscriptionNumber - b.inscriptionNumber)
     .map((item) => ({
       id: item.inscriptionId,
       number: item.inscriptionNumber,
       contentType: item.contentType,
       contentLength: item.contentLength,
-      timestamp: new Date(item.timestamp * 1000).toISOString(),
-      genesisBlockHeight: item.genesisBlockHeight,
+      timestamp: item.timestamp ? new Date(item.timestamp * 1000).toISOString() : null,
+      genesisBlockHeight: item.height,
     }));
-}
-
-/**
- * Fetch raw inscription content from Unisat.
- */
-async function fetchInscriptionContent(
-  inscriptionId: string
-): Promise<string> {
-  const url = `${UNISAT_API_BASE}/v1/indexer/inscription/content/${encodeURIComponent(inscriptionId)}`;
-  const response = await fetch(url, {
-    headers: unisatHeaders(),
-    signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
-  });
-
-  if (!response.ok) {
-    throw unisatApiError(
-      "Failed to fetch inscription content",
-      response.status,
-      await response.text()
-    );
-  }
-
-  return await response.text();
-}
-
-/**
- * Fetch inscription metadata from Unisat.
- */
-async function fetchInscriptionMetadata(
-  inscriptionId: string
-): Promise<{
-  contentType: string;
-  contentLength: number;
-  timestamp: string;
-  genesisBlockHeight: number;
-}> {
-  const url = `${UNISAT_API_BASE}/v1/indexer/inscription/info/${encodeURIComponent(inscriptionId)}`;
-  const response = await fetch(url, {
-    headers: unisatHeaders(),
-    signal: AbortSignal.timeout(UNISAT_TIMEOUT_MS),
-  });
-
-  if (!response.ok) {
-    throw unisatApiError(
-      "Failed to fetch inscription metadata",
-      response.status,
-      await response.text()
-    );
-  }
-
-  const data = (await response.json()) as {
-    code: number;
-    data: UnisatInscription;
-  };
-  const item = data.data;
-
-  return {
-    contentType: item.contentType,
-    contentLength: item.contentLength,
-    timestamp: new Date(item.timestamp * 1000).toISOString(),
-    genesisBlockHeight: item.genesisBlockHeight,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -550,7 +438,7 @@ export function registerSouldinalsTools(server: McpServer): void {
         };
 
         const mempoolApi = new MempoolApi(NETWORK);
-        const actualFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
+        const resolvedFeeRate = await resolveBtcFeeRate(mempoolApi, feeRate);
 
         // Derive the child reveal script deterministically
         const p2trReveal = deriveChildRevealScript({
@@ -558,6 +446,17 @@ export function registerSouldinalsTools(server: McpServer): void {
           parentInscriptionId,
           senderPubKey: account.btcPublicKey,
           network: NETWORK,
+        });
+
+        // The commit locked the reveal fee at its own rate plus padding, so cap
+        // a named tier at what that output can pay and refuse an explicit rate
+        // above it, as inscribe_child_reveal does.
+        const maxRevealFeeRate = computeMaxRevealFeeRate(revealAmount, p2trReveal, parentInfo.value);
+        const { feeRate: actualFeeRate, clamped: feeRateClamped } = capRevealFeeRate({
+          requested: feeRate,
+          resolvedFeeRate,
+          maxRevealFeeRate,
+          revealAmount,
         });
 
         // Build child reveal transaction
@@ -603,8 +502,14 @@ export function registerSouldinalsTools(server: McpServer): void {
           reveal: {
             txid: revealTxid,
             fee: revealResult.fee,
+            feeRate: actualFeeRate,
             explorerUrl: revealExplorerUrl,
           },
+          ...(feeRateClamped && {
+            feeRateNote:
+              `The live "${feeRate ?? "medium"}" rate was ${resolvedFeeRate} sat/vB, above the ` +
+              `${maxRevealFeeRate} sat/vB the commit output can pay, so the reveal used ${actualFeeRate}.`,
+          }),
           recipientAddress: sessionInfo.taprootAddress,
           note: "Soul inscription will appear at the recipient address once the reveal transaction confirms. The parent inscription has been returned to your address.",
         });
@@ -729,9 +634,9 @@ export function registerSouldinalsTools(server: McpServer): void {
           });
         }
 
-        // Oldest is first (sorted by genesis_block_height asc)
+        // Oldest first (sorted by inscription number)
         const oldest = inscriptions[0];
-        const content = await fetchInscriptionContent(oldest.id);
+        const content = await new UnisatIndexer(NETWORK).getInscriptionContent(oldest.id);
 
         return createJsonResponse({
           inscriptionId: oldest.id,
@@ -771,9 +676,10 @@ export function registerSouldinalsTools(server: McpServer): void {
     async ({ inscriptionId }) => {
       try {
         // Fetch metadata and content in parallel
+        const indexer = new UnisatIndexer(NETWORK);
         const [metadata, content] = await Promise.all([
-          fetchInscriptionMetadata(inscriptionId),
-          fetchInscriptionContent(inscriptionId),
+          indexer.getInscriptionInfo(inscriptionId),
+          indexer.getInscriptionContent(inscriptionId),
         ]);
 
         const traits = parseSoulTraits(content);
@@ -782,8 +688,8 @@ export function registerSouldinalsTools(server: McpServer): void {
           inscriptionId,
           contentType: metadata.contentType,
           contentLength: metadata.contentLength,
-          timestamp: metadata.timestamp,
-          genesisBlockHeight: metadata.genesisBlockHeight,
+          timestamp: metadata.timestamp ? new Date(metadata.timestamp * 1000).toISOString() : null,
+          genesisBlockHeight: metadata.height,
           traits,
           rawContent: content,
         });
