@@ -20,6 +20,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import * as btc from "@scure/btc-signer";
 import { hex } from "@scure/base";
+import { DUST_THRESHOLD } from "../config/bitcoin-constants.js";
 import {
   styxSDK,
   MIN_DEPOSIT_SATS,
@@ -313,8 +314,9 @@ export function registerStyxTools(server: McpServer): void {
           btcNetwork
         );
 
-        // Change output
-        if (prepared.changeAmount > 0) {
+        // Change output. Below dust a node rejects the transaction, so leave
+        // those sats to the fee instead (the deposit amount is unchanged).
+        if (prepared.changeAmount >= DUST_THRESHOLD) {
           tx.addOutputAddress(
             resolvedBtcSender,
             BigInt(prepared.changeAmount),

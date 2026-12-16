@@ -100,8 +100,10 @@ function signBip137(
 // Ledger API helpers
 // ---------------------------------------------------------------------------
 
+const LEDGER_TIMEOUT_MS = 15_000;
+
 async function ledgerGet(path: string): Promise<unknown> {
-  const res = await fetch(`${LEDGER_BASE}${path}`);
+  const res = await fetch(`${LEDGER_BASE}${path}`, { signal: AbortSignal.timeout(LEDGER_TIMEOUT_MS) });
   if (!res.ok) {
     const body = await res.text();
     throw new Error(`Ledger API ${res.status}: ${body}`);
@@ -117,14 +119,21 @@ async function ledgerPost(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal: AbortSignal.timeout(LEDGER_TIMEOUT_MS),
   });
-  const data = await res.json();
+  // Check the status before parsing: an error page (e.g. an HTML 502) is not JSON.
+  const text = await res.text();
   if (!res.ok) {
-    throw new Error(
-      `Ledger API ${res.status}: ${(data as Record<string, unknown>).error ?? JSON.stringify(data)}`
-    );
+    let message = text;
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (typeof parsed.error === "string") message = parsed.error;
+    } catch {
+      // Not JSON: the raw body is the message.
+    }
+    throw new Error(`Ledger API ${res.status}: ${message}`);
   }
-  return data;
+  return JSON.parse(text);
 }
 
 // ---------------------------------------------------------------------------
@@ -403,7 +412,7 @@ Requires an unlocked wallet with Bitcoin keys.`,
     },
     async ({ inscription_id, asking_price_sats, to_agent, metadata }) => {
       try {
-        if (inscription_id && !/^[0-9a-f]{64}i\d+$/.test(inscription_id)) {
+        if (inscription_id !== undefined && !/^[0-9a-f]{64}i\d+$/.test(inscription_id)) {
           throw new Error("inscription_id must be in format: <64-char-hex-txid>i<index> e.g. abc123...i0");
         }
         const account = getSignedAccount();
@@ -461,7 +470,7 @@ Requires an unlocked wallet with Bitcoin keys.`,
     },
     async ({ parent_trade_id, inscription_id, amount_sats, metadata }) => {
       try {
-        if (inscription_id && !/^[0-9a-f]{64}i\d+$/.test(inscription_id)) {
+        if (inscription_id !== undefined && !/^[0-9a-f]{64}i\d+$/.test(inscription_id)) {
           throw new Error("inscription_id must be in format: <64-char-hex-txid>i<index> e.g. abc123...i0");
         }
         const account = getSignedAccount();
