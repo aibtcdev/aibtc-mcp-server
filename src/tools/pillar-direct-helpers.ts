@@ -3,8 +3,7 @@ import {
   type SigAuth,
 } from "../services/signing-key.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
-import { NETWORK, getExplorerTxUrl } from "../config/networks.js";
-import { PILLAR_USER_API_KEY } from "../config/pillar.js";
+import { PILLAR_NETWORK, PILLAR_USER_API_KEY } from "../config/pillar.js";
 import { unlockPillarKey } from "../services/pillar-key-password.js";
 
 // ============================================================================
@@ -14,10 +13,6 @@ import { unlockPillarKey } from "../services/pillar-key-password.js";
 export const SBTC_CONTRACT = "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token";
 export const AEUSDC_CONTRACT = "SP3Y2ZSH8P7D50B0VBTSX11S7XSG24M1VB9YFQA4K.token-aeusdc";
 
-export function explorerTxUrl(txId: string): string {
-  const id = txId.startsWith("0x") ? txId : `0x${txId}`;
-  return getExplorerTxUrl(id, "mainnet");
-}
 
 // ============================================================================
 // Helpers
@@ -97,7 +92,7 @@ export function formatSigAuthForApi(sigAuth: SigAuth) {
  * on chain, so refuse before signing instead of burning gas on a sure failure.
  */
 export async function assertFastPoolPoxActive(action: string): Promise<void> {
-  const pox = await getHiroApi(NETWORK).getPoxInfo();
+  const pox = await getHiroApi(PILLAR_NETWORK).getPoxInfo();
   if (!pox.contract_id.endsWith(".pox-4")) {
     throw new Error(
       `${action} is unavailable: the Pillar smart wallet's Fast Pool path calls pox-4, but the ` +

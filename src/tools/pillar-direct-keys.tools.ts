@@ -16,11 +16,11 @@ import { PILLAR_USER_API_KEY } from "../config/pillar.js";
 import { currentPillarKeyPassword, unlockPillarKey } from "../services/pillar-key-password.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import {
-  explorerTxUrl,
   requireActiveKey,
   formatSigAuthForApi,
 } from "./pillar-direct-helpers.js";
 import { PILLAR_NETWORK } from "../config/pillar.js";
+import { getExplorerTxUrl } from "../config/networks.js";
 
 export function registerPillarDirectKeyTools(server: McpServer): void {
   // ==========================================================================
@@ -318,7 +318,10 @@ export function registerPillarDirectKeyTools(server: McpServer): void {
           contractName: result.data.contractName,
           contractAddress: result.data.contractAddress,
           deployTxId: result.data.deployTxId,
-          explorerUrl: explorerTxUrl(result.data.deployTxId),
+          explorerUrl: getExplorerTxUrl(
+            result.data.deployTxId.startsWith("0x") ? result.data.deployTxId : `0x${result.data.deployTxId}`,
+            PILLAR_NETWORK
+          ),
           status: result.data.status,
           note: "Signing key generated, unlocked, and wallet deployed. " +
             "Backend is calling onboard() in background (~20-30s). " +

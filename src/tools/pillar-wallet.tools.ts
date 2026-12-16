@@ -13,6 +13,7 @@ import {
   openBrowser,
   pollOperationStatus,
 } from "./pillar-session.js";
+import { PILLAR_NETWORK } from "../config/pillar.js";
 
 export function registerPillarWalletTools(server: McpServer): void {
   // Tool 1: Connect to Pillar (handoff to frontend, returns wallet address)
@@ -179,7 +180,7 @@ export function registerPillarWalletTools(server: McpServer): void {
           return await confirmedTxResponse(result.txId, {
             message: `Transaction submitted successfully!`,
             txId: result.txId,
-          });
+          }, { network: PILLAR_NETWORK });
         }
 
         if (result.status === "cancelled") {
@@ -247,15 +248,23 @@ export function registerPillarWalletTools(server: McpServer): void {
         const result = await pollOperationStatus(opId);
 
         if (result.status === "completed" && result.txId) {
-          const methodLabels: Record<string, string> = {
-            exchange: "Exchange deposit",
-            btc: "BTC deposit",
-            sbtc: "sBTC deposit",
-          };
+          // Only an sBTC deposit is a Stacks transaction this server can confirm.
+          // A BTC or exchange deposit's txId is not a Stacks txid, so it is
+          // reported as Pillar gave it, without a confirmation claim.
+          if (method !== "sbtc") {
+            return createJsonResponse({
+              confirmed: false,
+              method,
+              txId: result.txId,
+              message:
+                `Pillar reported the ${method === "btc" ? "BTC" : "exchange"} deposit as completed with txId ${result.txId}. ` +
+                "This is not a Stacks transaction, so it is not confirmed here; check it in the Pillar app.",
+            });
+          }
           return await confirmedTxResponse(result.txId, {
-            message: `${methodLabels[method] || "Deposit"} submitted successfully!`,
+            message: "sBTC deposit submitted.",
             txId: result.txId,
-          });
+          }, { network: PILLAR_NETWORK });
         }
 
         if (result.status === "cancelled") {
@@ -309,7 +318,7 @@ export function registerPillarWalletTools(server: McpServer): void {
           return await confirmedTxResponse(result.txId, {
             message: "Backup admin added successfully!",
             txId: result.txId,
-          });
+          }, { network: PILLAR_NETWORK });
         }
 
         if (result.status === "cancelled") {

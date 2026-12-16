@@ -3,7 +3,6 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getPillarApi } from "../services/pillar-api.service.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
-import { NETWORK } from "../config/networks.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { MAINNET_CONTRACTS } from "../config/contracts.js";
 import {
@@ -13,6 +12,7 @@ import {
   pollOperationStatus,
 } from "./pillar-session.js";
 import { timedFetch } from "../utils/http.js";
+import { PILLAR_NETWORK } from "../config/pillar.js";
 
 export function registerPillarDefiTools(server: McpServer): void {
   server.registerTool(
@@ -51,7 +51,7 @@ export function registerPillarDefiTools(server: McpServer): void {
           return await confirmedTxResponse(result.txId, {
             message: "Supply to Zest submitted successfully!",
             txId: result.txId,
-          });
+          }, { network: PILLAR_NETWORK });
         }
 
         if (result.status === "cancelled") {
@@ -160,7 +160,7 @@ export function registerPillarDefiTools(server: McpServer): void {
           return await confirmedTxResponse(result.txId, {
             message: "Unwind position submitted successfully!",
             txId: result.txId,
-          });
+          }, { network: PILLAR_NETWORK });
         }
 
         if (result.status === "cancelled") {
@@ -218,7 +218,7 @@ export function registerPillarDefiTools(server: McpServer): void {
           return await confirmedTxResponse(result.txId, {
             message: "Boost position submitted successfully!",
             txId: result.txId,
-          });
+          }, { network: PILLAR_NETWORK });
         }
 
         if (result.status === "cancelled") {
@@ -259,7 +259,7 @@ export function registerPillarDefiTools(server: McpServer): void {
 
         // Read balances through the Hiro client (v3 principals endpoints). A
         // failed read throws: reporting 0 sBTC would misstate the position.
-        const holdings = await getHiroApi("mainnet").getFungibleTokenBalances(walletAddress);
+        const holdings = await getHiroApi(PILLAR_NETWORK).getFungibleTokenBalances(walletAddress);
         const balanceOf = (match: (assetId: string) => boolean): number => {
           const holding = holdings.find((h) => match(h.asset_identifier));
           return holding ? parseInt(holding.balance, 10) || 0 : 0;
