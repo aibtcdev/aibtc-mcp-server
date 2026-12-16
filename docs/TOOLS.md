@@ -156,7 +156,7 @@ The cache is persisted to disk (`0600`) and reloaded on startup, so the guard su
 | `recipientStxAddress` | Yes | Recipient's Stacks address (SP...) |
 | `content` | Yes | Message content (max 500 characters) |
 
-**Payment:** Signs an sBTC transfer via the x402-stacks client interceptor and the inbox settles it through its x402 facilitator. When the inbox's 402 advertises `extra.feePayer`, the transfer is sponsored: the sender pays only the sBTC message cost and the relay pays the STX gas. Without `feePayer` it falls back to a self-paid transfer, so the sender also pays STX gas. The sBTC cost is metered against the spend limit. Requires an unlocked wallet holding sBTC. Mainnet only.
+**Payment:** Signs an sBTC transfer via the x402 client interceptor and the inbox settles it through its x402 facilitator. When the inbox's 402 advertises `extra.feePayer`, the transfer is sponsored: the sender pays only the sBTC message cost and the relay pays the STX gas. Without `feePayer` it falls back to a self-paid transfer, so the sender also pays STX gas. The sBTC cost is metered against the spend limit. Requires an unlocked wallet holding sBTC. Mainnet only.
 
 > **Deprecated:** the older `send_inbox_message` tool no longer sends — it returns a message pointing callers to `send_inbox_message_direct`. Do not use `execute_x402_endpoint` for inbox messages; the dedicated tool handles settlement correctly.
 

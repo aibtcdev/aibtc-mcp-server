@@ -12,3 +12,4 @@ dist/
 deprecation/
 .planning/
 .planning-archive*/
+.DS_Store

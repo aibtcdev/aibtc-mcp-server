@@ -250,7 +250,7 @@ The allowlist is re-enforced at `tools/call` time, so the model can't reach a to
 | At Stake | `atstake_market_status/position/subject/get_bid` (read) + `atstake_mint_complete_set/merge_complete_set/place_bid/cancel_bid/transfer_shares/redeem/resolve_idle` + `atstake_legion_status/list_proposals/get_proposal/propose/vote/conclude/redeem_vault/claim_credit` | **Stacks mainnet, real sBTC**, pinned by contract address. Minting is a hedge, not a bet; legion weight is the live share balance (min 1,000) |
 | Settings | `set/get/delete_hiro_api_key`, `set/get/delete_stacks_api_url`, `get_server_version` | Stored in `~/.aibtc/config.json` |
 | PSBT | `psbt_create_ordinal_buy`, `psbt_sign`, `psbt_broadcast`, `psbt_decode` | Signing step for ordinals marketplace / P2P / taproot multisig flows |
-| Inbox | `send_inbox_message_direct` | Mainnet only; **gasless** — the inbox 402 advertises `extra.feePayer`, so x402-stacks signs a sponsored sBTC transfer (fee 0) and the relay pays STX gas (relay `sponsorPayment`, one pending payment per sender). Without `feePayer` it falls back to a self-paid transfer signed by `createApiClient` (fee capped at the `sbtc_transfer` clamp, 0.003 STX). Meters the sBTC cost against the spend limit. `send_inbox_message` is **deprecated** — it no longer sends and just redirects here |
+| Inbox | `send_inbox_message_direct` | Mainnet only; **gasless** — the inbox 402 advertises `extra.feePayer`, so `createApiClient` signs a sponsored sBTC transfer (fee 0) and the relay pays STX gas (relay `sponsorPayment`, one pending payment per sender). Without `feePayer` it signs a self-paid transfer (fee capped at the `sbtc_transfer` clamp, 0.003 STX). Meters the sBTC cost against the spend limit. `send_inbox_message` is **deprecated** — it no longer sends and just redirects here |
 | Inbox auto-reply | `inbox_auto_reply`, `inbox_auto_reply_configure` | Mainnet only. Answers paid, settled, unanswered inbox messages with an Inference Marketplace model (x402, ~1 sat sBTC each), BIP-322 signs and posts to `/api/outbox`. Daily cap ledger in `~/.aibtc/inbox-auto-reply.json` (booked before signing) on top of the spend limiter; handled ids + outbox 409 prevent double replies; a paid reply whose post failed is reused next run; messages are claimed in the ledger before paying (shared with the skills CLI), given up after 2 paid failures, and dry-run drafts are reused. Fixed limits: 1000 sats per UTC day, and a quote above 10 sats per reply stops the run; not tool inputs, config keys or env vars. Loops are impossible (replies never enter an inbox) |
 
 ## Agent Behavior Guidelines
@@ -267,51 +267,3 @@ When a user asks for something:
 8. **For unknown actions** → Ask user for the x402 endpoint URL or check if it's a direct blockchain action
 
 See [`docs/TOOLS.md`](docs/TOOLS.md) for the full example-request → tool mapping.
-
----
-
-## Knowledge Base References
-
-Use the local knowledge base for Stacks/Clarity and protocol guidance: `/Users/biwas/claudex402/claude-knowledge`
-
-### Quick Reference (Nuggets)
-Fast lookups for common facts and gotchas:
-
-- `nuggets/stacks.md` - Tenero API, SIWS, SIP-018 signing standards quick reference
-- `nuggets/clarity.md` - Core principles, gotchas, error handling, testing commands
-- `nuggets/cloudflare.md` - Worker deployment best practices (prefer CI/CD over direct deploy)
-- `nuggets/github.md` - GitHub API, Actions, and Pages workflows
-
-### Deep Reference (Context)
-Comprehensive documentation for detailed guidance:
-
-- `context/clarity-reference.md` - Complete Clarity language reference
-- `context/siws-guide.md` and `context/sip-siws.md` - SIWS auth flows and implementation
-- `context/sip-018.md` - Signed Structured Data standard for on-chain verification
-- `context/tenero-api.md` and `downloads/2025-01-06-tenero-openapi-spec.json` - Market data APIs
-
-### Patterns & Best Practices
-Reusable code patterns and architectural guidance:
-
-- `patterns/clarity-patterns.md` - Comprehensive Clarity code patterns (public functions, events, error handling, bit flags, multi-send, whitelisting, DAO proposals, fixed-point math, treasury patterns)
-- `patterns/clarity-testing.md` - Testing tooling and patterns for Clarity contracts
-- `patterns/skill-organization.md` - Three-layer pattern (SKILL → RUNBOOK → HELPERS) for maintainable workflows
-
-### Architectural Decisions
-Design principles and workflow patterns:
-
-- `decisions/0002-clarity-design-principles.md` - Contract design rules, security patterns, Clarity 4 features
-- `decisions/0001-workflow-component-design.md` - Development workflow component patterns (OODA loop, planning flows, composable workflows)
-
-### Runbooks
-Step-by-step operational guides:
-
-- `runbook/clarity-development.md` - Clarity dev workflows and checklists
-- `runbook/cloudflare-scaffold.md` - Cloudflare Worker setup, wrangler config, credentials, deployment patterns
-- `runbook/aibtc-shared-logger.md` - Shared logging utilities for AIBTC services
-- `runbook/daily-summary.md` - Daily summary generation workflow
-- `runbook/setup-github-pat.md` - GitHub Personal Access Token setup
-- `runbook/setup-sprout-cron.md` - Sprout documentation cron job setup
-- `runbook/sprout-docs-inline.md` - Sprout documentation system overview
-- `runbook/sprout-docs-github-pages.md` - Documentation site deployment with GitHub Pages
-- `runbook/updating-claude-knowledge.md` - Knowledge base maintenance and sanitization guidelines
