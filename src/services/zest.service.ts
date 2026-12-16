@@ -278,6 +278,16 @@ export class ZestProtocolService {
   }
 
   /**
+   * What a number of zToken shares is worth in the underlying token now
+   * (the vault's convert-to-assets).
+   */
+  async sharesToUnderlying(assetOrSymbol: string, shares: bigint, senderAddress: string): Promise<bigint> {
+    this.ensureMainnet();
+    if (shares === 0n) return 0n;
+    return this.getExpectedUnderlying(this.getAssetConfig(assetOrSymbol), shares, senderAddress);
+  }
+
+  /**
    * Query the vault's convert-to-assets to predict underlying amount for a given share amount.
    * Used to set accurate post-conditions for withdraw operations (shares appreciate over time).
    */

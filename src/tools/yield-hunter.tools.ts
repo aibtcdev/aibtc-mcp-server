@@ -32,11 +32,18 @@ const MAX_RETRIES = 3;
 /** Delay between retries (ms) */
 const RETRY_DELAY_MS = 5_000;
 
-/** Timeout for waiting for tx confirmation (ms) */
-const TX_CONFIRMATION_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
+/** Shortest allowed check interval (seconds). */
+const MIN_INTERVAL_SECONDS = 60;
 
-/** Poll interval for tx confirmation (ms) */
-const TX_POLL_INTERVAL_MS = 10_000; // 10 seconds
+/** A whole, non-negative number of sats, as a decimal string. */
+const satsInput = z
+  .string()
+  .refine((v) => v.length > 0 && [...v].every((c) => c >= "0" && c <= "9"), {
+    message: "must be a whole number of sats (digits only)",
+  })
+  .optional();
+
+const intervalInput = z.number().int().min(MIN_INTERVAL_SECONDS).optional();
 
 // ============================================================================
 // Yield Hunter State
@@ -124,80 +131,59 @@ function formatApy(bps: number): string {
 // Core Yield Hunting Logic
 // ============================================================================
 
-/**
- * Fetch live interest rate from Zest v2 on-chain
- * Reads from the sBTC vault's get-interest-rate
- */
-async function fetchZestApy(): Promise<number> {
-  try {
-    const hiro = getHiroApi(NETWORK);
-    const vaultContract = ZEST_ASSETS.sBTC.vault;
-    const [vaultAddr] = vaultContract.split(".");
-
-    const result = await hiro.callReadOnlyFunction(
-      vaultContract,
-      "get-interest-rate",
-      [],
-      vaultAddr
-    );
-
-    if (!result.okay || !result.result) {
-      addLog("warning", "Could not fetch Zest APY from chain");
-      return state.stats.currentApy || 0;
-    }
-
-    const decoded = cvToJSON(hexToCV(result.result));
-    const rateValue = decoded?.value?.value ?? decoded?.value;
-    if (rateValue) {
-      // v2 vault get-interest-rate returns rate in 1e8 scale (like v1 current-liquidity-rate)
-      // Divide by 10000 to convert to basis points (1 bps = 0.01%)
-      const apyBps = Number(BigInt(rateValue) / 10000n);
-      state.stats.currentApy = apyBps;
-      state.stats.lastApyFetch = new Date();
-      return apyBps;
-    }
-
-    return state.stats.currentApy || 0;
-  } catch (error: any) {
-    addLog("warning", `Failed to fetch APY: ${error.message}`);
-    return state.stats.currentApy || 0;
+/** Read a uint from a Zest vault read-only function that returns (ok uint). */
+async function readVaultUint(fn: string): Promise<bigint> {
+  const vaultContract = ZEST_ASSETS.sBTC.vault;
+  const result = await getHiroApi(NETWORK).callReadOnlyFunction(
+    vaultContract,
+    fn,
+    [],
+    vaultContract.split(".")[0]
+  );
+  if (!result.okay || !result.result) {
+    throw new Error(`${vaultContract}.${fn} failed: ${result.cause ?? "no result"}`);
   }
+  const decoded = cvToJSON(hexToCV(result.result));
+  if (!decoded.success) {
+    throw new Error(`${vaultContract}.${fn} returned (err u${decoded.value?.value})`);
+  }
+  return BigInt(decoded.value.value);
 }
 
 /**
- * Wait for transaction confirmation with timeout
+ * The sBTC vault's supply APY in basis points (fractional), computed the way the
+ * vault's calc-liquidity-rate does: borrow rate (get-interest-rate, bps) times
+ * utilization (bps) times one minus the reserve fee (bps). Throws if a read fails.
  */
-async function waitForTxConfirmation(txid: string): Promise<{ success: boolean; error?: string }> {
-  const hiro = getHiroApi(NETWORK);
-  const startTime = Date.now();
+async function fetchZestApy(): Promise<number> {
+  const [borrowRateBps, utilizationBps, reserveFeeBps] = await Promise.all([
+    readVaultUint("get-interest-rate"),
+    readVaultUint("get-utilization"),
+    readVaultUint("get-fee-reserve"),
+  ]);
+  const apyBps =
+    (Number(borrowRateBps) * Number(utilizationBps) * (10_000 - Number(reserveFeeBps))) / 1e8;
+  state.stats.currentApy = apyBps;
+  state.stats.lastApyFetch = new Date();
+  return apyBps;
+}
 
-  addLog("info", `Waiting for tx confirmation: ${txid}`);
-
-  while (Date.now() - startTime < TX_CONFIRMATION_TIMEOUT_MS) {
-    try {
-      const status = await hiro.getTransactionStatus(txid);
-
-      if (status.status === "success") {
-        addLog("action", `Tx confirmed in block ${status.block_height}: ${txid}`);
-        return { success: true };
-      }
-
-      if (status.status === "abort_by_response" || status.status === "abort_by_post_condition") {
-        const error = `Tx failed: ${status.status}`;
-        addLog("error", error);
-        return { success: false, error };
-      }
-
-      // Still pending, wait and retry
-      await sleep(TX_POLL_INTERVAL_MS);
-    } catch (error: any) {
-      // Network error, retry
-      addLog("warning", `Tx status check failed, retrying: ${error.message}`);
-      await sleep(TX_POLL_INTERVAL_MS);
-    }
+/**
+ * One status read of a deposit. "pending" while it is in the mempool; a
+ * dropped or aborted transaction is reported with its status.
+ */
+async function checkTxOnce(txid: string): Promise<{ state: "success" | "pending" | "failed"; detail: string }> {
+  const status = await getHiroApi(NETWORK).getTransactionStatus(txid);
+  if (status.status === "success") {
+    return { state: "success", detail: `confirmed in block ${status.block_height}` };
   }
-
-  return { success: false, error: "Transaction confirmation timeout" };
+  if (status.status === "pending" || status.status === "not_found") {
+    return { state: "pending", detail: status.status };
+  }
+  return {
+    state: "failed",
+    detail: `${status.status}${status.vm_error ? `: ${status.vm_error}` : ""}`,
+  };
 }
 
 /**
@@ -233,111 +219,98 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function runYieldCheck(): Promise<void> {
-  // Skip if there's a pending transaction
-  if (state.pendingTx) {
-    addLog("info", `Skipping check - waiting for pending tx: ${state.pendingTx.txid}`);
+/** True while a check runs, so a slow check and the next tick never overlap. */
+let checkInFlight = false;
 
-    // Check if pending tx is confirmed
-    const result = await waitForTxConfirmation(state.pendingTx.txid);
-    if (result.success) {
-      state.stats.totalDeposited += state.pendingTx.amount;
-      state.stats.depositsExecuted++;
-      state.pendingTx = null;
-    } else if (result.error?.includes("timeout")) {
-      addLog("warning", "Pending tx timed out, will retry on next check");
-      state.pendingTx = null;
-    } else {
-      addLog("error", `Pending tx failed: ${result.error}`);
-      state.pendingTx = null;
-    }
+async function runYieldCheck(): Promise<void> {
+  if (checkInFlight) {
+    addLog("info", "Previous check still running, skipping this tick");
     return;
   }
-
+  checkInFlight = true;
   try {
-    const account = await getAccount();
-    const zest = getZestProtocolService(NETWORK);
-
-    // Fetch live APY
-    const apy = await fetchZestApy();
-    addLog("info", `Current Zest sBTC APY: ${formatApy(apy)}`);
-
-    // Get current sBTC balance in wallet
-    const walletBalance = await executeWithRetry(
-      () => getSbtcBalance(account.address, NETWORK),
-      "Fetch wallet balance"
-    );
-    addLog("info", `Wallet sBTC: ${formatSats(walletBalance)}`);
-
-    // Get current Zest position
-    const position = await executeWithRetry(
-      () => zest.getUserPosition(ZEST_ASSETS.sBTC.token, account.address),
-      "Fetch Zest position"
-    );
-    const zestSupplied = position ? BigInt(position.suppliedShares) : 0n;
-    addLog("info", `Zest supplied: ${formatSats(zestSupplied)}`);
-
-    // Calculate amount to deposit (keep reserve if configured)
-    const effectiveThreshold = state.config.minDepositThreshold + state.config.reserve;
-    const depositAmount = walletBalance > state.config.reserve
-      ? walletBalance - state.config.reserve
-      : 0n;
-
-    // Check if we should deposit
-    if (walletBalance >= effectiveThreshold && depositAmount > 0n) {
-      addLog(
-        "action",
-        `Balance (${formatSats(walletBalance)}) above threshold (${formatSats(effectiveThreshold)}). ` +
-        `Depositing ${formatSats(depositAmount)}${state.config.reserve > 0n ? `, keeping ${formatSats(state.config.reserve)} as reserve` : ""}...`
-      );
-
-      try {
-        const result = await executeWithRetry(
-          () => zest.supply(account, state.config.asset, depositAmount),
-          "Supply to Zest"
-        );
-
-        addLog("action", `Deposit tx submitted: ${result.txid}`);
-
-        // Track pending transaction
-        state.pendingTx = {
-          txid: result.txid,
-          type: "deposit",
-          amount: depositAmount,
-          startedAt: new Date(),
-        };
-
-        // Wait for confirmation (non-blocking for next check)
-        const confirmation = await waitForTxConfirmation(result.txid);
-        if (confirmation.success) {
-          state.stats.totalDeposited += depositAmount;
-          state.stats.depositsExecuted++;
-          state.pendingTx = null;
-        } else {
-          addLog("error", `Deposit confirmation failed: ${confirmation.error}`);
-          state.stats.lastError = confirmation.error || "Unknown error";
-          state.pendingTx = null;
-        }
-      } catch (error: any) {
-        addLog("error", `Deposit failed: ${error.message}`);
-        state.stats.lastError = error.message;
-      }
-    } else if (walletBalance > 0n && walletBalance < effectiveThreshold) {
-      addLog(
-        "info",
-        `Balance (${formatSats(walletBalance)}) below threshold (${formatSats(effectiveThreshold)}), ` +
-        `keeping for fees. Need ${formatSats(effectiveThreshold - walletBalance)} more to deposit.`
-      );
-    } else {
-      addLog("info", `No sBTC in wallet, nothing to deposit`);
-    }
-
-    state.stats.lastCheck = new Date();
-    state.stats.checksRun++;
+    await yieldCheck();
     state.stats.lastError = null;
   } catch (error: any) {
     addLog("error", `Check failed: ${error.message}`);
     state.stats.lastError = error.message;
+  } finally {
+    state.stats.lastCheck = new Date();
+    state.stats.checksRun++;
+    checkInFlight = false;
+  }
+}
+
+/** One check. Throws on any failure, so runYieldCheck records it as lastError. */
+async function yieldCheck(): Promise<void> {
+  // A deposit from an earlier check: read its status once and wait for the next
+  // tick while it is still pending, rather than blocking here.
+  if (state.pendingTx) {
+    const pending = state.pendingTx;
+    const result = await checkTxOnce(pending.txid);
+    if (result.state === "pending") {
+      addLog("info", `Deposit ${pending.txid} still ${result.detail}; checking again next tick`);
+      return;
+    }
+    state.pendingTx = null;
+    if (result.state === "failed") {
+      throw new Error(`Deposit ${pending.txid} failed: ${result.detail}`);
+    }
+    state.stats.totalDeposited += pending.amount;
+    state.stats.depositsExecuted++;
+    addLog("action", `Deposit ${pending.txid} ${result.detail}`);
+    return;
+  }
+
+  const account = await getAccount();
+  const zest = getZestProtocolService(NETWORK);
+
+  const apy = await fetchZestApy();
+  addLog("info", `Current Zest sBTC supply APY: ${formatApy(apy)}`);
+
+  const walletBalance = await executeWithRetry(
+    () => getSbtcBalance(account.address, NETWORK),
+    "Fetch wallet balance"
+  );
+  addLog("info", `Wallet sBTC: ${formatSats(walletBalance)}`);
+
+  const position = await executeWithRetry(
+    () => zest.getUserPosition(ZEST_ASSETS.sBTC.token, account.address),
+    "Fetch Zest position"
+  );
+  const shares = position ? BigInt(position.suppliedShares) : 0n;
+  const supplied = await zest.sharesToUnderlying("sBTC", shares, account.address);
+  addLog("info", `Zest supplied: ${formatSats(supplied)} (${shares} zsBTC shares)`);
+
+  // Calculate amount to deposit (keep reserve if configured)
+  const effectiveThreshold = state.config.minDepositThreshold + state.config.reserve;
+  const depositAmount = walletBalance > state.config.reserve
+    ? walletBalance - state.config.reserve
+    : 0n;
+
+  if (walletBalance >= effectiveThreshold && depositAmount > 0n) {
+    addLog(
+      "action",
+      `Balance (${formatSats(walletBalance)}) above threshold (${formatSats(effectiveThreshold)}). ` +
+      `Depositing ${formatSats(depositAmount)}${state.config.reserve > 0n ? `, keeping ${formatSats(state.config.reserve)} as reserve` : ""}...`
+    );
+    // Not retried: a supply that threw may still have been broadcast.
+    const result = await zest.supply(account, state.config.asset, depositAmount);
+    addLog("action", `Deposit tx submitted: ${result.txid}`);
+    state.pendingTx = {
+      txid: result.txid,
+      type: "deposit",
+      amount: depositAmount,
+      startedAt: new Date(),
+    };
+  } else if (walletBalance > 0n && walletBalance < effectiveThreshold) {
+    addLog(
+      "info",
+      `Balance (${formatSats(walletBalance)}) below threshold (${formatSats(effectiveThreshold)}). ` +
+      `Need ${formatSats(effectiveThreshold - walletBalance)} more to deposit.`
+    );
+  } else {
+    addLog("info", `No sBTC in wallet, nothing to deposit`);
   }
 }
 
@@ -370,22 +343,15 @@ Default settings:
 - Reserve: 0 sats (deposit all sBTC to maximize yield)
 - Check interval: 10 minutes`,
       inputSchema: z.object({
-        threshold: z
-          .string()
-          .optional()
-          .describe(
-            "Minimum sBTC balance (in sats) before depositing. Default: 10000"
-          ),
-        reserve: z
-          .string()
-          .optional()
-          .describe(
-            "sBTC (in sats) to keep liquid, never deposited. Default: 0 (deposit all)"
-          ),
-        interval: z
-          .number()
-          .optional()
-          .describe("Check interval in seconds. Default: 600 (10 minutes)"),
+        threshold: satsInput.describe(
+          "Minimum sBTC balance (in sats) before depositing. Default: 10000"
+        ),
+        reserve: satsInput.describe(
+          "sBTC (in sats) to keep liquid, never deposited. Default: 0 (deposit all)"
+        ),
+        interval: intervalInput.describe(
+          `Check interval in seconds, at least ${MIN_INTERVAL_SECONDS}. Default: 600 (10 minutes)`
+        ),
       }),
     },
     async ({ threshold, reserve, interval }) => {
@@ -417,23 +383,23 @@ Default settings:
         }
 
         // Apply config
-        if (threshold) {
+        if (threshold !== undefined) {
           state.config.minDepositThreshold = BigInt(threshold);
         }
-        if (reserve) {
+        if (reserve !== undefined) {
           state.config.reserve = BigInt(reserve);
         }
-        if (interval) {
+        if (interval !== undefined) {
           state.config.checkIntervalMs = interval * 1000;
         }
 
-        // Start the yield hunting loop
+        // Read the APY before marking the hunter running, so a failed read
+        // leaves it stopped instead of "running" with no schedule.
+        const apy = await fetchZestApy();
+        addLog("info", `Current Zest sBTC supply APY: ${formatApy(apy)}`);
+
         state.running = true;
         addLog("info", "Yield hunter started");
-
-        // Fetch initial APY
-        const apy = await fetchZestApy();
-        addLog("info", `Current Zest sBTC APY: ${formatApy(apy)}`);
 
         // Run first check immediately
         await runYieldCheck();
@@ -458,7 +424,10 @@ Default settings:
             checkIntervalMs: state.config.checkIntervalMs,
             asset: state.config.asset,
           },
-          currentApy: apy ? formatApy(apy) : "unknown",
+          currentApy: formatApy(apy),
+          firstCheck: state.stats.lastError
+            ? { error: state.stats.lastError }
+            : { pendingDeposit: state.pendingTx?.txid ?? null },
           nextCheckIn: `${state.config.checkIntervalMs / 1000} seconds`,
         });
       } catch (error) {
@@ -542,39 +511,30 @@ Shows:
 Adjust the deposit threshold, reserve, or check interval.
 Changes take effect on the next check cycle.`,
       inputSchema: z.object({
-        threshold: z
-          .string()
-          .optional()
-          .describe("Minimum sBTC balance (in sats) before depositing"),
-        reserve: z
-          .string()
-          .optional()
-          .describe("sBTC (in sats) to keep liquid, never deposited"),
-        interval: z
-          .number()
-          .optional()
-          .describe("Check interval in seconds"),
+        threshold: satsInput.describe("Minimum sBTC balance (in sats) before depositing"),
+        reserve: satsInput.describe("sBTC (in sats) to keep liquid, never deposited"),
+        interval: intervalInput.describe(`Check interval in seconds, at least ${MIN_INTERVAL_SECONDS}`),
       }),
     },
     async ({ threshold, reserve, interval }) => {
       try {
         const changes: string[] = [];
 
-        if (threshold) {
+        if (threshold !== undefined) {
           state.config.minDepositThreshold = BigInt(threshold);
           changes.push(
             `Deposit threshold set to ${formatSats(state.config.minDepositThreshold)}`
           );
         }
 
-        if (reserve) {
+        if (reserve !== undefined) {
           state.config.reserve = BigInt(reserve);
           changes.push(
             `Reserve set to ${formatSats(state.config.reserve)}`
           );
         }
 
-        if (interval) {
+        if (interval !== undefined) {
           state.config.checkIntervalMs = interval * 1000;
           changes.push(`Check interval set to ${interval} seconds`);
 
@@ -671,7 +631,8 @@ async function getFullStatus() {
         fetchZestApy(),
       ]);
 
-      const zestSupplied = BigInt(position?.suppliedShares || "0");
+      const shares = BigInt(position?.suppliedShares || "0");
+      const zestSupplied = await zest.sharesToUnderlying("sBTC", shares, address);
       const availableToDeposit = walletBalance > state.config.reserve
         ? walletBalance - state.config.reserve
         : 0n;
@@ -687,24 +648,21 @@ async function getFullStatus() {
           availableToDepositFormatted: formatSats(availableToDeposit),
           reserve: state.config.reserve.toString(),
           reserveFormatted: formatSats(state.config.reserve),
-          zestSupplied: position?.suppliedShares || "0",
+          zestSupplied: zestSupplied.toString(),
           zestSuppliedFormatted: formatSats(zestSupplied),
+          zestSuppliedShares: shares.toString(),
           zestBorrowed: position?.borrowed || "0",
         },
-        currentApy: apy ? formatApy(apy) : "unknown",
+        currentApy: formatApy(apy),
         currentApyBps: apy,
-        estimatedDailyYield: zestSupplied > 0n && apy
-          ? formatSats((zestSupplied * BigInt(apy)) / (365n * 10000n))
-          : "0",
-        estimatedAnnualYield: zestSupplied > 0n && apy
-          ? formatSats((zestSupplied * BigInt(apy)) / 10000n)
-          : "0",
+        estimatedDailyYield: formatSats(BigInt(Math.floor((Number(zestSupplied) * apy) / (365 * 10_000)))),
+        estimatedAnnualYield: formatSats(BigInt(Math.floor((Number(zestSupplied) * apy) / 10_000))),
       };
     } catch (error: any) {
       return {
         ...status,
         network: NETWORK,
-        walletError: error.message,
+        positionError: error.message,
       };
     }
   }
