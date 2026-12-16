@@ -64,6 +64,14 @@ export const SPONSOR_ADDRESSES: Partial<Record<Network, string>> = {
  * submission) where the full checkRelayHealth() diagnostics are unnecessary.
  */
 export async function isRelayHealthy(network: Network): Promise<boolean> {
+  return (await relayUnhealthyReason(network)) === null;
+}
+
+/**
+ * Why the relay is not healthy, or null when it is: its HTTP status, its reported
+ * status, its nonce pool state, or the request error.
+ */
+export async function relayUnhealthyReason(network: Network): Promise<string | null> {
   const relayUrl = getSponsorRelayUrl(network);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 5000);
@@ -75,7 +83,7 @@ export async function isRelayHealthy(network: Network): Promise<boolean> {
       signal: controller.signal,
     });
 
-    if (!res.ok) return false;
+    if (!res.ok) return `relay /health HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`;
 
     const data = await res.json() as {
       status?: string;
@@ -87,19 +95,23 @@ export async function isRelayHealthy(network: Network): Promise<boolean> {
       };
     };
 
-    if (data.status !== "ok") return false;
+    if (data.status !== "ok") return `relay /health status "${data.status}"`;
 
     // Check pool state fields when present (relay v1.26.1+)
     if (data.nonce) {
-      if (data.nonce.circuitBreakerOpen) return false;
-      if (data.nonce.poolStatus === "critical") return false;
-      if (data.nonce.effectiveCapacity !== undefined && data.nonce.effectiveCapacity < 5) return false;
-      if (data.nonce.conflictsDetected !== undefined && data.nonce.conflictsDetected > 10) return false;
+      if (data.nonce.circuitBreakerOpen) return "relay nonce circuit breaker open";
+      if (data.nonce.poolStatus === "critical") return "relay nonce pool critical";
+      if (data.nonce.effectiveCapacity !== undefined && data.nonce.effectiveCapacity < 5) {
+        return `relay nonce capacity ${data.nonce.effectiveCapacity}`;
+      }
+      if (data.nonce.conflictsDetected !== undefined && data.nonce.conflictsDetected > 10) {
+        return `relay nonce conflicts ${data.nonce.conflictsDetected}`;
+      }
     }
 
-    return true;
-  } catch {
-    return false;
+    return null;
+  } catch (error) {
+    return `relay /health request failed: ${error instanceof Error ? error.message : String(error)}`;
   } finally {
     clearTimeout(timeout);
   }

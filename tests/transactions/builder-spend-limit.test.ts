@@ -61,7 +61,7 @@ vi.mock("../../src/config/sponsor.js", () => ({
 }));
 
 vi.mock("../../src/utils/relay-health.js", () => ({
-  isRelayHealthy: async () => false,
+  relayUnhealthyReason: async () => "relay /health HTTP 503: down",
 }));
 
 // Keep the real ~/.aibtc/nonce-state.json out of the test.
