@@ -405,6 +405,7 @@ export function registerLightningTools(server: McpServer): void {
           ledgerKey
         );
 
+        const before = await provider.getBalance();
         let result: { preimage: string; feesPaid: number };
         try {
           result = await provider.payInvoice(bolt11, maxFeeSats);
@@ -416,11 +417,17 @@ export function registerLightningTools(server: McpServer): void {
           throw payError;
         }
 
+        // Spark's reported fee can be lower than what leaves the wallet, so also
+        // report the balance change the wallet itself shows.
+        const after = await provider.getBalance();
         return createJsonResponse({
           success: true,
           preimage: result.preimage,
-          feesPaidSats: result.feesPaid,
           amountSats,
+          feesPaidSats: result.feesPaid,
+          balanceBeforeSats: before.balanceSats,
+          balanceAfterSats: after.balanceSats,
+          balanceDebitSats: before.balanceSats - after.balanceSats,
         });
       } catch (error) {
         return createErrorResponse(error);

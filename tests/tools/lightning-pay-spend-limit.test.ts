@@ -22,7 +22,7 @@ const mockPayInvoice = vi.fn();
 let providerLocked = false;
 vi.mock("../../src/services/lightning-manager.js", () => ({
   getLightningManager: () => ({
-    getProvider: () => (providerLocked ? null : { payInvoice: mockPayInvoice }),
+    getProvider: () => (providerLocked ? null : { payInvoice: mockPayInvoice, getBalance: async () => ({ balanceSats: 1000 }) }),
   }),
 }));
 
