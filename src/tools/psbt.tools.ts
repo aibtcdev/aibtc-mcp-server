@@ -443,11 +443,13 @@ export function registerPsbtTools(server: McpServer): void {
           };
         });
 
-        let feeSats: string | undefined;
+        // The fee needs every input's previous amount; when one is missing, say why.
+        let feeSats: string | null = null;
+        let feeUnavailable: string | undefined;
         try {
           feeSats = tx.fee.toString();
-        } catch {
-          feeSats = undefined;
+        } catch (e) {
+          feeUnavailable = e instanceof Error ? e.message : String(e);
         }
 
         return createJsonResponse({
@@ -456,8 +458,10 @@ export function registerPsbtTools(server: McpServer): void {
           isFinal: tx.isFinal,
           inputsLength: tx.inputsLength,
           outputsLength: tx.outputsLength,
-          vsize: tx.vsize,
+          // vsize is only defined once every input is finalized.
+          vsize: tx.isFinal ? tx.vsize : null,
           feeSats,
+          ...(feeUnavailable ? { feeUnavailable } : {}),
           inputs,
           outputs,
         });
