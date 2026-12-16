@@ -34,6 +34,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { Client } from "@modelcontextprotocol/client";
 import { STATIC_ENDPOINTS } from "../endpoints/registry.js";
 import { redactSensitive } from "../utils/redact.js";
+import { timedFetch } from "../utils/http.js";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
 const DEFAULT_MODEL = "anthropic/claude-haiku-5.5";
@@ -192,7 +193,8 @@ async function callOpenRouter(
   messages: unknown[],
   tools: unknown[]
 ): Promise<{ role: string; content?: string; tool_calls?: { id: string; function: { name: string; arguments: string } }[] }> {
-  const res = await fetch(OPENROUTER_URL, {
+  // A model answer can take a while; two minutes, not Node's five.
+  const res = await timedFetch(OPENROUTER_URL, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -201,7 +203,7 @@ async function callOpenRouter(
       "X-Title": "aibtc-mcp bridge",
     },
     body: JSON.stringify({ model, messages, tools, tool_choice: "auto" }),
-  });
+  }, 120_000);
   if (!res.ok) {
     throw new Error(`OpenRouter ${res.status}: ${await res.text()}`);
   }

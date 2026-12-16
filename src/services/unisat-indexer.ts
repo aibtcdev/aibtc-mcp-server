@@ -331,7 +331,8 @@ export class UnisatIndexer {
         break;
       }
 
-      cursor += size;
+      // Advance by what came back: Unisat may return fewer than `size`.
+      cursor += json.data.inscription.length;
     }
 
     return all;
@@ -385,6 +386,8 @@ export class UnisatIndexer {
       } catch {
         return body;
       }
+      // Inscription content can be any JSON, including null or a number.
+      if (parsed === null || typeof parsed !== "object") return body;
       const err = parsed as { code?: unknown; msg?: unknown; data?: unknown };
       if (typeof err.code === "number" && err.code !== 0 && typeof err.msg === "string" && err.data === null) {
         throw new UnisatApiError(`Unisat API error: ${err.msg}`, err.code);

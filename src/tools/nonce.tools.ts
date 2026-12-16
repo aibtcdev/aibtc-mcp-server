@@ -1,3 +1,4 @@
+import { STACKS_MAINNET, STACKS_TESTNET } from "@stacks/network";
 /**
  * Nonce Diagnostic Tools
  *
@@ -38,8 +39,8 @@ function bareTxid(txid: string): string {
 
 /** The zero (burn) address, per network: a mainnet address is invalid on testnet. */
 const BURN_ADDRESS: Record<"mainnet" | "testnet", string> = {
-  mainnet: "SP000000000000000000002Q6VF78",
-  testnet: "ST000000000000000000002AMW42",
+  mainnet: STACKS_MAINNET.bootAddress,
+  testnet: STACKS_TESTNET.bootAddress,
 };
 
 /** Result of a single gap-fill broadcast attempt. */

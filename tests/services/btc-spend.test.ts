@@ -166,6 +166,17 @@ describe("psbtOutflowSats", () => {
     expect(psbtOutflowSats(tx, [0], spender, "testnet")).toBe(50_000n - 546n - 9_000n);
   });
 
+  it("does not credit change while an unsigned input's previous output is unknown", () => {
+    // Split signing: input 1 (ours) left without a witnessUtxo now, and given
+    // one in a later call. Crediting the change here would credit it twice.
+    const tx = new btc.Transaction();
+    tx.addInput({ txid: PREV_TXID, index: 0, witnessUtxo: { script: ownWpkh.script, amount: 50_000n } });
+    tx.addInput({ txid: PREV_TXID, index: 1 });
+    tx.addOutputAddress(other.address!, 40_000n, NET);
+    tx.addOutputAddress(ownWpkh.address!, 9_000n, NET); // change
+    expect(psbtOutflowSats(tx, [0], spender, "testnet")).toBe(50_000n);
+  });
+
   it("refuses a signed input without a witnessUtxo amount", () => {
     const tx = new btc.Transaction();
     tx.addInput({ txid: PREV_TXID, index: 0 });

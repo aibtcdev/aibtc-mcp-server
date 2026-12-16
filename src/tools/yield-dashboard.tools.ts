@@ -187,7 +187,10 @@ async function readAlexPosition(_walletAddress: string): Promise<ProtocolPositio
       ALEX_CONTRACT
     );
 
-    if (res.okay && res.result) {
+    if (!res.okay || !res.result) {
+      throw new Error(`${ALEX_CONTRACT_ID}.get-pool-details failed: ${res.cause}`);
+    }
+    {
       const pool = decodeTuple(res.result);
       const balX = uintField(pool, "balance-x");
       const balY = uintField(pool, "balance-y");

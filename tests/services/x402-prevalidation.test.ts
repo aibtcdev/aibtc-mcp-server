@@ -790,6 +790,7 @@ describe("payment attempt guard", () => {
     expect(fetchSpy).toHaveBeenCalledWith("https://aibtc.com/api/payment-status/pay_canonical_123", {
       method: "GET",
       headers: { Accept: "application/json" },
+      signal: expect.any(AbortSignal),
     });
 
     const logEvents = consoleSpy.mock.calls

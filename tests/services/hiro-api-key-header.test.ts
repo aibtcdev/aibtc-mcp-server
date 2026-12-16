@@ -133,4 +133,11 @@ describe("Hiro API key header (#854)", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(err.message).toMatch(/Retry after 60s/);
   });
+  it("reports a server error on a txid containing 404 as the error, not as not_found", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("upstream error", { status: 502 })));
+    const txid = "0x" + "404".padEnd(64, "0");
+    await expect(new HiroApiService("mainnet").getTransactionStatus(txid)).rejects.toThrow("502");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("not found", { status: 404 })));
+    await expect(new HiroApiService("mainnet").getTransactionStatus(txid)).resolves.toEqual({ status: "not_found" });
+  });
 });

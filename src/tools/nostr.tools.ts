@@ -74,20 +74,28 @@ async function publishToRelays(
   const results: Record<string, string> = {};
   await Promise.allSettled(
     relays.map(async (relay) => {
+      let timer: NodeJS.Timeout | undefined;
       try {
         const pubPromises = pool.publish([relay], event);
         await Promise.race([
           ...pubPromises,
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("timeout")), WS_TIMEOUT_MS)
-          ),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(new Error(`no answer within ${WS_TIMEOUT_MS / 1000} s`)), WS_TIMEOUT_MS);
+          }),
         ]);
         results[relay] = "ok";
       } catch (err: unknown) {
         results[relay] = `error: ${err instanceof Error ? err.message : String(err)}`;
+      } finally {
+        clearTimeout(timer);
       }
     })
   );
+  if (!Object.values(results).includes("ok")) {
+    throw new Error(
+      `No Nostr relay accepted the event: ${Object.entries(results).map(([r, e]) => `${r}: ${e}`).join("; ")}`
+    );
+  }
   return results;
 }
 
@@ -470,11 +478,15 @@ export function registerNostrTools(server: McpServer): void {
         let existingProfile: Record<string, unknown> = {};
         let existing: VerifiedEvent[];
         try {
-          existing = (await withPool(targetRelays, (pool) => queryRelays(pool, targetRelays, {
+          const read = await withPool(targetRelays, (pool) => queryRelays(pool, targetRelays, {
             kinds: [0],
             authors: [pubkey],
             limit: 1,
-          }))).events;
+          }));
+          // Every relay we publish to must have been read: the profile may
+          // exist only on the one that did not answer.
+          if (read.unreachable.length > 0) throw new Error(`unreachable: ${read.unreachable.join("; ")}`);
+          existing = read.events;
         } catch (error) {
           throw new Error(
             `Could not read the current Nostr profile from ${targetRelays.join(", ")}: ` +

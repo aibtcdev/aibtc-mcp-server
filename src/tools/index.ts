@@ -188,7 +188,7 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Taproot Multisig (M-of-N coordination via OP_CHECKSIGADD, BIP-341/342)
   inGroup("ordinals", registerTaprootMultisigTools);
 
-  // PSBT sign/broadcast/decode (used by the ordinals P2P and taproot multisig flows)
+  // PSBT create/sign/broadcast/decode (ordinal buys and taproot multisig flows)
   inGroup("ordinals", registerPsbtTools);
 
   // Settings (Hiro API key, custom Stacks API URL, server version)

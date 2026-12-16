@@ -496,7 +496,7 @@ async function safeChat(messages: ChatMessage[], model: string) {
     {
       description: `List the models OpenRouter serves right now, with context length and price.
 
-Read live from openrouter.ai/api/v1/models (public, no API key). Filter by text in the id or name, or by a minimum context length.`,
+Read live from openrouter.ai/api/v1/models (public, no API key). Filter by text in the id or name, or by a minimum context length. A null price means the model is a router whose price depends on the model it picks.`,
       inputSchema: z.object({
         search: z
           .string()
@@ -524,7 +524,10 @@ Read live from openrouter.ai/api/v1/models (public, no API key). Filter by text 
         }
         const body = (await res.json()) as { data: OpenRouterModel[] };
         const needle = search?.toLowerCase();
-        const perMillion = (perToken: string) => Number(perToken) * 1_000_000;
+        // OpenRouter gives "-1" for routers whose price depends on the model
+        // they pick: no fixed price, shown as null and sorted last.
+        const perMillion = (perToken: string): number | null =>
+          Number(perToken) < 0 ? null : Number(perToken) * 1_000_000;
 
         const models = body.data
           .filter((m) => !needle || m.id.toLowerCase().includes(needle) || m.name.toLowerCase().includes(needle))
@@ -540,7 +543,7 @@ Read live from openrouter.ai/api/v1/models (public, no API key). Filter by text 
           .sort((a, b) =>
             sortBy === "context"
               ? b.contextLength - a.contextLength
-              : a.usdPerMillionInputTokens - b.usdPerMillionInputTokens
+              : (a.usdPerMillionInputTokens ?? Infinity) - (b.usdPerMillionInputTokens ?? Infinity)
           );
 
         return createJsonResponse({

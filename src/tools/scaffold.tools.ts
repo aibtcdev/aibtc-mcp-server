@@ -155,7 +155,7 @@ npm run dev
           .url()
           .optional()
           .describe(
-            "Custom relay URL (default: https://x402-relay.aibtc.com)"
+            "Custom relay URL (default: https://x402-relay.aibtc.com on mainnet, https://x402-relay.aibtc.dev on testnet)"
           ),
       }),
     },
@@ -289,7 +289,7 @@ npm run dev
           .string()
           .url()
           .optional()
-          .describe("Custom relay URL (default: https://x402-relay.aibtc.com)"),
+          .describe("Custom relay URL (default: https://x402-relay.aibtc.com on mainnet, https://x402-relay.aibtc.dev on testnet)"),
         defaultModel: z
           .string()
           .optional()

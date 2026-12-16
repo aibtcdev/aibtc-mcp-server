@@ -1021,7 +1021,7 @@ export class HiroApiService {
         vm_error: tx.vm_error,
       };
     } catch (error) {
-      if (error instanceof Error && error.message.includes("404")) {
+      if (isNotFoundError(error)) {
         // Neither mined nor in the mempool the API indexes. A just-broadcast
         // transaction can briefly look like this; an invalid txid always does.
         return { status: "not_found" };

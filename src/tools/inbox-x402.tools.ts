@@ -64,7 +64,8 @@ export async function checkDirectInboxBalance(
     );
   }
   // Use medium_priority but never trust a value above the realistic ceiling.
-  const mediumFee = BigInt(rawFee);
+  // Hiro's fee estimates are integers today; round up a fractional one rather than throw.
+  const mediumFee = BigInt(Math.ceil(Number(rawFee)));
   const feeBudget =
     mediumFee > MAX_REALISTIC_FEE_USTX ? MAX_REALISTIC_FEE_USTX : mediumFee;
   if (stxBalance < feeBudget) {
@@ -130,7 +131,7 @@ export function registerInboxX402Tools(server: McpServer): void {
         }
 
         const account = await getAccount();
-        const inboxUrl = `${INBOX_BASE}/${recipientBtcAddress}`;
+        const inboxUrl = `${INBOX_BASE}/${encodeURIComponent(recipientBtcAddress)}`;
         const body = {
           toBtcAddress: recipientBtcAddress,
           toStxAddress: recipientStxAddress,

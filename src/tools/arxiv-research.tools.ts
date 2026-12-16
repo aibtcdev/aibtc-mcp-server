@@ -18,6 +18,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { XMLParser } from "fast-xml-parser";
+import { timedFetch } from "../utils/http.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 
 // ============================================================================
@@ -200,19 +201,12 @@ async function fetchAndScorePapers(
   const catQuery = categories.map((c) => `cat:${c}`).join("+OR+");
   const url = `${ARXIV_API}?search_query=${catQuery}&sortBy=submittedDate&sortOrder=descending&max_results=${maxResults}`;
 
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      headers: { "User-Agent": "aibtcdev/aibtc-mcp-server" },
-      signal: AbortSignal.timeout(ARXIV_TIMEOUT_MS),
-    });
-  } catch (error) {
-    if (error instanceof Error && error.name === "TimeoutError") {
-      throw new Error(`arXiv API (${ARXIV_API}) did not answer within ${ARXIV_TIMEOUT_MS / 1000} s`);
-    }
-    throw error;
-  }
-
+  // timedFetch covers reading the body too, and names arXiv when it is slow.
+  const response = await timedFetch(
+    url,
+    { headers: { "User-Agent": "aibtcdev/aibtc-mcp-server" } },
+    ARXIV_TIMEOUT_MS
+  );
   const xml = await response.text();
   // An error feed carries arXiv's own message; parse before the status check.
   let papers: ArxivPaper[];
