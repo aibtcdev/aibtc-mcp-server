@@ -142,7 +142,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   yield_dashboard_overview: "yield-dashboard",
   yield_dashboard_positions: "yield-dashboard",
   yield_dashboard_apy_breakdown: "yield-dashboard",
-  yield_dashboard_rebalance: "yield-dashboard",
 
   // pillar skill — Pillar smart wallet (browser-handoff + agent-signed direct modes)
   pillar_connect: "pillar",
