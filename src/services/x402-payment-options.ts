@@ -61,7 +61,7 @@ export function detectTokenType(
 
 /**
  * Whether an x402 payment requirement offers gas sponsorship (sign with fee 0,
- * the relay co-signs and pays the STX fee). x402-stacks documents a non-empty
+ * the relay co-signs and pays the STX fee). x402 v2 documents a non-empty
  * `extra.feePayer` as the signal; `extra.sponsored === true` is also honored
  * for endpoints that send only that, and an explicit `sponsored: false` wins.
  * Shared by createApiClient and x402-post so both paths use one rule.

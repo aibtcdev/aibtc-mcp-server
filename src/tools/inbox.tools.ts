@@ -9,7 +9,7 @@ import { createJsonErrorResponse } from "../utils/index.js";
 // was unstable: a burst of sends with an uninitialized local nonce could wedge
 // the relay's sponsor queue (nonces stuck `held(gap)`), leaving payments
 // accepted but messages undelivered (issue #540/#592). All inbox sends now go
-// through send_inbox_message_direct, which is gasless: x402-stacks signs a
+// through send_inbox_message_direct, which is gasless: the x402 client signs a
 // sponsored transfer when the inbox advertises a fee payer, and the relay
 // sponsors it in one step (aibtcdev/x402-sponsor-relay#436).
 //

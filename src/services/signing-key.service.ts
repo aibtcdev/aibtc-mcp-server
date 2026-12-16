@@ -20,7 +20,7 @@ import type { EncryptedData } from "../utils/encryption.js";
 // Types
 // ============================================================================
 
-interface SigningKeySession {
+export interface SigningKeySession {
   keyId: string;
   privateKey: string; // 64-char hex (32 bytes)
   pubkey: string; // 66-char hex (33 bytes compressed)
@@ -142,7 +142,7 @@ const SIGNING_KEYS_INDEX_FILE = path.join(STORAGE_DIR, "signing-keys.json");
 // Service
 // ============================================================================
 
-class SigningKeyService {
+export class SigningKeyService {
   private static instance: SigningKeyService;
   private session: SigningKeySession | null = null;
   private lockTimer: NodeJS.Timeout | null = null;

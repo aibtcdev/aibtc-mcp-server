@@ -20,11 +20,11 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
-import { sha256 } from "@noble/hashes/sha2.js";
 import { hexToBytes } from "@noble/hashes/utils.js";
 import { NETWORK } from "../config/networks.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { doubleSha256, formatBitcoinMessage } from "../utils/bip322.js";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -34,8 +34,6 @@ const LEDGER_BASE =
   NETWORK === "testnet"
     ? "https://ledger-test.drx4.xyz"
     : "https://ledger.drx4.xyz";
-
-const BITCOIN_MSG_PREFIX = "\x18Bitcoin Signed Message:\n";
 
 // BIP-137 header bytes by address type
 const BIP137_HEADER_BASE = {
@@ -47,35 +45,6 @@ const BIP137_HEADER_BASE = {
 // ---------------------------------------------------------------------------
 // BIP-137 signing helpers
 // ---------------------------------------------------------------------------
-
-function encodeVarInt(n: number): Uint8Array {
-  if (n < 0xfd) return new Uint8Array([n]);
-  if (n <= 0xffff) {
-    const b = new Uint8Array(3);
-    b[0] = 0xfd;
-    b[1] = n & 0xff;
-    b[2] = (n >> 8) & 0xff;
-    return b;
-  }
-  throw new Error(`VarInt too large: ${n}`);
-}
-
-function formatBitcoinMessage(message: string): Uint8Array {
-  const prefixBytes = new TextEncoder().encode(BITCOIN_MSG_PREFIX);
-  const messageBytes = new TextEncoder().encode(message);
-  const lengthBytes = encodeVarInt(messageBytes.length);
-  const result = new Uint8Array(
-    prefixBytes.length + lengthBytes.length + messageBytes.length
-  );
-  result.set(prefixBytes, 0);
-  result.set(lengthBytes, prefixBytes.length);
-  result.set(messageBytes, prefixBytes.length + lengthBytes.length);
-  return result;
-}
-
-function doubleSha256(data: Uint8Array): Uint8Array {
-  return sha256(sha256(data));
-}
 
 function ensureBytes(key: Uint8Array | string): Uint8Array {
   if (typeof key === "string") return hexToBytes(key);

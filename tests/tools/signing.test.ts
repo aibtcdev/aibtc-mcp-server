@@ -43,6 +43,15 @@ vi.mock("../../src/services/wallet-manager.js", () => ({
   getWalletManager: () => ({
     getActiveAccount: mockGetActiveAccount,
   }),
+  requireUnlockedWallet: () => {
+    const account = mockGetActiveAccount();
+    if (!account) {
+      throw new Error(
+        "Wallet is not unlocked. Use wallet_unlock first to enable signing."
+      );
+    }
+    return account;
+  },
 }));
 
 const { jsonToClarityValue, registerSigningTools } = await import(

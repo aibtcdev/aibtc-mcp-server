@@ -718,3 +718,16 @@ class WalletManager {
 export function getWalletManager(): WalletManager {
   return WalletManager.getInstance();
 }
+
+/**
+ * Return the active unlocked wallet account or throw a clear error.
+ */
+export function requireUnlockedWallet(
+  message = "Wallet is not unlocked. Use wallet_unlock first to enable signing."
+): Account {
+  const account = getWalletManager().getActiveAccount();
+  if (!account) {
+    throw new Error(message);
+  }
+  return account;
+}

@@ -12,21 +12,13 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { NETWORK } from "../config/networks.js";
-import { createJsonResponse, createErrorResponse } from "../utils/index.js";
+import { createJsonResponse, createErrorResponse, formatBtc } from "../utils/index.js";
 import {
   MempoolApi,
   getMempoolTxUrl,
   getMempoolAddressUrl,
   type MempoolTx,
 } from "../services/mempool-api.js";
-
-/**
- * Format satoshis as BTC string
- */
-function formatBtc(satoshis: number): string {
-  const btc = satoshis / 100_000_000;
-  return btc.toFixed(8).replace(/\.?0+$/, "") + " BTC";
-}
 
 /**
  * Format a MempoolTx for API response (summarized view)
