@@ -11,14 +11,13 @@ import {
 } from "../services/signing-key.service.js";
 import { getPillarApi, PillarApiError } from "../services/pillar-api.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
-import { NETWORK } from "../config/networks.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import {
-  explorerTxUrl,
   requireActiveKey,
   formatSigAuthForApi,
   assertFastPoolPoxActive,
 } from "./pillar-direct-helpers.js";
+import { PILLAR_NETWORK } from "../config/pillar.js";
 
 export function registerPillarDirectDcaTools(server: McpServer): void {
   // ==========================================================================
@@ -432,7 +431,7 @@ export function registerPillarDirectDcaTools(server: McpServer): void {
           stxAmount,
           stxFormatted: `${stxFormatted} STX`,
           pool: poolLabel,
-        });
+        }, { network: PILLAR_NETWORK });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -476,7 +475,7 @@ export function registerPillarDirectDcaTools(server: McpServer): void {
           txId: result.data.txId,
           walletAddress: session.smartWallet,
           note: "Delegation revoked. STX will unlock after the current PoX cycle ends.",
-        });
+        }, { network: PILLAR_NETWORK });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -499,7 +498,7 @@ export function registerPillarDirectDcaTools(server: McpServer): void {
     async () => {
       try {
         const { session } = await requireActiveKey();
-        const hiro = getHiroApi(NETWORK);
+        const hiro = getHiroApi(PILLAR_NETWORK);
 
         // Fetch STX balance (includes locked amount from stacking)
         const stxBalance = await hiro.getStxBalance(session.smartWallet);

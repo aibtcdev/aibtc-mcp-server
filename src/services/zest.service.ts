@@ -136,7 +136,7 @@ export class ZestProtocolService {
   async getUserPosition(
     asset: string,
     userAddress: string
-  ): Promise<ZestUserPosition | null> {
+  ): Promise<ZestUserPosition> {
     this.ensureMainnet();
 
     const assetConfig = this.getAssetConfig(asset);
@@ -545,7 +545,7 @@ export class ZestProtocolService {
     // call aborts (err none) and the fee is lost. Read the debt first.
     const borrower = onBehalfOf ?? account.address;
     const position = await this.getUserPosition(asset, borrower);
-    if (!position || BigInt(position.borrowed) === 0n) {
+    if (BigInt(position.borrowed) === 0n) {
       throw new Error(
         `Zest reports no ${assetConfig.symbol} debt for ${borrower} (get-user-position actual-debt = 0); nothing to repay.`
       );

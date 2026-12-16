@@ -292,15 +292,6 @@ Note: Zest Protocol is only available on mainnet.`,
         const userAddress = address || (await getWalletAddress());
         const position = await zestService.getUserPosition(resolvedAsset, userAddress);
 
-        if (!position) {
-          return createJsonResponse({
-            address: userAddress,
-            asset: resolvedAsset,
-            position: null,
-            message: "No position found",
-          });
-        }
-
         return createJsonResponse({
           network: NETWORK,
           version: "v0-8-market",

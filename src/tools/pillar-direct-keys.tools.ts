@@ -20,6 +20,7 @@ import {
   requireActiveKey,
   formatSigAuthForApi,
 } from "./pillar-direct-helpers.js";
+import { PILLAR_NETWORK } from "../config/pillar.js";
 
 export function registerPillarDirectKeyTools(server: McpServer): void {
   // ==========================================================================
@@ -205,7 +206,7 @@ export function registerPillarDirectKeyTools(server: McpServer): void {
           txId: result.data.txId,
           walletAddress: session.smartWallet,
           newAdmin,
-        });
+        }, { network: PILLAR_NETWORK });
       } catch (error) {
         return createErrorResponse(error);
       }

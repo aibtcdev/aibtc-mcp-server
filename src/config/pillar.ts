@@ -10,3 +10,9 @@ export const PILLAR_API_KEY = process.env.PILLAR_API_KEY || PILLAR_PUBLIC_API_KE
  * derived from this, never from PILLAR_API_KEY: the public default is not a secret.
  */
 export const PILLAR_USER_API_KEY = process.env.PILLAR_API_KEY || "";
+
+/**
+ * Pillar wallets and the contracts they call are on Stacks mainnet, whatever
+ * NETWORK says, so reads and confirmation waits for them go to mainnet.
+ */
+export const PILLAR_NETWORK = "mainnet" as const;

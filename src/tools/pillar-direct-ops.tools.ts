@@ -15,14 +15,13 @@ import {
 } from "../services/signing-key.service.js";
 import { getPillarApi, PillarApiError } from "../services/pillar-api.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
-import { NETWORK } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 import {
   SBTC_CONTRACT,
-  explorerTxUrl,
   requireActiveKey,
   formatSigAuthForApi,
 } from "./pillar-direct-helpers.js";
+import { PILLAR_NETWORK } from "../config/pillar.js";
 
 export function registerPillarDirectOpsTools(server: McpServer): void {
   // ==========================================================================
@@ -86,7 +85,7 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           operation: "pillar-boost",
           txId: result.data.txId,
           walletAddress: session.smartWallet,
-        });
+        }, { network: PILLAR_NETWORK });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -145,7 +144,7 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           operation: "pillar-unwind",
           txId: result.data.txId,
           walletAddress: session.smartWallet,
-        });
+        }, { network: PILLAR_NETWORK });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -194,7 +193,7 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           operation: "pillar-add-collateral",
           txId: result.data.txId,
           walletAddress: session.smartWallet,
-        });
+        }, { network: PILLAR_NETWORK });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -290,7 +289,7 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           to,
           resolvedAddress,
           amount,
-        });
+        }, { network: PILLAR_NETWORK });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -349,7 +348,7 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           operation: "set-keeper-auto-compound",
           txId: result.data.txId,
           walletAddress: session.smartWallet,
-        });
+        }, { network: PILLAR_NETWORK });
       } catch (error) {
         return createErrorResponse(error);
       }
@@ -402,7 +401,7 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
         }
 
         // Fetch on-chain balances (STX, sBTC, aeUSDC) from Hiro API
-        const hiro = getHiroApi(NETWORK);
+        const hiro = getHiroApi(PILLAR_NETWORK);
         let stxBalance = "0";
         let sbtcBalanceSats = 0;
         let aeusdcBalance = 0;
@@ -531,7 +530,7 @@ export function registerPillarDirectOpsTools(server: McpServer): void {
           operation: "pillar-withdraw-collateral",
           txId: result.data.txId,
           walletAddress: session.smartWallet,
-        });
+        }, { network: PILLAR_NETWORK });
       } catch (error) {
         return createErrorResponse(error);
       }

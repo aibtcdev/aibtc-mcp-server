@@ -123,7 +123,7 @@ async function runCheck(account: Account, config: YieldHunterConfig, state: Yiel
 
   // Get current Zest position
   const position = await zest.getUserPosition(ZEST_ASSETS.sBTC.token, account.address);
-  const zestSupplied = position ? BigInt(position.suppliedShares) : 0n;
+  const zestSupplied = BigInt(position.suppliedShares);
   log(`Zest supplied: ${formatSats(zestSupplied)}`);
 
   // Check if we should deposit
@@ -263,11 +263,9 @@ async function showStatus(): Promise<void> {
   if (activeWallet && NETWORK === "mainnet") {
     const zest = getZestProtocolService(NETWORK);
     const position = await zest.getUserPosition(ZEST_ASSETS.sBTC.token, activeWallet.address);
-    if (position) {
-      log(`\nCurrent Zest Position:`);
-      log(`  Supplied (shares): ${formatSats(BigInt(position.suppliedShares))}`);
-      log(`  Borrowed: ${formatSats(BigInt(position.borrowed))}`);
-    }
+    log(`\nCurrent Zest Position:`);
+    log(`  Supplied (shares): ${formatSats(BigInt(position.suppliedShares))}`);
+    log(`  Borrowed: ${formatSats(BigInt(position.borrowed))}`);
 
     const walletBalance = await getSbtcBalance(activeWallet.address, NETWORK);
     log(`\nWallet sBTC: ${formatSats(walletBalance)}`);
