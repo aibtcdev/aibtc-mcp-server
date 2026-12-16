@@ -219,7 +219,7 @@ ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics.
 | `yield_hunter_start` | Start autonomous yield hunting. |
 | `yield_hunter_status` | Get current yield hunter status. |
 | `yield_hunter_stop` | Stop autonomous yield hunting. |
-| `zest_borrow` | Borrow assets from Zest Protocol (v0-8-market). |
+| `zest_borrow` | ⛔ RETIRED — not available. |
 | `zest_enable_collateral` | Add existing zTokens as collateral on Zest Protocol v2. |
 | `zest_get_position` | Get user's lending position on Zest Protocol (v0-8-market). |
 | `zest_list_assets` | List all supported assets on Zest Protocol (v0-8-market). |

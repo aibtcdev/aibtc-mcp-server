@@ -13,8 +13,6 @@ import {
   principalCV,
   noneCV,
   someCV,
-  listCV,
-  bufferCV,
 } from "@stacks/transactions";
 import { HiroApiService, getHiroApi, isNotFoundError } from "./hiro-api.js";
 import {
@@ -52,95 +50,26 @@ export interface ZestAsset {
   decimals?: number;
 }
 
-// Feed IDs registered on-chain at SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-assets
-// (confirmed 2026-05-08 via v0-assets.status-multi reads — reconfirm if new assets are added)
-const ZEST_PYTH_FEED_IDS = [
-  "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43", // BTC/USD
-  "ec7a775f46379b5e943c3526b1c8d54cd49749176b0b98e02dde68d1bd335c17", // STX/USD
-  "eaa020c61cc479712813461ce153894a96a6c00b21ed0cfc2798d1f9a9e9c94a", // USDC/USD
-] as const;
-
-// Zest v0.4 oracle-timestamp-fresh check allows 120s staleness; 10s broadcast margin
-const VAA_CACHE_TTL_MS = 110_000;
-
 /**
- * Thrown when Pyth Hermes does not return a price update. Carries Hermes' own
- * HTTP status and response body.
+ * Zest v0-8-market verifies prices in-transaction from one signed Pyth Pro (Lazer)
+ * update, at most 120 s old (v0-assets max-staleness). Borrowing, and changing collateral
+ * while the account has debt, need that update. This server has no Pyth Pro feed, so it
+ * refuses those calls before signing instead of broadcasting a call that aborts.
  */
-export class ZestPythUnavailableError extends Error {
-  readonly feedId: string;
-  readonly status?: number;
-  constructor(feedId: string, status?: number, body?: string) {
-    super(
-      status
-        ? `Pyth Hermes price update for feed ${feedId} failed (HTTP ${status}): ${body ?? ""}`.trim()
-        : `Pyth Hermes returned no price update data for feed ${feedId}: ${body ?? ""}`.trim()
-    );
-    this.name = "ZestPythUnavailableError";
-    this.feedId = feedId;
-    this.status = status;
-  }
+export function zestPriceUpdateUnavailable(action: string): Error {
+  return new Error(
+    `${action} is not available: Zest v0-8-market requires a signed Pyth Pro (Lazer) price update ` +
+      `(at most 120 s old) for this call, and this server does not provide one. Use the Zest app for it.`
+  );
 }
 
 export class ZestProtocolService {
   private hiro: HiroApiService;
   private contracts: ReturnType<typeof getZestContracts>;
-  private vaaCache: { value: ClarityValue; fetchedAt: number } | null = null;
-  private vaaInFlight: Promise<ClarityValue> | null = null;
 
   constructor(private network: Network) {
     this.hiro = getHiroApi(network);
     this.contracts = getZestContracts(network);
-  }
-
-  /**
-   * Fetch fresh signed Pyth VAAs for all 3 Zest-registered feeds (BTC/USD, STX/USD, USDC/USD).
-   *
-   * The contract expects (optional (list 3 (buff 8192))) where each element is a separate VAA.
-   * Hermes batches multiple feed IDs into one aggregate VAA by default, so we fetch each
-   * feed individually via Promise.all to get 3 discrete buffers.
-   *
-   * Caches for 110s (Zest max-staleness = 120s, 10s broadcast margin).
-   */
-  private async fetchZestPriceFeeds(): Promise<ClarityValue> {
-    const now = Date.now();
-    if (this.vaaCache && now - this.vaaCache.fetchedAt < VAA_CACHE_TTL_MS) {
-      return this.vaaCache.value;
-    }
-
-    // Coalesce concurrent callers: if a fetch is already in-flight, await it rather
-    // than firing duplicate Hermes requests.
-    if (this.vaaInFlight) {
-      return this.vaaInFlight;
-    }
-
-    const pythApiKey = process.env.PYTH_API_KEY?.trim();
-
-    this.vaaInFlight = (async () => {
-      try {
-        const vaas = await Promise.all(
-          ZEST_PYTH_FEED_IDS.map(async (id) => {
-            const url = `https://hermes.pyth.network/v2/updates/price/latest?ids[]=${id}&encoding=hex`;
-            const res = pythApiKey
-              ? await fetch(url, { headers: { Authorization: `Bearer ${pythApiKey}` } })
-              : await fetch(url);
-            if (!res.ok) throw new ZestPythUnavailableError(id, res.status, await res.text());
-            const data = (await res.json()) as { binary?: { data?: string[] } };
-            const hex = data?.binary?.data?.[0];
-            if (!hex) throw new ZestPythUnavailableError(id, undefined, JSON.stringify(data).slice(0, 500));
-            return bufferCV(Buffer.from(hex, "hex"));
-          })
-        );
-
-        const value = someCV(listCV(vaas));
-        this.vaaCache = { value, fetchedAt: Date.now() };
-        return value;
-      } finally {
-        this.vaaInFlight = null;
-      }
-    })();
-
-    return this.vaaInFlight;
   }
 
   private ensureMainnet(): void {
@@ -260,6 +189,19 @@ export class ZestProtocolService {
    * Used by withdraw() because v0-8-market.collateral-remove only loads Pyth price feeds
    * when (len (get debt position)) > 0.
    */
+  /** Call a read-only function that returns (ok uint) and return the uint. */
+  private async readUint(contractId: string, fn: string, args: ClarityValue[], sender: string): Promise<bigint> {
+    const res = await this.hiro.callReadOnlyFunction(contractId, fn, args, sender);
+    if (!res.okay || !res.result) {
+      throw new Error(`${contractId}.${fn} read failed: ${res.cause || "read-only call failed"}`);
+    }
+    const decoded = cvToJSON(hexToCV(res.result));
+    if (decoded.success === false || decoded.value?.value === undefined) {
+      throw new Error(`${contractId}.${fn} returned ${JSON.stringify(decoded).slice(0, 300)}`);
+    }
+    return BigInt(decoded.value.value);
+  }
+
   private async hasOpenDebt(userAddress: string): Promise<boolean> {
     const vaultResult = await this.hiro.callReadOnlyFunction(
       this.contracts!.marketVault,
@@ -476,12 +418,22 @@ export class ZestProtocolService {
     const { address, name } = parseContractId(this.contracts!.market);
     const [vaultAddr, vaultName] = parseContractIdTuple(assetConfig.vault);
 
+    const held = await this.readUint(assetConfig.vault, "get-balance", [principalCV(account.address)], account.address);
+    if (held < amount) {
+      throw new Error(
+        `${assetConfig.vault}.get-balance reports ${held} zTokens for ${account.address}; ${amount} requested. ` +
+          `zest_supply already adds its zTokens as collateral, so there are none loose to add.`
+      );
+    }
+
     // collateral-add only reads price feeds when the account already has debt.
-    const hasDebt = await this.hasOpenDebt(account.address);
+    if (await this.hasOpenDebt(account.address)) {
+      throw zestPriceUpdateUnavailable("Adding Zest collateral while the account has debt");
+    }
     const functionArgs: ClarityValue[] = [
       contractPrincipalCV(vaultAddr, vaultName),    // ft (zToken vault contract)
       uintCV(amount),                                // amount of zTokens
-      hasDebt ? await this.fetchZestPriceFeeds() : noneCV(), // price-feeds
+      noneCV(),                                      // price-feeds (not read without debt)
     ];
 
     // Post-condition: user sends zTokens to market-vault
@@ -529,16 +481,17 @@ export class ZestProtocolService {
     // Shares appreciate over time, so underlying > shares amount.
     const expectedUnderlying = await this.getExpectedUnderlying(assetConfig, amount, account.address);
 
-    // v0-8-market.collateral-remove only loads Pyth price feeds when the user has open debt.
-    const hasDebt = await this.hasOpenDebt(account.address);
-    const priceFeeds = hasDebt ? await this.fetchZestPriceFeeds() : noneCV();
+    // v0-8-market.collateral-remove only loads price feeds when the user has open debt.
+    if (await this.hasOpenDebt(account.address)) {
+      throw zestPriceUpdateUnavailable("Withdrawing from Zest while the account has debt");
+    }
 
     const functionArgs: ClarityValue[] = [
       contractPrincipalCV(vaultAddr, vaultName),    // ft (zToken / vault contract, NOT underlying)
       uintCV(amount),                                // amount (zToken shares)
       uintCV(expectedUnderlying > 0n ? (expectedUnderlying * 95n) / 100n : 0n),  // min-underlying (5% slippage tolerance)
       noneCV(),                                      // receiver (none = tx-sender)
-      priceFeeds,                                    // price-feeds: fresh Pyth VAAs when indebted, none when debt=0
+      noneCV(),                                      // price-feeds (not read without debt)
     ];
 
     // Post-conditions (Deny mode requires ALL ft-transfers to be covered):
@@ -559,48 +512,6 @@ export class ZestProtocolService {
       contractAddress: address,
       contractName: name,
       functionName: "collateral-remove-redeem",
-      functionArgs,
-      postConditionMode: PostConditionMode.Deny,
-      postConditions,
-    });
-  }
-
-  /**
-   * Borrow assets from Zest v2 via market's borrow function.
-   * Requires sufficient collateral to maintain healthy LTV.
-   *
-   * Token flow (1 ft-transfer):
-   * 1. vault → user (borrowed underlying)
-   *
-   * Contract: v0-8-market.borrow(ft, amount, receiver, price-feeds)
-   */
-  async borrow(
-    account: Account,
-    asset: string,
-    amount: bigint
-  ): Promise<TransferResult> {
-    this.ensureMainnet();
-
-    const assetConfig = this.getAssetConfig(asset);
-    const { address, name } = parseContractId(this.contracts!.market);
-    const [assetAddr, assetName] = parseContractIdTuple(assetConfig.token);
-
-    const functionArgs: ClarityValue[] = [
-      contractPrincipalCV(assetAddr, assetName),    // ft (token to borrow)
-      uintCV(amount),                                // amount
-      noneCV(),                                      // receiver (none = tx-sender)
-      await this.fetchZestPriceFeeds(),              // price-feeds: fresh Pyth VAAs required for LTV check
-    ];
-
-    // Post-condition: vault sends borrowed underlying to user
-    const postConditions = [
-      this.buildSendPC(assetConfig.vault, amount, assetConfig, "lte"),
-    ];
-
-    return callContract(account, {
-      contractAddress: address,
-      contractName: name,
-      functionName: "borrow",
       functionArgs,
       postConditionMode: PostConditionMode.Deny,
       postConditions,

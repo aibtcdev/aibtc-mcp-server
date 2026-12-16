@@ -142,7 +142,6 @@ The server never reads a `.env` file: it would load the `.env` of whatever proje
 - `NETWORK` - "mainnet" or "testnet" (default: mainnet)
 - `AIBTC_TOOLS` - `core` (lean set, written by `--install`), `core,<group,...>`, or `all`. Unset loads everything so pre-profile configs keep their tools; `--profile full` = `all`, `--profile lean` = `core`
 - `XVERSE_API_KEY` - Optional Xverse API key for the `runes_*` read tools (mainnet). Without it each call pays 1 sat over the unlocked Lightning wallet (MPP)
-- `PYTH_API_KEY` - Pyth Pro API key (free at app.pyth.com), sent as `Authorization: Bearer` to `hermes.pyth.network`. Required by Zest borrow, collateral changes and withdraw with open debt: Hermes returns 401 without it
 - `OPENROUTER_API_KEY` / `OPENROUTER_MODEL` - Only used by the `bridge` subcommand (drive tools via an OpenRouter model)
 - `SPEND_LIMIT_ENABLED` - Wallet spending limit on/off (default: true)
 - `SPEND_LIMIT_DAILY_USTX` / `SPEND_LIMIT_SESSION_USTX` - STX spend cap per day / per unlock in micro-STX (default: 50000000 = 50 STX)
@@ -243,7 +242,7 @@ The allowlist is re-enforced at `tools/call` time, so the model can't reach a to
 | Scaffolding | `scaffold_x402_endpoint`, `scaffold_x402_ai_endpoint` | Cloudflare Worker projects |
 | OpenRouter | `openrouter_integration_guide`, `openrouter_models` | AI feature integration |
 | ALEX DEX | `alex_list_pools/get_swap_quote/swap/get_pool_info` | Mainnet only; `alex-sdk` |
-| Zest | `zest_list_assets/get_position/supply/withdraw/borrow/enable_collateral/repay` | Mainnet only; Zest v2 (`v0-4-market`), 6 assets |
+| Zest | `zest_list_assets/get_position/supply/withdraw/enable_collateral/repay` | Mainnet only; Zest v2 (`v0-8-market`), 6 assets. `zest_borrow` is retired: `v0-8-market` needs a signed Pyth Pro (Lazer) price update for borrows and for withdraw/collateral changes with open debt, which this server does not provide; those refuse before signing |
 | Bitflow DEX | `bitflow_get_ticker/tokens/swap_targets/quote/routes/swap` + Keeper tools | Mainnet only; public endpoints, no API key. Quotes and swaps use the quote engine v2 (the SDK's `/getAllRoutes` has no STX/sBTC routes); `BITFLOW_QUOTES_API_HOST` / `BITFLOW_KEEPER_API_HOST` override the hosts |
 | Pillar | `pillar_connect/disconnect/status/send/fund/supply/boost/unwind/auto_compound/position/create_wallet/add_admin/invite` | Browser handoff for passkey signing |
 | AIBTC News | `news_*` (17 tools) | **Deprecated** — the aibtc.news API is retired (410). Tools stay registered but only return a pointer to `legion_*` |

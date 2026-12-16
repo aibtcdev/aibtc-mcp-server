@@ -14,7 +14,7 @@ Bitcoin-native MCP server for AI agents: BTC/STX wallets, DeFi yield, sBTC peg, 
 - **sBTC Support** - Native Bitcoin on Stacks operations
 - **Token Operations** - SIP-010 fungible token transfers and queries
 - **NFT Support** - SIP-009 NFT holdings, transfers, and metadata
-- **DeFi Trading** - ALEX DEX swaps and Zest Protocol lending/borrowing
+- **DeFi Trading** - ALEX DEX swaps and Zest Protocol lending
 - **Stacking/PoX-5** - Stake STX with a signer manager, extend, unstake, claim sBTC rewards
 - **BNS Domains** - .btc domain lookups and management (V1 + V2)
 - **x402 Payments** - Automatic payment handling for paid APIs
@@ -482,7 +482,7 @@ Zest v2. Supports 6 assets: wSTX, sBTC, stSTX, USDC, USDH, stSTXbtc
 | `zest_get_position` | Get user's supply/borrow position |
 | `zest_supply` | Supply assets to earn interest |
 | `zest_withdraw` | Withdraw supplied assets |
-| `zest_borrow` | Borrow against collateral |
+| `zest_borrow` | Retired (needs a Pyth Pro price update); returns an error |
 | `zest_enable_collateral` | Register zTokens deposited straight into a vault as collateral |
 | `zest_repay` | Repay borrowed assets |
 
@@ -615,7 +615,6 @@ Or use any SIP-010 token by contract ID: `SP2X...::token-name`
 | `CLIENT_MNEMONIC` | (Optional) Pre-configured mnemonic | - |
 | `HIRO_API_KEY` | (Optional) Hiro API key for higher rate limits | - |
 | `XVERSE_API_KEY` | (Optional) [Xverse API](https://api-dashboard.xverse.app) key for the `runes_*` read tools. Without it each call pays 1 sat over the unlocked Lightning wallet | - |
-| `PYTH_API_KEY` | (Optional) [Pyth Pro](https://docs.pyth.network/pro/acquire-api-key) API key (free). Needed for Zest borrow, collateral changes and withdraw with open debt; Pyth's price server returns 401 without it | - |
 | `SPEND_LIMIT_ENABLED` | Set `false` to disable the wallet spending limit | `true` |
 | `SPEND_LIMIT_DAILY_USTX` / `SPEND_LIMIT_SESSION_USTX` | STX spend cap per day / per unlock (micro-STX) | `50000000` (50 STX) |
 | `SPEND_LIMIT_DAILY_SATS` / `SPEND_LIMIT_SESSION_SATS` | BTC spend cap per day / per unlock (sats) | `50000` |

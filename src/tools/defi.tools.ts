@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
 import { getAlexDexService } from "../services/alex.service.js";
-import { getZestProtocolService } from "../services/zest.service.js";
+import { getZestProtocolService, zestPriceUpdateUnavailable } from "../services/zest.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
@@ -402,48 +402,24 @@ Note: Amount is in zToken shares. Zest Protocol is only available on mainnet.`,
     }
   );
 
-  // Borrow from Zest v2
+  // Retired: Zest v0-8-market needs a signed Pyth Pro price update this server does not have.
   server.registerTool(
     "zest_borrow",
     {
-      description: `Borrow assets from Zest Protocol (v0-8-market).
-
-Borrows assets against your supplied collateral.
-Ensure you have sufficient collateral to maintain a healthy LTV.
-You can use the asset symbol (e.g., 'USDC', 'sBTC') or full contract ID.
-
-Three LTV tiers: ~75% (borrow limit), ~85% (partial liquidation), ~95% (full liquidation).
-
-Note: Zest Protocol is only available on mainnet.`,
+      description:
+        "⛔ RETIRED — not available. Borrowing on Zest v0-8-market needs a signed Pyth Pro (Lazer) " +
+        "price update that this server does not provide. Use the Zest app to borrow.",
       inputSchema: z.object({
         asset: z.string().describe("Asset symbol (e.g., 'sBTC', 'USDC') or full contract ID"),
         amount: z.string().describe("Amount to borrow (in smallest units)"),
       }),
     },
-    async ({ asset, amount }) => {
-      try {
-        if (NETWORK !== "mainnet") {
-          return createJsonErrorResponse({
-            error: "Zest Protocol is only available on mainnet",
-            network: NETWORK,
-          });
-        }
-
-        const zestService = getZestProtocolService(NETWORK);
-        const resolvedAsset = await zestService.resolveAsset(asset);
-        const account = await getAccount();
-        const result = await zestService.borrow(account, resolvedAsset, BigInt(amount));
-
-        return await confirmedTxResponse(result.txid, {
-          action: "borrow",
-          asset: resolvedAsset,
-          amount,
-          network: NETWORK,
-        });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
+    async () =>
+      createJsonErrorResponse({
+        success: false,
+        retired: true,
+        error: zestPriceUpdateUnavailable("zest_borrow").message,
+      })
   );
 
   // Enable collateral on Zest v2

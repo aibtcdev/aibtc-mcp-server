@@ -387,14 +387,14 @@ Uses Zest v2: the market contract `SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-
 | USDH | SPN5AKG35QZSK2M8GAMR4AFX45659RJHDW353HSG.usdh-token-v1 | v0-vault-usdh | 8 |
 | stSTXbtc | SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG.ststxbtc-token-v2 | v0-vault-ststxbtc | 6 |
 
-**Market functions called:** `supply-collateral-add` (supply), `collateral-remove-redeem` (withdraw), `borrow`, `repay`, `collateral-add` (enable collateral).
+**Market functions called:** `supply-collateral-add` (supply), `collateral-remove-redeem` (withdraw), `repay`, `collateral-add` (enable collateral). Withdraw and enable collateral refuse while the account has debt, since `v0-8-market` then needs a signed Pyth Pro price update.
 
 Tools:
 - `zest_list_assets` - **Start here!** Lists all supported assets with metadata
 - `zest_get_position` - Get user's lending position (supplied/borrowed amounts)
 - `zest_supply` - Supply assets to earn interest
 - `zest_withdraw` - Withdraw supplied assets
-- `zest_borrow` - Borrow assets against collateral
+- `zest_borrow` - **Retired**: borrowing needs a signed Pyth Pro (Lazer) price update this server does not provide; returns an error
 - `zest_enable_collateral` - Register zTokens deposited straight into a vault as collateral (`zest_supply` already does this)
 - `zest_repay` - Repay borrowed assets
 
@@ -560,7 +560,6 @@ When a user asks for something:
 | "Swap 0.1 STX for ALEX" | `alex_swap` with tokenX="STX", tokenY="ALEX" (SDK handles resolution) |
 | "How much ALEX for 10 STX?" | `alex_get_swap_quote` with simple symbols |
 | "Supply 1000 stSTX to Zest" | `zest_supply` with asset="stSTX" |
-| "Borrow 100 USDC from Zest" | `zest_borrow` with asset="USDC" |
 | "Check my Zest position" | `zest_get_position` for supplied/borrowed |
 | "Get Bitflow market data" | `bitflow_get_ticker` (no API key required) |
 | "Swap tokens on Bitflow" | `bitflow_swap` with tokenX and tokenY contract IDs |
