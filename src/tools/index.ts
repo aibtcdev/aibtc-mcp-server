@@ -181,7 +181,7 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Nonce Diagnostics (sender nonce health, gap-fill — issue #413)
   inGroup("stacks", registerNonceTools);
 
-  // Stacks Market prediction market trading
+  // Stacks Market (retired stacksmarket.app): redeem and position only
   inGroup("markets", registerStacksMarketTools);
 
   // Tenero market analytics (token info, gainers/losers, trending pools, wallet trades)

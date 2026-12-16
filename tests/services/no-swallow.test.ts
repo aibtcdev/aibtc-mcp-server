@@ -69,23 +69,6 @@ describe("errors surface instead of being swallowed", () => {
     );
   });
 
-  it("stacks_market_quote_buy errors when the quote tuple is missing a field", async () => {
-    const { responseOkCV, tupleCV, uintCV, serializeCV } = await import("@stacks/transactions");
-    const hex = hexOf(responseOkCV(tupleCV({ cost: uintCV(1n) })), serializeCV);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response(JSON.stringify({ okay: true, result: hex }), { status: 200 }))
-    );
-    const { registerStacksMarketTools } = await import("../../src/tools/stacks-market.tools.js");
-    const handlers = new Map<string, (...args: any[]) => Promise<any>>();
-    registerStacksMarketTools({
-      registerTool: (name: string, _cfg: any, cb: (...args: any[]) => Promise<any>) => handlers.set(name, cb),
-    } as unknown as McpServer);
-    const res = await handlers.get("stacks_market_quote_buy")!({ market_id: "1", shares: "1", side: 0 });
-    expect(res.isError).toBe(true);
-    expect(res.content[0].text).toMatch(/missing "total"/);
-  });
-
   it("Zest getUserPosition throws on a failed read or a contract error", async () => {
     const { responseErrorCV, uintCV, serializeCV } = await import("@stacks/transactions");
     const { ZestProtocolService } = await import("../../src/services/zest.service.js");

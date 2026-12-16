@@ -810,9 +810,9 @@ weight is bought with sBTC contributions and proposals name a Bitcoin ordinal.
 The `atstake_legion_*` tools govern the El Salvador market's two sides, where
 weight is a share balance and proposals name a public link.
 
-**`stacks_market_*` is a different market.** Those trade LMSR markets on
-stacksmarket.app. They cannot see this contract, and this contract is not listed
-there.
+**`stacks_market_*` is a different market.** Those redeem and read positions in
+the retired stacksmarket.app contract (`market-factory-v18-bias`). They cannot see
+this contract.
 
 #### The question
 

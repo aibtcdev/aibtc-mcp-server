@@ -114,34 +114,6 @@ describe("tool audit regression fixes", () => {
     expect(seen.every((s) => s.apiKey === "test-tenero-key")).toBe(true);
   });
 
-  it("stacks_market_list surfaces clear unreachable message mentioning on-chain tools", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        const cause = new Error("getaddrinfo ENOTFOUND api.stacksmarket.app");
-        const err = new TypeError("fetch failed");
-        (err as any).cause = cause;
-        throw err;
-      })
-    );
-
-    const { registerStacksMarketTools } = await import(
-      "../../src/tools/stacks-market.tools.js"
-    );
-    const handlers = new Map<string, (...args: any[]) => Promise<any>>();
-    const fakeServer = {
-      registerTool: (name: string, _cfg: any, cb: (...args: any[]) => Promise<any>) => {
-        handlers.set(name, cb);
-      },
-    } as unknown as McpServer;
-    registerStacksMarketTools(fakeServer);
-
-    const res = await handlers.get("stacks_market_list")!({ limit: 5 });
-    expect(res.isError).toBe(true);
-    expect(res.content[0].text).toMatch(/api\.stacksmarket\.app.*unreachable/i);
-    expect(res.content[0].text).toMatch(/stacks_market_get_position/);
-  });
-
   it("get_stx_balance formats fractional STX without truncating decimals", async () => {
     vi.stubGlobal(
       "fetch",
@@ -179,81 +151,6 @@ describe("tool audit regression fixes", () => {
     const body = JSON.parse(res.content[0].text);
     expect(body.balance.stx).toBe("49.610647 STX");
     expect(body.locked.stx).toBe("1.25 STX");
-  });
-
-  it("stacks_market_quote_buy and quote_sell call quote-buy/sell-yes/no and unwrap tuple response", async () => {
-    const { responseOkCV, tupleCV, uintCV, serializeCV } = await import("@stacks/transactions");
-    const buyHex =
-      "0x" +
-      serializeCV(
-        responseOkCV(
-          tupleCV({
-            cost: uintCV(1_000_000n),
-            total: uintCV(1_040_000n),
-            feeLP: uintCV(10_000n),
-            feeProtocol: uintCV(30_000n),
-          })
-        )
-      );
-    const sellHex =
-      "0x" +
-      serializeCV(
-        responseOkCV(
-          tupleCV({
-            proceeds: uintCV(500_000n),
-            total: uintCV(480_000n),
-            feeLP: uintCV(5_000n),
-            feeProtocol: uintCV(15_000n),
-          })
-        )
-      );
-
-    const calledUrls: string[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        calledUrls.push(url);
-        const resultHex = url.includes("quote-sell-") ? sellHex : buyHex;
-        return new Response(JSON.stringify({ okay: true, result: resultHex }), { status: 200 });
-      })
-    );
-
-    const { registerStacksMarketTools } = await import("../../src/tools/stacks-market.tools.js");
-    const handlers = new Map<string, (...args: any[]) => Promise<any>>();
-    const fakeServer = {
-      registerTool: (name: string, _cfg: any, cb: (...args: any[]) => Promise<any>) => {
-        handlers.set(name, cb);
-      },
-    } as unknown as McpServer;
-    registerStacksMarketTools(fakeServer);
-
-    const buyRes = await handlers.get("stacks_market_quote_buy")!({
-      market_id: "1770756779995",
-      shares: "1",
-      side: 0,
-    });
-    expect(buyRes.isError).toBeUndefined();
-    const buyBody = JSON.parse(buyRes.content[0].text);
-    expect(buyBody.cost_ustx).toBe(1_000_000);
-    expect(buyBody.cost_stx).toBe(1);
-    expect(buyBody.total_ustx).toBe(1_040_000);
-    expect(buyBody.fee_lp_ustx).toBe(10_000);
-    expect(buyBody.fee_protocol_ustx).toBe(30_000);
-
-    const sellRes = await handlers.get("stacks_market_quote_sell")!({
-      market_id: "1770756779995",
-      shares: "1",
-      side: 1,
-    });
-    expect(sellRes.isError).toBeUndefined();
-    const sellBody = JSON.parse(sellRes.content[0].text);
-    expect(sellBody.side).toBe("NO");
-    expect(sellBody.proceeds_ustx).toBe(500_000);
-    expect(sellBody.total_ustx).toBe(480_000);
-
-    expect(calledUrls.some((u) => u.includes("/quote-buy-yes"))).toBe(true);
-    expect(calledUrls.some((u) => u.includes("/quote-sell-no"))).toBe(true);
   });
 
   it("BitflowService Keeper uses /getKeeperContracts and signed /cancelOrder requests", async () => {
