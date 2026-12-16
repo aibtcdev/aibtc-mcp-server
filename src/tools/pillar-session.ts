@@ -2,7 +2,7 @@
 // Pillar MCP Tools - Handoff model
 // MCP creates intent → Opens frontend → Frontend handles signing → MCP polls for result
 import { getPillarApi } from "../services/pillar-api.service.js";
-import { exec } from "child_process";
+import { execFile } from "child_process";
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
@@ -50,19 +50,20 @@ export async function clearSession(): Promise<void> {
 
 // Open URL in default browser (cross-platform)
 export function openBrowser(url: string): Promise<void> {
+  const parsed = new URL(url);
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return Promise.reject(new Error(`Refusing to open non-HTTP URL: ${parsed.protocol}`));
+  }
+  const href = parsed.href;
+  const [bin, args]: [string, string[]] =
+    process.platform === "darwin"
+      ? ["open", [href]]
+      : process.platform === "win32"
+        ? ["rundll32", ["url.dll,FileProtocolHandler", href]]
+        : ["xdg-open", [href]];
+
   return new Promise((resolve, reject) => {
-    const platform = process.platform;
-    let cmd: string;
-
-    if (platform === "darwin") {
-      cmd = `open "${url}"`;
-    } else if (platform === "win32") {
-      cmd = `start "" "${url}"`;
-    } else {
-      cmd = `xdg-open "${url}"`;
-    }
-
-    exec(cmd, (error) => {
+    execFile(bin, args, (error) => {
       if (error) {
         reject(error);
       } else {
