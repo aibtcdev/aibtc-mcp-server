@@ -154,6 +154,18 @@ function parseUintResult(val: unknown): number {
 // Tool registration
 // ---------------------------------------------------------------------------
 
+/** A market id is an on-chain uint (epoch-ms timestamp); reject anything BigInt cannot read as one. */
+const marketIdSchema = z.string().refine(
+  (v) => {
+    try {
+      return v.trim() !== "" && BigInt(v) >= 0n;
+    } catch {
+      return false;
+    }
+  },
+  { message: "market_id must be a non-negative integer (the market's epoch-ms id)" }
+);
+
 export function registerStacksMarketTools(server: McpServer): void {
   // ==========================================================================
   // stacks_market_list
@@ -267,8 +279,7 @@ Market IDs are epoch millisecond timestamps (uint) visible in market URLs.
 
 Note: Stacks Market is only available on mainnet.`,
       inputSchema: z.object({
-        market_id: z
-          .string()
+        market_id: marketIdSchema
           .describe(
             "Market ID (epoch ms timestamp, e.g. '1710000000000')"
           ),
@@ -305,8 +316,7 @@ Side: 0 = YES, 1 = NO.
 
 Note: Stacks Market is only available on mainnet.`,
       inputSchema: z.object({
-        market_id: z
-          .string()
+        market_id: marketIdSchema
           .describe("Market ID (epoch ms timestamp)"),
         shares: z
           .string()
@@ -371,8 +381,7 @@ Side: 0 = YES, 1 = NO.
 
 Note: Stacks Market is only available on mainnet.`,
       inputSchema: z.object({
-        market_id: z
-          .string()
+        market_id: marketIdSchema
           .describe("Market ID (epoch ms timestamp)"),
         shares: z
           .string()
@@ -437,8 +446,7 @@ The transaction will fail if the cost exceeds max_cost_ustx.
 
 Requires an unlocked wallet. Only available on mainnet.`,
       inputSchema: z.object({
-        market_id: z
-          .string()
+        market_id: marketIdSchema
           .describe("Market ID (epoch ms timestamp)"),
         shares: z
           .string()
@@ -507,8 +515,7 @@ The transaction will fail if the cost exceeds max_cost_ustx.
 
 Requires an unlocked wallet. Only available on mainnet.`,
       inputSchema: z.object({
-        market_id: z
-          .string()
+        market_id: marketIdSchema
           .describe("Market ID (epoch ms timestamp)"),
         shares: z
           .string()
@@ -577,8 +584,7 @@ The transaction will fail if proceeds fall below min_proceeds_ustx.
 
 Requires an unlocked wallet. Only available on mainnet.`,
       inputSchema: z.object({
-        market_id: z
-          .string()
+        market_id: marketIdSchema
           .describe("Market ID (epoch ms timestamp)"),
         shares: z
           .string()
@@ -641,8 +647,7 @@ The transaction will fail if proceeds fall below min_proceeds_ustx.
 
 Requires an unlocked wallet. Only available on mainnet.`,
       inputSchema: z.object({
-        market_id: z
-          .string()
+        market_id: marketIdSchema
           .describe("Market ID (epoch ms timestamp)"),
         shares: z
           .string()
@@ -704,8 +709,7 @@ Call this after the market has been resolved to claim STX for the winning side s
 
 Requires an unlocked wallet. Only available on mainnet.`,
       inputSchema: z.object({
-        market_id: z
-          .string()
+        market_id: marketIdSchema
           .describe("Market ID (epoch ms timestamp) of the resolved market"),
       }),
     },
@@ -754,8 +758,7 @@ No wallet required when an address is explicitly supplied.
 
 Note: Stacks Market is only available on mainnet.`,
       inputSchema: z.object({
-        market_id: z
-          .string()
+        market_id: marketIdSchema
           .describe("Market ID (epoch ms timestamp)"),
         address: z
           .string()

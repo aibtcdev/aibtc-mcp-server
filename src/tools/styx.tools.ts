@@ -24,9 +24,9 @@ import {
   styxSDK,
   MIN_DEPOSIT_SATS,
 } from "@faktoryfun/styx-sdk";
+import * as styxApi from "../services/styx-api.js";
 import type {
   FeePriority,
-  PoolStatus,
   FeeEstimates,
   Deposit,
   PoolConfig,
@@ -60,13 +60,13 @@ export function registerStyxTools(server: McpServer): void {
     },
     async ({ pool = "main" }) => {
       try {
-        const status: PoolStatus = await styxSDK.getPoolStatus(pool);
+        const status = await styxApi.getPoolStatus(pool);
         return createJsonResponse({
           pool,
-          realAvailable: status.realAvailable,
-          estimatedAvailable: status.estimatedAvailable,
-          estimatedAvailableSats: Math.round(status.estimatedAvailable * 1e8),
+          realAvailableSats: status.realAvailable,
+          estimatedAvailableSats: status.estimatedAvailable,
           lastUpdated: status.lastUpdated,
+          lastUpdatedIso: new Date(status.lastUpdated).toISOString(),
           network: NETWORK,
         });
       } catch (error) {
@@ -89,7 +89,7 @@ export function registerStyxTools(server: McpServer): void {
     },
     async () => {
       try {
-        const pools: PoolConfig[] = await styxSDK.getAvailablePools();
+        const pools: PoolConfig[] = await styxApi.getAvailablePools();
         return createJsonResponse({ pools, network: NETWORK });
       } catch (error) {
         return createErrorResponse(error);
@@ -108,7 +108,7 @@ export function registerStyxTools(server: McpServer): void {
     },
     async () => {
       try {
-        const fees: FeeEstimates = await styxSDK.getFeeEstimates();
+        const fees: FeeEstimates = await styxApi.getFeeEstimates();
         return createJsonResponse({ ...fees, network: NETWORK });
       } catch (error) {
         return createErrorResponse(error);
@@ -127,7 +127,7 @@ export function registerStyxTools(server: McpServer): void {
     },
     async () => {
       try {
-        const price = await styxSDK.getBTCPrice();
+        const price = await styxApi.getBtcPriceUsd();
         return createJsonResponse({ priceUsd: price, network: NETWORK });
       } catch (error) {
         return createErrorResponse(error);
@@ -213,8 +213,8 @@ export function registerStyxTools(server: McpServer): void {
         const resolvedStxReceiver = stxReceiver || account.address;
 
         // Check pool liquidity
-        const poolStatus = await styxSDK.getPoolStatus(pool);
-        const availableSats = Math.round(poolStatus.estimatedAvailable * 1e8);
+        const poolStatus = await styxApi.getPoolStatus(pool);
+        const availableSats = poolStatus.estimatedAvailable;
         if (amountSats > availableSats) {
           throw new Error(
             `Insufficient pool liquidity: need ${amountSats} sats, pool has ~${availableSats} sats`
@@ -406,9 +406,9 @@ export function registerStyxTools(server: McpServer): void {
         }
         let deposit: Deposit;
         if (id) {
-          deposit = await styxSDK.getDepositStatus(id);
+          deposit = await styxApi.getDepositStatus(id);
         } else {
-          deposit = await styxSDK.getDepositStatusByTxId(txid!);
+          deposit = await styxApi.getDepositStatusByTxId(txid!);
         }
         return createJsonResponse({
           id: deposit.id,
@@ -460,7 +460,7 @@ export function registerStyxTools(server: McpServer): void {
           resolvedAddress = account.address;
         }
 
-        const deposits: Deposit[] = await styxSDK.getDepositHistory(resolvedAddress);
+        const deposits: Deposit[] = await styxApi.getDepositHistory(resolvedAddress);
         return createJsonResponse({
           address: resolvedAddress,
           count: deposits.length,
