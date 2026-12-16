@@ -254,8 +254,7 @@ Note: Dual Stacking is only available on mainnet.`,
   // dual_stacking_enroll / dual_stacking_opt_out — closed
   // ==========================================================================
 
-  // Kept registered so an agent that still calls them is told why, the same way
-  // the retired news_* tools redirect. They never sign or send.
+  // Kept registered so an agent that still calls them is told why. They never sign or send.
   server.registerTool(
     "dual_stacking_enroll",
     {
