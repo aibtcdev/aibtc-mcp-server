@@ -50,16 +50,11 @@ export function registerTeneroTools(server: McpServer): void {
             "Token contract address in format PRINCIPAL.contract-name " +
               "(e.g. SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-alex)"
           ),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ contractId, chain }) => {
+    async ({ contractId }) => {
       try {
-        const data = await getTokenInfo(contractId, chain);
+        const data = await getTokenInfo(contractId);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -82,16 +77,11 @@ export function registerTeneroTools(server: McpServer): void {
             "Token contract address in format PRINCIPAL.contract-name " +
               "(e.g. SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-alex)"
           ),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ contractId, chain }) => {
+    async ({ contractId }) => {
       try {
-        const data = await getMarketSummary(contractId, chain);
+        const data = await getMarketSummary(contractId);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -109,16 +99,11 @@ export function registerTeneroTools(server: McpServer): void {
         "Returns a time series of daily stats for recent periods. " +
         "Powered by the Tenero API (optional TENERO_API_KEY in .env for higher rate limits).",
       inputSchema: z.object({
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ chain }) => {
+    async () => {
       try {
-        const data = await getMarketStats(chain);
+        const data = await getMarketStats();
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -143,16 +128,11 @@ export function registerTeneroTools(server: McpServer): void {
           .optional()
           .default(10)
           .describe("Maximum number of tokens to return (default: 10, max: 50)"),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ limit, chain }) => {
+    async ({ limit }) => {
       try {
-        const data = await getTopGainers(limit, chain);
+        const data = await getTopGainers(limit);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -177,16 +157,11 @@ export function registerTeneroTools(server: McpServer): void {
           .optional()
           .default(10)
           .describe("Maximum number of tokens to return (default: 10, max: 50)"),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ limit, chain }) => {
+    async ({ limit }) => {
       try {
-        const data = await getTopLosers(limit, chain);
+        const data = await getTopLosers(limit);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -211,16 +186,11 @@ export function registerTeneroTools(server: McpServer): void {
           .optional()
           .default(10)
           .describe("Maximum number of pools to return (default: 10, max: 50)"),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ limit, chain }) => {
+    async ({ limit }) => {
       try {
-        const data = await getTrendingPools(limit, chain);
+        const data = await getTrendingPools(limit);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -248,16 +218,11 @@ export function registerTeneroTools(server: McpServer): void {
           .optional()
           .default(20)
           .describe("Maximum number of trades to return (default: 20, max: 100)"),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ address, limit, chain }) => {
+    async ({ address, limit }) => {
       try {
-        const data = await getWalletTrades(address, limit, chain);
+        const data = await getWalletTrades(address, limit);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -277,16 +242,11 @@ export function registerTeneroTools(server: McpServer): void {
         address: z
           .string()
           .describe("Stacks wallet address (SP... or SM...)"),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ address, chain }) => {
+    async ({ address }) => {
       try {
-        const data = await getWalletHoldings(address, chain);
+        const data = await getWalletHoldings(address);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -311,16 +271,11 @@ export function registerTeneroTools(server: McpServer): void {
           .optional()
           .default(10)
           .describe("Maximum number of whale trades to return (default: 10, max: 50)"),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ limit, chain }) => {
+    async ({ limit }) => {
       try {
-        const data = await getWhaleTrades(limit, chain);
+        const data = await getWhaleTrades(limit);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -343,16 +298,11 @@ export function registerTeneroTools(server: McpServer): void {
             "Token contract address in format PRINCIPAL.contract-name " +
               "(e.g. SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-alex)"
           ),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ contractId, chain }) => {
+    async ({ contractId }) => {
       try {
-        const data = await getHolderStats(contractId, chain);
+        const data = await getHolderStats(contractId);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);
@@ -373,16 +323,11 @@ export function registerTeneroTools(server: McpServer): void {
           .string()
           .min(1)
           .describe("Search query: token name, symbol, or contract address"),
-        chain: z
-          .string()
-          .optional()
-          .default("stacks")
-          .describe("Chain to query: stacks, spark, or sportsfun (default: stacks)"),
       }),
     },
-    async ({ query, chain }) => {
+    async ({ query }) => {
       try {
-        const data = await searchTokens(query, chain);
+        const data = await searchTokens(query);
         return createJsonResponse(data);
       } catch (error) {
         return createErrorResponse(error);

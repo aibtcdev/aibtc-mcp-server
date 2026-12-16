@@ -2,12 +2,12 @@
  * Tenero API client for Stacks ecosystem market analytics
  *
  * API at https://beta-api.tenero.io (override with TENERO_API_HOST).
- * Formerly known as STXTools. Covers Stacks, Spark, and SportsFun chains.
+ * Formerly known as STXTools. Queries the Stacks chain, the only one the API
+ * enables (others return UNKNOWN_CHAIN).
  * Supports optional TENERO_API_KEY env var via `x-api-key` header.
  *
  * OpenAPI spec: https://docs.tenero.io/openapi.json
- * Endpoint pattern: /v1/{chain}/{resource}
- * Default chain: stacks
+ * Endpoint pattern: /v1/stacks/{resource}
  */
 
 const TENERO_DEFAULT_BASE = "https://beta-api.tenero.io";
@@ -96,78 +96,67 @@ function extractRows(data: unknown, what: string): unknown[] {
 /**
  * Get token details including metadata, price, and volume.
  * @param contractId - Token contract address (e.g. SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-alex)
- * @param chain - Chain to query (default: stacks)
  * @param options - Optional fetch controls (e.g. `signal` for timeouts).
  */
 export async function getTokenInfo(
   contractId: string,
-  chain = "stacks",
   options?: TeneroFetchOptions
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/tokens/${encodeURIComponent(contractId)}`, options);
+  return fetchTenero(`/v1/stacks/tokens/${encodeURIComponent(contractId)}`, options);
 }
 
 /**
  * Get token market summary including price history, volume, and pool liquidity.
- * Combines `/v1/{chain}/tokens/{token_address}` (full price, metrics, liquidity,
- * marketcap) with `/v1/{chain}/pools/?token_address=...` per the Tenero OpenAPI spec.
+ * Combines `/v1/stacks/tokens/{token_address}` (full price, metrics, liquidity,
+ * marketcap) with `/v1/stacks/pools/?token_address=...` per the Tenero OpenAPI spec.
  * @param contractId - Token contract address
- * @param chain - Chain to query (default: stacks)
  */
 export async function getMarketSummary(
-  contractId: string,
-  chain = "stacks"
+  contractId: string
 ): Promise<unknown> {
   const encoded = encodeURIComponent(contractId);
   const [token, pools] = await Promise.all([
-    fetchTenero(`/v1/${chain}/tokens/${encoded}`),
-    fetchTenero(`/v1/${chain}/pools/?token_address=${encoded}&limit=10`),
+    fetchTenero(`/v1/stacks/tokens/${encoded}`),
+    fetchTenero(`/v1/stacks/pools/?token_address=${encoded}&limit=10`),
   ]);
   return { ...asObject(token, "token"), pools: extractRows(pools, "pools") };
 }
 
 /**
  * Get overall market statistics: volume, active traders, netflow.
- * @param chain - Chain to query (default: stacks)
  */
-export async function getMarketStats(chain = "stacks"): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/market/stats`);
+export async function getMarketStats(): Promise<unknown> {
+  return fetchTenero(`/v1/stacks/market/stats`);
 }
 
 /**
  * Get top gaining tokens by price change percentage.
  * @param limit - Maximum number of results (default: 10)
- * @param chain - Chain to query (default: stacks)
  */
 export async function getTopGainers(
-  limit = 10,
-  chain = "stacks"
+  limit = 10
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/market/top_gainers?limit=${limit}`);
+  return fetchTenero(`/v1/stacks/market/top_gainers?limit=${limit}`);
 }
 
 /**
  * Get top losing tokens by price change percentage.
  * @param limit - Maximum number of results (default: 10)
- * @param chain - Chain to query (default: stacks)
  */
 export async function getTopLosers(
-  limit = 10,
-  chain = "stacks"
+  limit = 10
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/market/top_losers?limit=${limit}`);
+  return fetchTenero(`/v1/stacks/market/top_losers?limit=${limit}`);
 }
 
 /**
  * Get trending DEX pools by volume within the last hour.
  * @param limit - Maximum number of results (default: 10)
- * @param chain - Chain to query (default: stacks)
  */
 export async function getTrendingPools(
-  limit = 10,
-  chain = "stacks"
+  limit = 10
 ): Promise<unknown> {
-  const data = await fetchTenero(`/v1/${chain}/pools/trending/1h`);
+  const data = await fetchTenero(`/v1/stacks/pools/trending/1h`);
   if (Array.isArray(data) && limit > 0) {
     return data.slice(0, limit);
   }
@@ -178,55 +167,47 @@ export async function getTrendingPools(
  * Get wallet trade history.
  * @param address - Stacks address to query
  * @param limit - Maximum number of results (default: 20)
- * @param chain - Chain to query (default: stacks)
  */
 export async function getWalletTrades(
   address: string,
-  limit = 20,
-  chain = "stacks"
+  limit = 20
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/wallets/${encodeURIComponent(address)}/trades?limit=${limit}`);
+  return fetchTenero(`/v1/stacks/wallets/${encodeURIComponent(address)}/trades?limit=${limit}`);
 }
 
 /**
  * Get wallet token holdings with current value.
  * @param address - Stacks address to query
- * @param chain - Chain to query (default: stacks)
  */
 export async function getWalletHoldings(
-  address: string,
-  chain = "stacks"
+  address: string
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/wallets/${encodeURIComponent(address)}/holdings_value`);
+  return fetchTenero(`/v1/stacks/wallets/${encodeURIComponent(address)}/holdings_value`);
 }
 
 /**
  * Get recent large/whale trades above threshold value.
  * @param limit - Maximum number of results (default: 10)
- * @param chain - Chain to query (default: stacks)
  */
 export async function getWhaleTrades(
-  limit = 10,
-  chain = "stacks"
+  limit = 10
 ): Promise<unknown> {
-  return fetchTenero(`/v1/${chain}/market/whale_trades?limit=${limit}`);
+  return fetchTenero(`/v1/stacks/market/whale_trades?limit=${limit}`);
 }
 
 /**
  * Get token holder distribution and statistics.
- * Combines `/v1/{chain}/tokens/{token_address}/holders` with holder concentration
- * fields from `/v1/{chain}/tokens/{token_address}` per the Tenero OpenAPI spec.
+ * Combines `/v1/stacks/tokens/{token_address}/holders` with holder concentration
+ * fields from `/v1/stacks/tokens/{token_address}` per the Tenero OpenAPI spec.
  * @param contractId - Token contract address
- * @param chain - Chain to query (default: stacks)
  */
 export async function getHolderStats(
-  contractId: string,
-  chain = "stacks"
+  contractId: string
 ): Promise<unknown> {
   const encoded = encodeURIComponent(contractId);
   const [holders, tokenData] = await Promise.all([
-    fetchTenero(`/v1/${chain}/tokens/${encoded}/holders?limit=20`),
-    fetchTenero(`/v1/${chain}/tokens/${encoded}`),
+    fetchTenero(`/v1/stacks/tokens/${encoded}/holders?limit=20`),
+    fetchTenero(`/v1/stacks/tokens/${encoded}`),
   ]);
   const token = asObject(tokenData, "token");
   const holdersObj = asObject(holders, "holders");
@@ -247,25 +228,23 @@ export async function getHolderStats(
 
 /**
  * Search tokens, pools, and wallets by name, symbol, or address.
- * Queries `/v1/{chain}/tokens/?search=`, `/v1/{chain}/pools/?search=`, and
- * `/v1/{chain}/wallets/search?q=` per the Tenero OpenAPI spec.
+ * Queries `/v1/stacks/tokens/?search=`, `/v1/stacks/pools/?search=`, and
+ * `/v1/stacks/wallets/search?q=` per the Tenero OpenAPI spec.
  * @param query - Search query string
- * @param chain - Chain to query (default: stacks)
  */
 export async function searchTokens(
-  query: string,
-  chain = "stacks"
+  query: string
 ): Promise<unknown> {
   const encoded = encodeURIComponent(query);
   const [tokens, pools, wallets] = await Promise.all([
-    fetchTenero(`/v1/${chain}/tokens/?search=${encoded}&limit=10`),
-    fetchTenero(`/v1/${chain}/pools/?search=${encoded}&limit=10`),
-    fetchTenero(`/v1/${chain}/wallets/search?q=${encoded}&limit=10`),
+    fetchTenero(`/v1/stacks/tokens/?search=${encoded}&limit=10`),
+    fetchTenero(`/v1/stacks/pools/?search=${encoded}&limit=10`),
+    fetchTenero(`/v1/stacks/wallets/search?q=${encoded}&limit=10`),
   ]);
 
   return {
     query,
-    chain,
+    chain: "stacks",
     tokens: extractRows(tokens, "tokens"),
     pools: extractRows(pools, "pools"),
     wallets: extractRows(wallets, "wallets"),
