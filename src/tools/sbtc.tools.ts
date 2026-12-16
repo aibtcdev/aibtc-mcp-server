@@ -1,7 +1,7 @@
 import { confirmedTxResponse } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
+import { getAccount, NETWORK } from "../services/x402.service.js";
 import { getSbtcService } from "../services/sbtc.service.js";
 import { getSbtcDepositService } from "../services/sbtc-deposit.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
@@ -19,38 +19,6 @@ function getReadonlySenderAddress(): string {
 }
 
 export function registerSbtcTools(server: McpServer): void {
-  // Get sBTC balance
-  server.registerTool(
-    "sbtc_get_balance",
-    {
-      description: "Get the sBTC balance for a wallet address.",
-      inputSchema: z.object({
-        address: z
-          .string()
-          .optional()
-          .describe("Wallet address to check. Uses configured wallet if not provided."),
-      }),
-    },
-    async ({ address }) => {
-      try {
-        const sbtcService = getSbtcService(NETWORK);
-        const walletAddress = address || (await getWalletAddress());
-        const balance = await sbtcService.getBalance(walletAddress);
-
-        return createJsonResponse({
-          address: walletAddress,
-          network: NETWORK,
-          balance: {
-            sats: balance.balanceSats,
-            btc: balance.balanceBtc + " sBTC",
-          },
-        });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
   // Transfer sBTC
   server.registerTool(
     "sbtc_transfer",
@@ -92,7 +60,7 @@ Example: To send 0.001 sBTC, use amount "100000" (satoshis).`,
     }
   );
 
-  // Shared withdrawal logic used by both sbtc_initiate_withdrawal and sbtc_withdraw
+  // Withdrawal logic for sbtc_initiate_withdrawal
   async function executeWithdrawal(params: {
     amount: number;
     btcRecipientAddress: string;
@@ -195,30 +163,7 @@ Signers later process the request and send BTC on L1.`,
     }
   );
 
-  // Compatibility alias for sbtc_initiate_withdrawal
-  server.registerTool(
-    "sbtc_withdraw",
-    {
-      description:
-        "Alias for sbtc_initiate_withdrawal. Initiates an sBTC peg-out request to BTC L1.",
-      inputSchema: withdrawalInputSchema,
-    },
-    async ({ amount, btcRecipientAddress, maxFee, fee, sponsored }) => {
-      try {
-        const { result } = await executeWithdrawal({
-          amount, btcRecipientAddress, maxFee, fee, sponsored,
-        });
-
-        return await confirmedTxResponse(result.txid, {
-          network: NETWORK,
-        });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
-  // Shared withdrawal status logic used by sbtc_withdrawal_status and sbtc_withdraw_status
+  // Withdrawal status logic for sbtc_withdrawal_status
   async function fetchWithdrawalStatus(params: {
     requestId?: number;
     txid?: string;
@@ -297,23 +242,6 @@ Signers later process the request and send BTC on L1.`,
     {
       description:
         "Check status of an sBTC withdrawal request by requestId or initiating txid.",
-      inputSchema: withdrawalStatusInputSchema,
-    },
-    async ({ requestId, txid }) => {
-      try {
-        return await fetchWithdrawalStatus({ requestId, txid });
-      } catch (error) {
-        return createErrorResponse(error);
-      }
-    }
-  );
-
-  // Compatibility alias for sbtc_withdrawal_status
-  server.registerTool(
-    "sbtc_withdraw_status",
-    {
-      description:
-        "Alias for sbtc_withdrawal_status. Check the status of an sBTC peg-out (withdrawal) request.",
       inputSchema: withdrawalStatusInputSchema,
     },
     async ({ requestId, txid }) => {

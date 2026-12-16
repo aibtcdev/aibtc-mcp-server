@@ -27,7 +27,6 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   // Balances
   "get_stx_balance",
   "get_btc_balance",
-  "sbtc_get_balance",
   "get_token_balance",
   // Move funds
   "transfer_stx",

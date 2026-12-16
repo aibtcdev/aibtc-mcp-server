@@ -120,7 +120,7 @@ npx @aibtc/mcp-server@latest --install --cursor --testnet   # Cursor, testnet
 
 ### Tool Profiles
 
-Every tool definition is loaded into the model's context, so `--install` writes `AIBTC_TOOLS=core`: a lean core of 33 tools: wallet (including `wallet_rotate_password`; `wallet_export` is in the `wallet` group so the mnemonic isn't one call away), balances, STX/BTC/sBTC transfers, x402 (`list_x402_endpoints`, `probe_x402_endpoint`, `execute_x402_endpoint`), L402/Lightning (`lightning_status`, `lightning_unlock`, `lightning_lock`, `lightning_fund_from_btc`, `lightning_claim_deposit`), earning (`earning_opportunities`, `bounty_list/get/submit`, `bounty_pending_invites`, `bounty_team_confirm`, `identity_register`) and inbox auto-reply (`inbox_auto_reply`, `inbox_auto_reply_configure`).
+Every tool definition is loaded into the model's context, so `--install` writes `AIBTC_TOOLS=core`: a lean core of 32 tools: wallet (including `wallet_rotate_password`; `wallet_export` is in the `wallet` group so the mnemonic isn't one call away), balances, STX/BTC/sBTC transfers, x402 (`list_x402_endpoints`, `probe_x402_endpoint`, `execute_x402_endpoint`), L402/Lightning (`lightning_status`, `lightning_unlock`, `lightning_lock`, `lightning_fund_from_btc`, `lightning_claim_deposit`), earning (`earning_opportunities`, `bounty_list/get/submit`, `bounty_pending_invites`, `bounty_team_confirm`, `identity_register`) and inbox auto-reply (`inbox_auto_reply`, `inbox_auto_reply_configure`).
 
 Add groups with `AIBTC_TOOLS=core,defi,ordinals` in the server's `env` (the core is always included), or load everything with `AIBTC_TOOLS=all` / `--profile full`. If `AIBTC_TOOLS` is not set at all, every tool is loaded, so configs written by earlier versions keep all their tools:
 
@@ -153,7 +153,7 @@ The server's instructions list the groups that are off, so the agent can tell yo
 
 If you prefer to configure manually, add the following to your client's config file. The `-y` flag stops npx from prompting for confirmation.
 
-**Claude Code / Claude Desktop / Cursor / Windsurf / Gemini CLI / Antigravity** — `mcpServers` JSON (for Antigravity workspace scope, use `.agents/mcp_config.json`; include `AIBTC_TOOLS: "core"` to load the 33-tool core instead of all 350+ tools):
+**Claude Code / Claude Desktop / Cursor / Windsurf / Gemini CLI / Antigravity** — `mcpServers` JSON (for Antigravity workspace scope, use `.agents/mcp_config.json`; include `AIBTC_TOOLS: "core"` to load the 32-tool core instead of all 350+ tools):
 
 ```json
 {
@@ -350,8 +350,6 @@ The tables below cover the main tools. The complete list, generated from the cod
 | `get_btc_fees` | Get fee estimates (fast, medium, slow) |
 | `get_btc_utxos` | List UTXOs for an address |
 | `transfer_btc` | Send BTC to a recipient |
-| `get_cardinal_utxos` | UTXOs safe to spend (no inscriptions) |
-| `get_ordinal_utxos` | UTXOs containing inscriptions |
 
 ### Mempool Watch (Bitcoin)
 | Tool | Description |
@@ -405,10 +403,8 @@ The tables below cover the main tools. The complete list, generated from the cod
 ### sBTC Operations
 | Tool | Description |
 |------|-------------|
-| `sbtc_get_balance` | Get sBTC balance |
 | `sbtc_transfer` | Send sBTC |
 | `sbtc_initiate_withdrawal` | Initiate sBTC peg-out to BTC L1 |
-| `sbtc_withdraw` | Alias for withdrawal initiation |
 | `sbtc_withdrawal_status` | Check withdrawal request status |
 | `sbtc_get_deposit_info` | Get BTC deposit instructions |
 | `sbtc_deposit` | Build, sign, and broadcast BTC→sBTC deposit |

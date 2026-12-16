@@ -16,18 +16,33 @@ import { MempoolApi } from "./mempool-api.js";
 // Unisat API types
 // ---------------------------------------------------------------------------
 
+/** One entry of Unisat `/v1/indexer/address/{address}/inscription-data` (fields this server reads). */
 export interface UnisatInscription {
   inscriptionId: string;
   inscriptionNumber: number;
   address: string;
-  outputValue: number;
+  /** The UTXO that currently holds the inscription. */
+  utxo: { txid: string; vout: number; satoshi: number };
   contentType: string;
   contentLength: number;
-  timestamp: number;
-  genesisTransaction: string;
-  location: string;
-  output: string;
   offset: number;
+  /** Block height of the inscribing transaction (Unisat reports 4194303 while unconfirmed). */
+  height: number;
+  /** Seconds since epoch; 0 while unconfirmed. */
+  timestamp: number;
+}
+
+/**
+ * The outpoint holding an inscription. Throws when Unisat sends none: a UTXO
+ * that cannot be matched must not be classified as safe to spend.
+ */
+export function inscriptionOutpoint(ins: UnisatInscription): string {
+  if (!ins.utxo || typeof ins.utxo.txid !== "string" || typeof ins.utxo.vout !== "number") {
+    throw new Error(
+      `Unisat returned inscription ${ins.inscriptionId} without its UTXO (utxo.txid/utxo.vout); cannot tell which outputs are safe to spend.`
+    );
+  }
+  return `${ins.utxo.txid}:${ins.utxo.vout}`;
 }
 
 interface UnisatInscriptionDataResponse {
@@ -319,7 +334,7 @@ export class UnisatIndexer {
     ]);
 
     const inscriptionOutputs = new Set<string>(
-      inscriptions.map((ins) => ins.output)
+      inscriptions.map(inscriptionOutpoint)
     );
     const runeOutputs = new Set<string>(
       runeUtxos.map((u) => `${u.txid}:${u.vout}`)
@@ -358,7 +373,7 @@ export class UnisatIndexer {
     ]);
 
     const inscriptionOutputs = new Set<string>(
-      inscriptions.map((ins) => ins.output)
+      inscriptions.map(inscriptionOutpoint)
     );
     const runeOutputs = new Set<string>(
       runeUtxos.map((u) => `${u.txid}:${u.vout}`)

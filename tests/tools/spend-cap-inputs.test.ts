@@ -81,7 +81,6 @@ const ALLOWED_GROUPS: Record<string, string[]> = {
     "stacks_market_buy_no.target_cap_ustx",
     // The post condition locks amount + maxFee, so the fee is inside the
     // metered amount.
-    "sbtc_withdraw.maxFee",
     "sbtc_initiate_withdrawal.maxFee",
     // Deducted by the signers from a deposit broadcast via meteredBtcBroadcast.
     "sbtc_deposit.maxSignerFee",

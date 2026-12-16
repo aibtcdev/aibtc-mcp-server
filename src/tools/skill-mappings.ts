@@ -36,24 +36,19 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   get_btc_fees: "btc",
   get_btc_utxos: "btc",
   transfer_btc: "btc",
-  get_cardinal_utxos: "btc",
-  get_ordinal_utxos: "btc",
   get_inscriptions_by_address: "btc",
   get_btc_mempool_info: "btc",
   get_btc_transaction_status: "btc",
   get_btc_address_txs: "btc",
 
   // sbtc skill — sBTC token operations
-  sbtc_get_balance: "sbtc",
   sbtc_transfer: "sbtc",
   sbtc_get_deposit_info: "sbtc",
   sbtc_get_peg_info: "sbtc",
   sbtc_deposit: "sbtc",
   sbtc_deposit_status: "sbtc",
   sbtc_initiate_withdrawal: "sbtc",
-  sbtc_withdraw: "sbtc",
   sbtc_withdrawal_status: "sbtc",
-  sbtc_withdraw_status: "sbtc",
 
   // tokens skill — SIP-010 fungible token operations
   get_token_balance: "tokens",
