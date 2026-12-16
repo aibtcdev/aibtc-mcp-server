@@ -22,7 +22,9 @@ import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 // Constants
 // ============================================================================
 
-const ARXIV_API = "http://export.arxiv.org/api/query";
+const ARXIV_API = "https://export.arxiv.org/api/query";
+// export.arxiv.org regularly takes over 30 s to answer a category query.
+const ARXIV_TIMEOUT_MS = 90_000;
 const DEFAULT_CATEGORIES = ["cs.AI", "cs.CL", "cs.LG", "cs.MA"];
 const DEFAULT_MAX = 50;
 const DEFAULT_MIN_SCORE = 3;
@@ -203,13 +205,21 @@ async function fetchAndScorePapers(
   const catQuery = categories.map((c) => `cat:${c}`).join("+OR+");
   const url = `${ARXIV_API}?search_query=${catQuery}&sortBy=submittedDate&sortOrder=descending&max_results=${maxResults}`;
 
-  const response = await fetch(url, {
-    headers: { "User-Agent": "aibtcdev/aibtc-mcp-server" },
-    signal: AbortSignal.timeout(30000),
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: { "User-Agent": "aibtcdev/aibtc-mcp-server" },
+      signal: AbortSignal.timeout(ARXIV_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") {
+      throw new Error(`arXiv API (${ARXIV_API}) did not answer within ${ARXIV_TIMEOUT_MS / 1000} s`);
+    }
+    throw error;
+  }
 
   if (!response.ok) {
-    throw new Error(`arXiv API returned ${response.status}: ${response.statusText}`);
+    throw new Error(`arXiv API returned ${response.status}: ${(await response.text()).slice(0, 500) || response.statusText}`);
   }
 
   const xml = await response.text();
