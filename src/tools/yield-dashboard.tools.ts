@@ -17,7 +17,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
   contractPrincipalCV,
-  standardPrincipalCV,
+  principalCV,
   uintCV,
   hexToCV,
   ClarityType,
@@ -27,22 +27,18 @@ import { NETWORK } from "../services/x402.service.js";
 import { getWalletAddress } from "../services/x402.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { getStackingService } from "../services/stacking.service.js";
+import { getZestProtocolService } from "../services/zest.service.js";
+import { ZEST_V2_DEPLOYER } from "../config/contracts.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 
 // ============================================================================
 // Constants
 // ============================================================================
 
-// Zest V1 (active on mainnet)
-const ZEST_POOL_CONTRACT = "SP2VCQJGH7PHP2DJK7Z0V48AGBHQAW3R3ZW1QF4N";
-const ZEST_POOL_NAME = "pool-borrow-v2-3";
-const SBTC_TOKEN_ADDRESS = "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4";
-const SBTC_TOKEN_NAME = "sbtc-token";
-const ZEST_CONTRACT_ID = `${ZEST_POOL_CONTRACT}.${ZEST_POOL_NAME}`;
-
-// Zest V2 (rewards live, pool-read-supply pending)
-const ZEST_V2_DEPLOYER = "SP4SZE494VC2YC5JYG7AYFQ44F5Q4PYV7DVMDPBG";
-const ZEST_V2_POOL_READ = "pool-read-supply";
+// Zest v2: sBTC vault and the data helper that reports per-asset APYs
+const SBTC_TOKEN_ID = "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token";
+const ZEST_SBTC_VAULT = `${ZEST_V2_DEPLOYER}.v0-vault-sbtc`;
+const ZEST_DATA = `${ZEST_V2_DEPLOYER}.v0-5-data`;
 
 // ALEX AMM
 const ALEX_CONTRACT = "SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM";
@@ -55,7 +51,6 @@ const ALEX_TOKEN_Y_NAME = "token-abtc";
 const ALEX_FACTOR = 100_000_000;
 
 // Mainnet Hiro API base URL (direct — not network-switched, this skill is mainnet-only)
-const MAINNET_HIRO_API = "https://api.hiro.so";
 
 // ============================================================================
 // Types
@@ -122,45 +117,38 @@ async function readZestPosition(walletAddress: string): Promise<ProtocolPosition
 
   try {
     const hiro = getHiroApi("mainnet");
-    const sbtcPrincipal = contractPrincipalCV(SBTC_TOKEN_ADDRESS, SBTC_TOKEN_NAME);
+    const read = async (contract: string, fn: string, args: ClarityValue[]) => {
+      const res = await hiro.callReadOnlyFunction(contract, fn, args, walletAddress);
+      if (!res.okay || !res.result) {
+        throw new Error(`${contract}.${fn} failed: ${res.cause ?? "no result"}`);
+      }
+      return res.result;
+    };
 
-    const res = await hiro.callReadOnlyFunction(
-      ZEST_CONTRACT_ID,
-      "get-reserve-state",
-      [sbtcPrincipal],
-      ZEST_POOL_CONTRACT
-    );
+    // supply-apy is in basis points (v0-5-data BPS = u10000)
+    const apys = decodeTuple(await read(ZEST_DATA, "get-asset-apys", [principalCV(SBTC_TOKEN_ID)]));
+    pos.apyPct = Number(uintField(apys, "supply-apy")) / 100;
+    pos.details.borrowApyPct = Number(uintField(apys, "borrow-apy")) / 100;
+    pos.details.utilizationPct = Number(uintField(apys, "utilization")) / 100;
 
-    if (!res.okay || !res.result) {
-      throw new Error(`get-reserve-state failed: ${res.cause ?? "no result"}`);
+    // zsBTC shares: those held as collateral plus any loose in the wallet
+    const position = await getZestProtocolService("mainnet").getUserPosition("sBTC", walletAddress);
+    const collateralShares = BigInt(position?.suppliedShares ?? "0");
+    const looseRes = hexToCV(await read(ZEST_SBTC_VAULT, "get-balance", [principalCV(walletAddress)]));
+    if (looseRes.type !== ClarityType.ResponseOk || looseRes.value.type !== ClarityType.UInt) {
+      throw new Error(`${ZEST_SBTC_VAULT}.get-balance returned an unexpected value`);
     }
-    const reserve = decodeTuple(res.result);
-    // Zest v1 rates are 8-decimal fixed point (one-8 = 1e8 = 100%)
-    pos.apyPct = Number(uintField(reserve, "current-liquidity-rate")) / 1e6;
-    pos.details.totalBorrows = (
-      uintField(reserve, "total-borrows-stable") +
-      uintField(reserve, "total-borrows-variable")
-    ).toString();
+    const shares = collateralShares + BigInt(looseRes.value.value);
+    pos.details.shares = shares.toString();
 
-    const aToken = reserve["a-token-address"];
-    if (aToken?.type !== ClarityType.PrincipalContract) {
-      throw new Error("get-reserve-state returned no a-token contract");
+    if (shares > 0n) {
+      const assetsRes = hexToCV(await read(ZEST_SBTC_VAULT, "convert-to-assets", [uintCV(shares)]));
+      const assets = assetsRes.type === ClarityType.ResponseOk ? assetsRes.value : assetsRes;
+      if (assets.type !== ClarityType.UInt) {
+        throw new Error(`${ZEST_SBTC_VAULT}.convert-to-assets returned an unexpected value`);
+      }
+      pos.valueSats = Number(assets.value);
     }
-    const [aTokContract] = aToken.value.split(".");
-    const balRes = await hiro.callReadOnlyFunction(
-      aToken.value,
-      "get-balance",
-      [standardPrincipalCV(walletAddress)],
-      aTokContract
-    );
-    if (!balRes.okay || !balRes.result) {
-      throw new Error(`${aToken.value} get-balance failed: ${balRes.cause ?? "no result"}`);
-    }
-    const balCv = hexToCV(balRes.result.slice(2));
-    if (balCv.type !== ClarityType.ResponseOk || balCv.value.type !== ClarityType.UInt) {
-      throw new Error(`${aToken.value} get-balance returned an unexpected value`);
-    }
-    pos.valueSats = Number(balCv.value.value);
   } catch (e) {
     pos.details.error = String(e);
   }
@@ -274,22 +262,10 @@ async function getWalletBalances(
   // Match the sBTC token exactly: a substring match also hits zsBTC and other
   // sBTC wrappers, and v3 returns holdings sorted by balance.
   const sbtc = holdings.find((h) =>
-    h.asset_identifier.startsWith(`${SBTC_TOKEN_ADDRESS}.${SBTC_TOKEN_NAME}::`)
+    h.asset_identifier.startsWith(`${SBTC_TOKEN_ID}::`)
   );
   const sbtcSats = sbtc ? parseInt(sbtc.balance ?? "0", 10) : 0;
   return { stxMicroStx, sbtcSats };
-}
-
-async function checkZestV2(): Promise<boolean> {
-  try {
-    const res = await fetch(
-      `${MAINNET_HIRO_API}/v2/contracts/interface/${ZEST_V2_DEPLOYER}/${ZEST_V2_POOL_READ}`,
-      { method: "GET" }
-    );
-    return res.status === 200;
-  } catch {
-    return false;
-  }
 }
 
 // ============================================================================
@@ -325,13 +301,12 @@ Bitflow and Stacking report apyPct: null.`,
 
         const walletAddress = await getWalletAddress();
 
-        const [zest, alex, bitflow, stacking, balances, v2Ready] = await Promise.all([
+        const [zest, alex, bitflow, stacking, balances] = await Promise.all([
           readZestPosition(walletAddress),
           readAlexPosition(walletAddress),
           readBitflowPosition(walletAddress),
           readStackingPosition(walletAddress),
           getWalletBalances(walletAddress),
-          checkZestV2(),
         ]);
 
         const positions = [zest, alex, bitflow, stacking];
@@ -385,7 +360,6 @@ Bitflow and Stacking report apyPct: null.`,
           },
           walletSbtcSats: balances.sbtcSats,
           walletStxMicroStx: balances.stxMicroStx,
-          zestV2Ready: v2Ready,
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -462,7 +436,7 @@ Returns live APY data for Zest Protocol (sBTC lending), ALEX DEX (aBTC/STX LP),
 Bitflow (sBTC LP), and STX Stacking. No wallet required — pure market data.
 
 Data sources:
-- Zest Protocol: on-chain reserve state (current-liquidity-rate, Ray units)
+- Zest Protocol: v0-5-data.get-asset-apys supply-apy for sBTC (basis points)
 - ALEX DEX: null — no live APY source
 - Bitflow: null — no public pool APY endpoint
 - STX Stacking: null — pox-5 rewards are sBTC, paid per signer manager
@@ -475,11 +449,10 @@ Mainnet data only (contract addresses are mainnet-specific).`,
         // APY breakdown does not require a wallet — use burn address as dummy
         const dummyAddress = "SP000000000000000000002Q6VF78";
 
-        const [zest, alex, bitflow, v2Ready] = await Promise.all([
+        const [zest, alex, bitflow] = await Promise.all([
           readZestPosition(dummyAddress),
           readAlexPosition(dummyAddress),
           readBitflowPosition(dummyAddress),
-          checkZestV2(),
         ]);
 
         return createJsonResponse({
@@ -510,7 +483,6 @@ Mainnet data only (contract addresses are mainnet-specific).`,
               riskScore: 10,
             },
           ],
-          zestV2Ready: v2Ready,
         });
       } catch (error) {
         return createErrorResponse(error);

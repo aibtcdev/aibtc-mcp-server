@@ -293,13 +293,15 @@ export class ZestProtocolService {
         [uintCV(shares)],
         senderAddress
       );
-      if (result.okay && result.result) {
-        const decoded = cvToJSON(hexToCV(result.result));
-        const value = decoded?.value?.value ?? decoded?.value;
-        if (value !== undefined) {
-          return BigInt(value);
-        }
+      if (!result.okay || !result.result) {
+        throw new Error(`${assetConfig.vault}.convert-to-assets failed: ${result.cause || "read-only call failed"}`);
       }
+      const decoded = cvToJSON(hexToCV(result.result));
+      const value = decoded?.value?.value ?? decoded?.value;
+      if (value === undefined) {
+        throw new Error(`${assetConfig.vault}.convert-to-assets returned ${JSON.stringify(decoded).slice(0, 300)}`);
+      }
+      return BigInt(value);
     } catch (error) {
       // Only fall back to the shares lower-bound estimate when the vault
       // function is missing — network/server failures must surface, or the
@@ -325,13 +327,15 @@ export class ZestProtocolService {
         [uintCV(amount)],
         senderAddress
       );
-      if (result.okay && result.result) {
-        const decoded = cvToJSON(hexToCV(result.result));
-        const value = decoded?.value?.value ?? decoded?.value;
-        if (value !== undefined) {
-          return BigInt(value);
-        }
+      if (!result.okay || !result.result) {
+        throw new Error(`${assetConfig.vault}.convert-to-assets failed: ${result.cause || "read-only call failed"}`);
       }
+      const decoded = cvToJSON(hexToCV(result.result));
+      const value = decoded?.value?.value ?? decoded?.value;
+      if (value === undefined) {
+        throw new Error(`${assetConfig.vault}.convert-to-assets returned ${JSON.stringify(decoded).slice(0, 300)}`);
+      }
+      return BigInt(value);
     } catch (error) {
       // Same rationale as getUnderlyingFromShares: estimate only on 404.
       if (!isNotFoundError(error)) throw error;
