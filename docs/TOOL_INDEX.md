@@ -185,12 +185,12 @@ ALEX, Zest, Bitflow, Jingswap, yield hunter/dashboard, Tenero analytics.
 | `bitflow_get_keeper_contract` | Get or create a Bitflow Keeper contract for automated swaps. |
 | `bitflow_get_keeper_user` | Get Bitflow Keeper user info and orders. |
 | `bitflow_get_order` | Get details of a Bitflow Keeper order. |
-| `bitflow_get_quote` | Get a swap quote from Bitflow DEX. |
-| `bitflow_get_routes` | Get all possible swap routes between two tokens on Bitflow. |
-| `bitflow_get_swap_targets` | Get possible swap target tokens for a given input token on Bitflow. |
+| `bitflow_get_quote` | Get a swap quote from Bitflow's quote engine: expected output, minimum output after slippage, price impact, route, and the best route this server can execute. |
+| `bitflow_get_routes` | List every route Bitflow's quote engine finds for a swap amount, best first, with output, price impact and whether this server can execute it. |
+| `bitflow_get_swap_targets` | List the tokens a given token can be swapped into on Bitflow (quote engine /pairs). |
 | `bitflow_get_ticker` | Get market ticker data from Bitflow DEX. |
-| `bitflow_get_tokens` | Get all available tokens for swapping on Bitflow. |
-| `bitflow_swap` | Execute a token swap on Bitflow DEX. |
+| `bitflow_get_tokens` | List the tokens Bitflow's quote engine can swap (contract id, symbol, decimals). |
+| `bitflow_swap` | Swap tokens on Bitflow along the best executable route from its quote engine. |
 | `jingswap_cancel_cycle` | Cancel the current auction cycle if settlement has failed for too long. |
 | `jingswap_cancel_sbtc` | Cancel your sBTC deposit from the current Jingswap auction cycle and get a full refund. |
 | `jingswap_cancel_stx` | Cancel your token-B deposit (STX or USDCx depending on market) from the current Jingswap auction cycle and get a full refund. |

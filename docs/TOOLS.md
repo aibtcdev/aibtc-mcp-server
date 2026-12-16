@@ -403,14 +403,19 @@ All Zest tools accept asset symbols (e.g., 'stSTX', 'USDC') or full contract IDs
 
 ### DeFi - Bitflow DEX (Mainnet Only)
 
-Uses the official `@bitflowlabs/core-sdk` for swap operations. Bitflow is a DEX aggregator that routes trades across multiple liquidity sources for best prices.
+Tokens, swap targets, quotes, routes and swaps use Bitflow's quote engine v2 (`https://bff.bitflowapis.finance/api/quotes/v2`). The core SDK's legacy `/getAllRoutes` returns no routes for STX or sBTC. The keeper tools still use `@bitflowlabs/core-sdk`.
 
 **Environment Variables:**
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `BITFLOW_KEEPER_API_HOST` | Optional | Keeper API host (default: https://keeper.bitflowapis.finance) |
+| `BITFLOW_QUOTES_API_HOST` | Optional | Quote engine base URL (default: https://bff.bitflowapis.finance/api/quotes/v2) |
 
-All Bitflow endpoints are public; no API key is needed (500 requests/min per IP).
+All Bitflow endpoints are public; no API key is needed.
+
+Token arguments take a contract id, a symbol that names exactly one token (`STX`, `sBTC`), or a legacy id (`token-stx`). Symbols such as `aeUSDC` name more than one contract; pass the contract id from `bitflow_get_tokens` for those.
+
+`bitflow_swap` executes the best route Bitflow marks executable. The router call and post conditions come from `/quotes/v2/swap`; arguments are encoded against the router's on-chain ABI and signed in Deny mode. A DLMM route can abort with the router's `ERR_MINIMUM_RECEIVED` (`err u2003`) when the pool's active bin moves between quote and execution.
 
 **Contract Addresses:**
 | Network | Primary | XYK Pools |
@@ -425,7 +430,7 @@ All Bitflow endpoints are public; no API key is needed (500 requests/min per IP)
 - `bitflow_get_tokens` - List all available tokens for swapping
 - `bitflow_get_swap_targets` - Get possible swap destinations for a token
 - `bitflow_get_quote` - Get swap quote with expected output
-- `bitflow_get_routes` - Get all available swap routes between tokens
+- `bitflow_get_routes` - Get every route for a swap amount, with output, price impact and executability
 - `bitflow_swap` - Execute a token swap
 
 **Keeper (automated orders):**
@@ -451,7 +456,7 @@ All Bitflow tools accept an `amountUnit` parameter that controls how `amountIn` 
 | STX   | 6        | `1`         | `1000000`  |
 | sBTC  | 8        | `1`         | `100000000`|
 
-**Default is `"human"` (frontend-style).** Pass `amountUnit: "base"` only when you already have a raw integer from on-chain data.
+`amountUnit` is required. Human amounts are converted exactly; more decimal places than the token has is an error.
 
 ##### Human vs Base Examples
 
@@ -468,13 +473,13 @@ Get a quote for swapping 2 STX to sBTC:
 
 ```
 # Human units (default) — "2 STX"
-bitflow_get_quote(tokenX="token-stx", tokenY="token-sbtc", amountIn="2")
+bitflow_get_quote(tokenX="STX", tokenY="sBTC", amountIn="2", amountUnit="human")
 
 # Equivalent in base units — "2000000 micro-STX"
-bitflow_get_quote(tokenX="token-stx", tokenY="token-sbtc", amountIn="2000000", amountUnit="base")
+bitflow_get_quote(tokenX="STX", tokenY="sBTC", amountIn="2000000", amountUnit="base")
 ```
 
-Both calls produce the same quote. The server converts base to human internally.
+Both calls produce the same quote.
 
 ##### bitflow_swap Example
 
@@ -482,35 +487,13 @@ Swap 2 STX for sBTC:
 
 ```
 # Human units (default)
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2")
+bitflow_swap(tokenX="STX", tokenY="sBTC", amountIn="2", amountUnit="human")
 
 # Equivalent in base units
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2000000", amountUnit="base")
+bitflow_swap(tokenX="STX", tokenY="sBTC", amountIn="2000000", amountUnit="base")
 ```
 
-##### WARNING: Double-Scaling Error
-
-The most common mistake is passing a value that has already been scaled to base units while leaving `amountUnit` at the default `"human"`.
-
-**Wrong — double-scaled:**
-```
-# WRONG: "2000000" interpreted as 2,000,000 STX (human), which becomes
-# 2,000,000,000,000 micro-STX internally — 1 million times too large!
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2000000")
-```
-
-**Correct — either of these:**
-```
-# Option A: pass the human amount directly
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2")
-
-# Option B: pass base units with the flag
-bitflow_swap(tokenX="token-stx", tokenY="token-sbtc", amountIn="2000000", amountUnit="base")
-```
-
-**Rule of thumb:** If your number looks like a raw integer from a balance query or on-chain read, set `amountUnit: "base"`. If it looks like what a human would type (e.g. "2", "0.5"), use the default.
-
-**Bitflow attribution:** Every Bitflow swap through this MCP is tagged with the AIBTC provider address (`SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B`) via the SDK's `provider` Clarity arg on XYK swap-helper routes. This is intentionally not env-configurable — it's baked into the MCP's identity.
+**Bitflow attribution:** Every Bitflow swap through this MCP is tagged with the AIBTC provider address (`SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B`) via the quote engine's `provider` field, which fills the `provider` Clarity arg on XYK swap-helper routes. This is intentionally not env-configurable — it's baked into the MCP's identity.
 
 ### Pillar Smart Wallet
 

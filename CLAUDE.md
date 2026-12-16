@@ -87,7 +87,7 @@ aibtc-mcp-server MCP Server (src/index.ts)
 - `src/services/wallet-manager.ts` - Managed wallet creation, encryption, and session management
 - `src/services/alex.service.ts` - ALEX DEX integration (via alex-sdk)
 - `src/services/zest.service.ts` - Zest Protocol v2 integration
-- `src/services/bitflow.service.ts` - Bitflow DEX integration (via @bitflowlabs/core-sdk)
+- `src/services/bitflow.service.ts` / `bitflow-quotes.ts` - Bitflow DEX: tokens, quotes, routes and swaps via the quote engine v2 (`bff.bitflowapis.finance/api/quotes/v2`); keeper via @bitflowlabs/core-sdk
 - `src/services/mempool-api.ts` - mempool.space API client for Bitcoin UTXO, fee, and broadcast
 - `src/transactions/bitcoin-builder.ts` - Bitcoin transaction building and signing (P2WPKH)
 - `src/endpoints/registry.ts` - Static x402 endpoint entries for hosts without an OpenAPI spec (aibtc.com inbox)
@@ -243,7 +243,7 @@ The allowlist is re-enforced at `tools/call` time, so the model can't reach a to
 | OpenRouter | `openrouter_integration_guide`, `openrouter_models` | AI feature integration |
 | ALEX DEX | `alex_list_pools/get_swap_quote/swap/get_pool_info` | Mainnet only; `alex-sdk` |
 | Zest | `zest_list_assets/get_position/supply/withdraw/borrow/enable_collateral/repay` | Mainnet only; Zest v2 (`v0-4-market`), 6 assets |
-| Bitflow DEX | `bitflow_get_ticker/tokens/swap_targets/quote/routes/swap` + Keeper tools | Mainnet only; public endpoints, no API key; `BITFLOW_KEEPER_API_HOST` overrides the keeper host |
+| Bitflow DEX | `bitflow_get_ticker/tokens/swap_targets/quote/routes/swap` + Keeper tools | Mainnet only; public endpoints, no API key. Quotes and swaps use the quote engine v2 (the SDK's `/getAllRoutes` has no STX/sBTC routes); `BITFLOW_QUOTES_API_HOST` / `BITFLOW_KEEPER_API_HOST` override the hosts |
 | Pillar | `pillar_connect/disconnect/status/send/fund/supply/boost/unwind/auto_compound/position/create_wallet/add_admin/invite` | Browser handoff for passkey signing |
 | AIBTC News | `news_*` (17 tools) | **Deprecated** — the aibtc.news API is retired (410). Tools stay registered but only return a pointer to `legion_*` |
 | News Legion | `legion_status/list_stories/get_story/my_position` (read) + `legion_contribute/sponsor/propose_story/vote/conclude` + `legion_inscribe_story/inscribe_reveal` | **Stacks mainnet, real sBTC**, pinned by contract address — never follows global `NETWORK`. No veto, no quorum, no faucet. Proposals blocked until 21 members join (`u441`); a story also needs yes weight ≥ 20× its payout. `contribute`/`sponsor` meter the `SPEND_LIMIT_*` sats rail. Inscription is the exception: native L1 BTC on whatever `NETWORK` names, gated by `confirmMainnetSpend` |

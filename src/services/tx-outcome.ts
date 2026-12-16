@@ -14,6 +14,8 @@ import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 export const TX_OUTCOME_TIMEOUT_MS = 90_000;
 const TX_OUTCOME_POLL_MS = 3_000;
 
+const ABORTED_STATUSES = new Set(["abort_by_response", "abort_by_post_condition"]);
+
 const FAILED_STATUSES = new Set([
   "abort_by_response",
   "abort_by_post_condition",
@@ -28,6 +30,8 @@ export interface TxOutcome {
   status: string;
   block_height?: number;
   tx_result?: unknown;
+  /** The node's own reason for an aborted transaction, when it gives one. */
+  vm_error?: string | null;
 }
 
 /**
@@ -74,12 +78,21 @@ export async function confirmedTxResponse(
   const outcome = await waitForTxOutcome(txid);
   const explorerUrl = getExplorerTxUrl(txid, NETWORK);
 
-  if (FAILED_STATUSES.has(outcome.status)) {
+  if (ABORTED_STATUSES.has(outcome.status)) {
     return createErrorResponse(
       new Error(
         `Transaction ${txid} failed on-chain: ${outcome.status} ${resultRepr(outcome.tx_result)}` +
           (outcome.block_height ? ` (block ${outcome.block_height})` : "") +
+          (outcome.vm_error ? `. Node: ${outcome.vm_error}` : "") +
           `. The fee was spent; nothing else changed. ${explorerUrl}`
+      )
+    );
+  }
+
+  if (FAILED_STATUSES.has(outcome.status)) {
+    return createErrorResponse(
+      new Error(
+        `Transaction ${txid} was dropped from the mempool (${outcome.status}) and never mined, so no fee was charged. ${explorerUrl}`
       )
     );
   }

@@ -144,6 +144,9 @@ export interface Transaction {
     hex: string;
     repr: string;
   };
+  contract_call?: { contract_id: string; function_name: string };
+  /** The node's reason for an aborted transaction (v3 `vm_error`). */
+  vm_error?: string | null;
 }
 
 // ============================================================================
@@ -285,6 +288,7 @@ export interface V3TransactionDetail extends V3MempoolTransaction {
   post_condition_mode?: string;
   post_conditions?: unknown[];
   result?: { hex: string; repr: string };
+  vm_error?: string | null;
 }
 
 export function mapV3MempoolTransaction(v3: V3MempoolTransaction): MempoolTransaction {
@@ -327,6 +331,8 @@ export function mapV3TransactionDetail(v3: V3TransactionDetail): Transaction {
     // v3 only serves the canonical chain.
     canonical: v3.block ? true : undefined,
     tx_result: v3.result,
+    contract_call: v3.contract_call,
+    vm_error: v3.vm_error,
   };
 }
 
@@ -986,6 +992,7 @@ export class HiroApiService {
     status: string;
     block_height?: number;
     tx_result?: unknown;
+    vm_error?: string | null;
   }> {
     try {
       const tx = await this.getTransaction(txid);
@@ -993,6 +1000,7 @@ export class HiroApiService {
         status: tx.tx_status,
         block_height: tx.block_height,
         tx_result: tx.tx_result,
+        vm_error: tx.vm_error,
       };
     } catch (error) {
       if (error instanceof Error && error.message.includes("404")) {

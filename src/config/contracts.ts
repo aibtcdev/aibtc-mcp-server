@@ -269,10 +269,18 @@ export const BITFLOW_PUBLIC_API =
   process.env.BITFLOW_API_HOST || "https://api.bitflowapis.finance";
 
 /**
- * Stacks read-only node used by the SDK to compute quotes (reads pool reserves).
- * Bitflow's own `node.bitflowapis.finance` was hanging on `POST /v2/contracts/call-read`,
- * causing every quote to silently return null. Hiro's public node serves the same
- * standard Stacks API and is reliable.
+ * Bitflow quote engine v2 (tokens, pairs, quotes, swap parameters). The core
+ * SDK's legacy `/getAllRoutes` returns no routes for STX or sBTC; Bitflow's
+ * docs direct integrators to this engine. Public, no API key.
+ * Override with BITFLOW_QUOTES_API_HOST.
+ */
+export const BITFLOW_QUOTES_API =
+  process.env.BITFLOW_QUOTES_API_HOST || "https://bff.bitflowapis.finance/api/quotes/v2";
+
+/**
+ * Stacks read-only node handed to the core SDK (still used for the keeper and
+ * the legacy token list). Bitflow's own `node.bitflowapis.finance` hung on
+ * `POST /v2/contracts/call-read`; Hiro's public node serves the same API.
  */
 export const BITFLOW_READONLY_HOST = "https://api.hiro.so";
 

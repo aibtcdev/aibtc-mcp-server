@@ -85,7 +85,7 @@ async function fileExists(filePath: string): Promise<boolean> {
 export async function unlock(password?: string): Promise<void> {
   if (_store) return;
   const pw = password ?? process.env.ARC_CREDS_PASSWORD;
-  if (!pw) throw new Error("Password required: pass arg or set ARC_CREDS_PASSWORD");
+  if (!pw) throw new Error("Credential store is locked: set ARC_CREDS_PASSWORD in the MCP server's environment (the credentials_* tools take no password argument).");
 
   if (await fileExists(getStoreFile())) {
     _store = await load(pw);
