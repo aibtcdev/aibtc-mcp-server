@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
-import { getAlexDexService, getZestProtocolService } from "../services/defi.service.js";
+import { getAlexDexService } from "../services/alex.service.js";
+import { getZestProtocolService } from "../services/zest.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse } from "../utils/index.js";
 

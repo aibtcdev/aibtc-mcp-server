@@ -1,6 +1,7 @@
 import { ClarityValue, bufferCV, uintCV, stringUtf8CV, hexToCV, cvToJSON, tupleCV, principalCV, Pc } from "@stacks/transactions";
 import { asciiToBytes } from "@stacks/common";
-import { HiroApiService, getHiroApi, getBnsV2Api, BnsV2ApiService } from "./hiro-api.js";
+import { HiroApiService, getHiroApi } from "./hiro-api.js";
+import { getBnsV2Api, BnsV2ApiService } from "./bnsv2-api.js";
 import { getContracts, parseContractId, type Network } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
 import { createStxPostCondition, createNftSendPostCondition } from "../transactions/post-conditions.js";

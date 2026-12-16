@@ -169,6 +169,12 @@ export function parseContractId(contractId: string): { address: string; name: st
   return { address, name };
 }
 
+/** A contract ID as the `[address, name]` pair `contractPrincipalCV` takes. */
+export function parseContractIdTuple(contractId: string): [string, string] {
+  const { address, name } = parseContractId(contractId);
+  return [address, name];
+}
+
 /**
  * Fallback token contract IDs (used only when dynamic resolution fails)
  * Prefer using resolveTokenSymbol() which checks user balances first
