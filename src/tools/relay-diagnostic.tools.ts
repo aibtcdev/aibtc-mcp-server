@@ -74,7 +74,7 @@ To fill a gap in this wallet's own nonces, use nonce_fill_gap.`,
             message: "Wallet must be unlocked to resync the local nonce counter. Use wallet_unlock first.",
           });
         }
-        forceResyncNonce(walletAccount.address);
+        await forceResyncNonce(walletAccount.address);
         return createJsonResponse({
           action,
           success: true,
