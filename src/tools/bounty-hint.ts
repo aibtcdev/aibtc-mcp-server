@@ -37,7 +37,6 @@ export const SPEND_TOOLS: ReadonlySet<string> = new Set([
   "extend_stacking",
   // Zest lending
   "zest_supply",
-  "zest_borrow",
   "zest_repay",
   // Pillar smart wallet (browser-handoff)
   "pillar_supply",

@@ -32,17 +32,8 @@ const PROGRAM_ENDED = {
   successor: "Bitcoin Staking (PoX-5)",
   successorDocs: "https://docs.stacks.co/learn/bitcoin-staking",
   note:
-    "Dual Stacking has ended. Enrollment and opt-out are closed; use dual_stacking_get_rewards to read past cycle rewards.",
+    "Dual Stacking has ended; use dual_stacking_get_rewards to read past cycle rewards.",
 } as const;
-
-/** Refusal for the write tools: nothing is signed or sent. */
-function programEndedError(action: "enroll" | "opt-out"): Error {
-  return new Error(
-    `Dual Stacking has ended (Bitcoin block 966,350, ${PROGRAM_ENDED.endedOn}), so ${action} is no longer offered ` +
-      `and nothing was sent. Past cycle rewards can still be read with dual_stacking_get_rewards. ` +
-      `See ${PROGRAM_ENDED.docs}. For BTC yield today see ${PROGRAM_ENDED.successorDocs}.`
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -248,28 +239,5 @@ Note: Dual Stacking is only available on mainnet.`,
         return createErrorResponse(error);
       }
     }
-  );
-
-  // ==========================================================================
-  // dual_stacking_enroll / dual_stacking_opt_out — closed
-  // ==========================================================================
-
-  // Kept registered so an agent that still calls them is told why. They never sign or send.
-  server.registerTool(
-    "dual_stacking_enroll",
-    {
-      description: `ENDED PROGRAM: Dual Stacking ended at Bitcoin block 966,350 (2026-09-10). Enrollment is closed; this tool sends nothing and only returns that notice. For BTC yield see Bitcoin Staking (PoX-5): list_stacking_signers, stack_stx.`,
-      inputSchema: z.object({}),
-    },
-    async () => createErrorResponse(programEndedError("enroll"))
-  );
-
-  server.registerTool(
-    "dual_stacking_opt_out",
-    {
-      description: `ENDED PROGRAM: Dual Stacking ended at Bitcoin block 966,350 (2026-09-10). There is nothing to opt out of; this tool sends nothing and only returns that notice.`,
-      inputSchema: z.object({}),
-    },
-    async () => createErrorResponse(programEndedError("opt-out"))
   );
 }

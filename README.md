@@ -482,7 +482,6 @@ Zest v2. Supports 6 assets: wSTX, sBTC, stSTX, USDC, USDH, stSTXbtc
 | `zest_get_position` | Get user's supply/borrow position |
 | `zest_supply` | Supply assets to earn interest |
 | `zest_withdraw` | Withdraw supplied assets |
-| `zest_borrow` | Retired (needs a Pyth Pro price update); returns an error |
 | `zest_enable_collateral` | Register zTokens deposited straight into a vault as collateral |
 | `zest_repay` | Repay borrowed assets |
 

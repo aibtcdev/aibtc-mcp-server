@@ -394,7 +394,6 @@ Tools:
 - `zest_get_position` - Get user's lending position (supplied/borrowed amounts)
 - `zest_supply` - Supply assets to earn interest
 - `zest_withdraw` - Withdraw supplied assets
-- `zest_borrow` - **Retired**: borrowing needs a signed Pyth Pro (Lazer) price update this server does not provide; returns an error
 - `zest_enable_collateral` - Register zTokens deposited straight into a vault as collateral (`zest_supply` already does this)
 - `zest_repay` - Repay borrowed assets
 

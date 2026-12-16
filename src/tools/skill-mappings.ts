@@ -77,8 +77,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   // dual-stacking skill — sBTC Dual Stacking yield protocol
   dual_stacking_status: "dual-stacking",
   dual_stacking_get_rewards: "dual-stacking",
-  dual_stacking_enroll: "dual-stacking",
-  dual_stacking_opt_out: "dual-stacking",
 
   // bns skill — Bitcoin Name System operations
   lookup_bns_name: "bns",
@@ -123,7 +121,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   zest_get_position: "defi",
   zest_supply: "defi",
   zest_withdraw: "defi",
-  zest_borrow: "defi",
   zest_repay: "defi",
 
   // styx skill — BTC→sBTC conversion via Styx protocol
