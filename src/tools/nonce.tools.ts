@@ -26,6 +26,7 @@ import {
   broadcastTransaction,
 } from "@stacks/transactions";
 import { getStacksNetwork, getExplorerTxUrl } from "../config/networks.js";
+import { nodeBroadcastClient } from "../transactions/builder.js";
 import { resolveDefaultFee } from "../utils/fee.js";
 import { getSpendLimiter, SpendLimitError } from "../services/spend-limiter.js";
 import { SPONSOR_ADDRESSES } from "../utils/relay-health.js";
@@ -120,6 +121,7 @@ async function broadcastGapFill(
   const broadcastResponse = await broadcastTransaction({
     transaction,
     network: networkName,
+    client: nodeBroadcastClient,
   });
 
   if ("error" in broadcastResponse) {
@@ -876,6 +878,7 @@ Returns:
                 const rbfBroadcast = await broadcastTransaction({
                   transaction: rbfTx,
                   network: getStacksNetwork(NETWORK),
+                  client: nodeBroadcastClient,
                 });
 
                 if ("error" in rbfBroadcast) {
