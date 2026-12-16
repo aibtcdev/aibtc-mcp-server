@@ -204,19 +204,25 @@ export class SbtcService {
    * Extract withdrawal request id from initiate-withdrawal transaction result.
    * Returns null if tx is still pending or result is unavailable.
    */
+  /**
+   * The request id a confirmed `initiate-withdrawal-request` returned as `(ok uint)`.
+   * Null while the transaction is still pending; an error when it failed or returned
+   * anything else.
+   */
   async getWithdrawalRequestIdFromTx(txid: string): Promise<number | null> {
     const tx = await this.hiro.getTransaction(txid);
-    if (!tx.tx_result?.hex) {
+    if (tx.tx_status === "pending") {
       return null;
     }
-
+    const repr = tx.tx_result?.repr ?? "no result";
+    if (tx.tx_status !== "success" || !tx.tx_result?.hex) {
+      throw new Error(`Withdrawal transaction ${txid} is ${tx.tx_status}: ${repr}`);
+    }
     const decoded = cvToJSON(hexToCV(tx.tx_result.hex));
     if (!decoded.success || decoded.value?.type !== "uint") {
-      return null;
+      throw new Error(`Withdrawal transaction ${txid} returned ${repr}, not (ok uint)`);
     }
-
-    const requestId = Number(decoded.value.value);
-    return Number.isSafeInteger(requestId) ? requestId : null;
+    return Number(decoded.value.value);
   }
 
   /**

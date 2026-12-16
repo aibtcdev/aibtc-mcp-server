@@ -477,7 +477,7 @@ export class BitflowService {
     actionType: string;
     fundingTokens: Record<string, string>;
     actionAmount: string;
-    minReceived?: { amount: string; autoAdjust: boolean };
+    minReceived: { amount: string; autoAdjust: boolean };
     account: Account;
   }): Promise<{ orderId: string; status: string }> {
     this.ensureMainnet();
@@ -496,7 +496,7 @@ export class BitflowService {
         contractIdentifier: params.contractIdentifier,
         bitcoinAddress: "",
         actionAmount: params.actionAmount,
-        minReceived: params.minReceived || { amount: "", autoAdjust: false },
+        minReceived: params.minReceived,
         feeRecipient: "",
         tokenOrder: [],
         actionType: params.actionType,

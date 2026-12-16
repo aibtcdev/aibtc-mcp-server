@@ -1,4 +1,4 @@
-import { confirmedTxResponse } from "../services/tx-outcome.js";
+import { confirmedTxResponse, waitForTxOutcome } from "../services/tx-outcome.js";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, NETWORK } from "../services/x402.service.js";
@@ -90,14 +90,7 @@ Example: To send 0.001 sBTC, use amount "100000" (satoshis).`,
       sponsored
     );
 
-    let requestId: number | null = null;
-    try {
-      requestId = await sbtcService.getWithdrawalRequestIdFromTx(result.txid);
-    } catch {
-      requestId = null;
-    }
-
-    return { result, recipientTuple, requestId };
+    return { result, recipientTuple };
   }
 
   const withdrawalInputSchema = z.object({
@@ -135,9 +128,15 @@ Signers later process the request and send BTC on L1.`,
     },
     async ({ amount, btcRecipientAddress, maxFee, fee, sponsored }) => {
       try {
-        const { result, recipientTuple, requestId } = await executeWithdrawal({
+        const { result, recipientTuple } = await executeWithdrawal({
           amount, btcRecipientAddress, maxFee, fee, sponsored,
         });
+        // The request id is the call's (ok uint) result, so it exists only once mined.
+        const outcome = await waitForTxOutcome(result.txid);
+        const requestId =
+          outcome.status === "success"
+            ? await getSbtcService(NETWORK).getWithdrawalRequestIdFromTx(result.txid)
+            : null;
 
         return await confirmedTxResponse(result.txid, {
           requestId,
@@ -184,8 +183,7 @@ Signers later process the request and send BTC on L1.`,
           txid,
           requestId: null,
           status: "pending_tx",
-          message:
-            "Could not resolve requestId from tx yet. The transaction may still be pending or unindexed.",
+          message: "The withdrawal transaction is still pending, so it has no request id yet.",
           network: NETWORK,
           explorerUrl: getExplorerTxUrl(txid, NETWORK),
         });

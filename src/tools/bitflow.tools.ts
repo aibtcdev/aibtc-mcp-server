@@ -465,8 +465,8 @@ Note: Bitflow is only available on mainnet.`,
         actionAmount: z.string().describe("Amount for the action"),
         minReceivedAmount: z
           .string()
-          .optional()
-          .describe("Minimum amount to receive (slippage protection)"),
+          .refine((v) => isDigits(v) && BigInt(v) > 0n, "minReceivedAmount must be a positive whole number of base units")
+          .describe("Minimum amount to receive, in the output token's base units (slippage protection; the Keeper requires it)"),
         autoAdjust: z
           .boolean()
           .optional()
@@ -492,9 +492,7 @@ Note: Bitflow is only available on mainnet.`,
           actionType,
           fundingTokens,
           actionAmount,
-          minReceived: minReceivedAmount
-            ? { amount: minReceivedAmount, autoAdjust: autoAdjust ?? true }
-            : undefined,
+          minReceived: { amount: minReceivedAmount, autoAdjust: autoAdjust ?? true },
           account,
         });
 
