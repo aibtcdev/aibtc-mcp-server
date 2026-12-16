@@ -152,7 +152,7 @@ The server's instructions list the groups that are off, so the agent can tell yo
 
 If you prefer to configure manually, add the following to your client's config file. The `-y` flag stops npx from prompting for confirmation.
 
-**Claude Code / Claude Desktop / Cursor / Windsurf / Gemini CLI / Antigravity** — `mcpServers` JSON (for Antigravity workspace scope, use `.agents/mcp_config.json`; include `AIBTC_TOOLS: "core"` to load the 31-tool core instead of all 330+ tools):
+**Claude Code / Claude Desktop / Cursor / Windsurf / Gemini CLI / Antigravity** — `mcpServers` JSON (for Antigravity workspace scope, use `.agents/mcp_config.json`; include `AIBTC_TOOLS: "core"` to load the 31-tool core instead of all 298 tools):
 
 ```json
 {
