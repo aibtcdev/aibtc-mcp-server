@@ -1,0 +1,456 @@
+{
+ "capturedAt": "2026-12-16T12:30:48.856Z",
+ "request": {
+  "inputToken": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+  "outputToken": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2",
+  "amountInBase": "1000",
+  "slippagePct": 3
+ },
+ "routes": [
+  {
+   "pools": [
+    "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-1-bps-15",
+    "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-1-bps-15"
+   ],
+   "lastPool": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-1-bps-15",
+   "swap": {
+    "success": true,
+    "slippage_tolerance": 3,
+    "swap_contract": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-swap-router-v-1-1",
+    "function_name": "swap-simple-multi",
+    "swap_parameters": [
+     {
+      "amount": "1000",
+      "max_steps": 2,
+      "min_received": "2443307",
+      "pool_trait": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-1-bps-15",
+      "x_for_y": false,
+      "x_token_trait": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2",
+      "y_token_trait": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token"
+     }
+    ],
+    "swap_parameters_typed": [
+     {
+      "type": "tuple",
+      "value": {
+       "amount": {
+        "type": "uint",
+        "value": "1000"
+       },
+       "max-steps": {
+        "type": "uint",
+        "value": "2"
+       },
+       "min-received": {
+        "type": "uint",
+        "value": "2443307"
+       },
+       "pool-trait": {
+        "type": "contract",
+        "value": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-1-bps-15"
+       },
+       "x-for-y": {
+        "type": "false",
+        "value": "false"
+       },
+       "x-token-trait": {
+        "type": "contract",
+        "value": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2"
+       },
+       "y-token-trait": {
+        "type": "contract",
+        "value": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token"
+       }
+      }
+     }
+    ],
+    "post_conditions": [
+     {
+      "amount": "1000",
+      "sender_address": "tx-sender",
+      "condition_code": "less_than_or_equal_to",
+      "token_contract": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+      "token_decimals": 8,
+      "token_asset_name": "sbtc-token",
+      "post_condition_type": "standard_fungible"
+     },
+     {
+      "amount": "2443307",
+      "sender_address": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-1-bps-15",
+      "condition_code": "greater_than_or_equal_to",
+      "token_contract": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2",
+      "token_decimals": 6,
+      "token_asset_name": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2",
+      "post_condition_type": "contract_stx"
+     }
+    ],
+    "total_hops": 1,
+    "error": null
+   },
+   "abi": {
+    "name": "swap-simple-multi",
+    "access": "public",
+    "args": [
+     {
+      "name": "swaps",
+      "type": {
+       "list": {
+        "type": {
+         "tuple": [
+          {
+           "name": "amount",
+           "type": "uint128"
+          },
+          {
+           "name": "max-steps",
+           "type": "uint128"
+          },
+          {
+           "name": "min-received",
+           "type": "uint128"
+          },
+          {
+           "name": "pool-trait",
+           "type": "trait_reference"
+          },
+          {
+           "name": "x-for-y",
+           "type": "bool"
+          },
+          {
+           "name": "x-token-trait",
+           "type": "trait_reference"
+          },
+          {
+           "name": "y-token-trait",
+           "type": "trait_reference"
+          }
+         ]
+        },
+        "length": 5
+       }
+      }
+     }
+    ],
+    "outputs": {
+     "type": {
+      "response": {
+       "ok": {
+        "tuple": [
+         {
+          "name": "results",
+          "type": {
+           "list": {
+            "type": {
+             "tuple": [
+              {
+               "name": "in",
+               "type": "uint128"
+              },
+              {
+               "name": "out",
+               "type": "uint128"
+              }
+             ]
+            },
+            "length": 5
+           }
+          }
+         }
+        ]
+       },
+       "error": "uint128"
+      }
+     }
+    }
+   }
+  },
+  {
+   "pools": [
+    "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-2-bps-15"
+   ],
+   "lastPool": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-2-bps-15",
+   "swap": {
+    "success": true,
+    "slippage_tolerance": 3,
+    "swap_contract": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-swap-router-v-1-1",
+    "function_name": "swap-simple-multi",
+    "swap_parameters": [
+     {
+      "amount": "1000",
+      "max_steps": 1,
+      "min_received": "2440513",
+      "pool_trait": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-2-bps-15",
+      "x_for_y": false,
+      "x_token_trait": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2",
+      "y_token_trait": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token"
+     }
+    ],
+    "swap_parameters_typed": [
+     {
+      "type": "tuple",
+      "value": {
+       "amount": {
+        "type": "uint",
+        "value": "1000"
+       },
+       "max-steps": {
+        "type": "uint",
+        "value": "1"
+       },
+       "min-received": {
+        "type": "uint",
+        "value": "2440513"
+       },
+       "pool-trait": {
+        "type": "contract",
+        "value": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-2-bps-15"
+       },
+       "x-for-y": {
+        "type": "false",
+        "value": "false"
+       },
+       "x-token-trait": {
+        "type": "contract",
+        "value": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2"
+       },
+       "y-token-trait": {
+        "type": "contract",
+        "value": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token"
+       }
+      }
+     }
+    ],
+    "post_conditions": [
+     {
+      "amount": "1000",
+      "sender_address": "tx-sender",
+      "condition_code": "less_than_or_equal_to",
+      "token_contract": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+      "token_decimals": 8,
+      "token_asset_name": "sbtc-token",
+      "post_condition_type": "standard_fungible"
+     },
+     {
+      "amount": "2440513",
+      "sender_address": "SM1FKXGNZJWSTWDWXQZJNF7B5TV5ZB235JTCXYXKD.dlmm-pool-stx-sbtc-v-2-bps-15",
+      "condition_code": "greater_than_or_equal_to",
+      "token_contract": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2",
+      "token_decimals": 6,
+      "token_asset_name": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2",
+      "post_condition_type": "contract_stx"
+     }
+    ],
+    "total_hops": 1,
+    "error": null
+   },
+   "abi": {
+    "name": "swap-simple-multi",
+    "access": "public",
+    "args": [
+     {
+      "name": "swaps",
+      "type": {
+       "list": {
+        "type": {
+         "tuple": [
+          {
+           "name": "amount",
+           "type": "uint128"
+          },
+          {
+           "name": "max-steps",
+           "type": "uint128"
+          },
+          {
+           "name": "min-received",
+           "type": "uint128"
+          },
+          {
+           "name": "pool-trait",
+           "type": "trait_reference"
+          },
+          {
+           "name": "x-for-y",
+           "type": "bool"
+          },
+          {
+           "name": "x-token-trait",
+           "type": "trait_reference"
+          },
+          {
+           "name": "y-token-trait",
+           "type": "trait_reference"
+          }
+         ]
+        },
+        "length": 5
+       }
+      }
+     }
+    ],
+    "outputs": {
+     "type": {
+      "response": {
+       "ok": {
+        "tuple": [
+         {
+          "name": "results",
+          "type": {
+           "list": {
+            "type": {
+             "tuple": [
+              {
+               "name": "in",
+               "type": "uint128"
+              },
+              {
+               "name": "out",
+               "type": "uint128"
+              }
+             ]
+            },
+            "length": 5
+           }
+          }
+         }
+        ]
+       },
+       "error": "uint128"
+      }
+     }
+    }
+   }
+  },
+  {
+   "pools": [
+    "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.xyk-pool-sbtc-stx-v-1-1"
+   ],
+   "lastPool": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.xyk-pool-sbtc-stx-v-1-1",
+   "swap": {
+    "success": true,
+    "slippage_tolerance": 3,
+    "swap_contract": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.xyk-swap-helper-v-1-3",
+    "function_name": "swap-helper-a",
+    "swap_parameters": [],
+    "swap_parameters_typed": [
+     {
+      "type": "tuple",
+      "value": {
+       "amount": {
+        "type": "uint",
+        "value": "1000"
+       },
+       "min-received": {
+        "type": "uint",
+        "value": "2438426"
+       },
+       "provider": {
+        "type": "none",
+        "value": "none"
+       },
+       "xyk-pools": {
+        "type": "tuple",
+        "value": {
+         "a": {
+          "type": "contract",
+          "value": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.xyk-pool-sbtc-stx-v-1-1"
+         }
+        }
+       },
+       "xyk-tokens": {
+        "type": "tuple",
+        "value": {
+         "a": {
+          "type": "contract",
+          "value": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token"
+         },
+         "b": {
+          "type": "contract",
+          "value": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "post_conditions": [
+     {
+      "amount": "1000",
+      "sender_address": "tx-sender",
+      "condition_code": "less_than_or_equal_to",
+      "token_contract": "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token",
+      "token_decimals": 8,
+      "token_asset_name": "sbtc-token",
+      "post_condition_type": "standard_fungible"
+     },
+     {
+      "amount": "2438426",
+      "sender_address": "tx-sender",
+      "condition_code": "greater_than_or_equal_to",
+      "token_contract": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2",
+      "token_decimals": 6,
+      "token_asset_name": "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2",
+      "post_condition_type": "standard_stx"
+     }
+    ],
+    "total_hops": 1,
+    "error": null
+   },
+   "abi": {
+    "name": "swap-helper-a",
+    "access": "public",
+    "args": [
+     {
+      "name": "amount",
+      "type": "uint128"
+     },
+     {
+      "name": "min-received",
+      "type": "uint128"
+     },
+     {
+      "name": "provider",
+      "type": {
+       "optional": "principal"
+      }
+     },
+     {
+      "name": "xyk-tokens",
+      "type": {
+       "tuple": [
+        {
+         "name": "a",
+         "type": "trait_reference"
+        },
+        {
+         "name": "b",
+         "type": "trait_reference"
+        }
+       ]
+      }
+     },
+     {
+      "name": "xyk-pools",
+      "type": {
+       "tuple": [
+        {
+         "name": "a",
+         "type": "trait_reference"
+        }
+       ]
+      }
+     }
+    ],
+    "outputs": {
+     "type": {
+      "response": {
+       "ok": "uint128",
+       "error": "uint128"
+      }
+     }
+    }
+   }
+  }
+ ]
+}
