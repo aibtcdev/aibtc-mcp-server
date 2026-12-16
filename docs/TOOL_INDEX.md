@@ -430,7 +430,7 @@ At Stake market.
 | `atstake_market_status` | The El Salvador PoX-5 prediction market as it stands right now: the claim, whether it still trades, how much sBTC is escrowed, and how far the close height is. |
 | `atstake_merge_complete_set` | Hand back a matched pair of shares and take the sBTC out: burns `sats` BONDED and `sats` IDLE, returns `sats` sBTC. |
 | `atstake_mint_complete_set` | Spend sBTC to mint a matched pair: each sat buys 1 BONDED (yes) share AND 1 IDLE (no) share. |
-| `atstake_place_bid` | Escrow sBTC in a resting bid to buy one side below par. |
+| `atstake_place_bid` | Escrow sBTC in a resting bid to buy one side at or below par. |
 | `atstake_position` | Share balances for an address, and what they are worth under each outcome. |
 | `atstake_redeem` | Cash a resolved position: the winning side pays 1 sat per share, the losing side pays nothing, and BOTH are burned. |
 | `atstake_resolve_idle` | Settle the market NO, permissionlessly, once the close height has passed. |
