@@ -360,7 +360,8 @@ export class BitflowService {
     init: RequestInit = {}
   ): Promise<T> {
     const config = getBitflowConfig();
-    const url = `${config.keeperApiHost.replace(/\/$/, "")}${path}`;
+    const host = config.keeperApiHost.endsWith("/") ? config.keeperApiHost.slice(0, -1) : config.keeperApiHost;
+    const url = `${host}${path}`;
     const headers: Record<string, string> = {
       Accept: "application/json",
       "Content-Type": "application/json",

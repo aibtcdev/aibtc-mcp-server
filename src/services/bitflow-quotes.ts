@@ -232,18 +232,30 @@ export async function getSwapParams(
   return params;
 }
 
+/** True when `s` is one or more ASCII digits. */
+export function isDigits(s: string): boolean {
+  if (s.length === 0) return false;
+  for (const ch of s) {
+    if (ch < "0" || ch > "9") return false;
+  }
+  return true;
+}
+
 /**
  * Convert a decimal amount string to base units without floating point.
  * Rejects more fractional digits than the token has.
  */
 export function toBaseUnits(amount: string, decimals: number, symbol: string): string {
-  const m = /^(\d+)(?:\.(\d+))?$/.exec(amount.trim());
-  if (!m) throw new Error(`amountIn '${amount}' is not a positive decimal number`);
-  const frac = m[2] ?? "";
+  const parts = amount.trim().split(".");
+  const whole = parts[0];
+  const frac = parts[1] ?? "";
+  if (parts.length > 2 || !isDigits(whole) || (parts.length === 2 && !isDigits(frac))) {
+    throw new Error(`amountIn '${amount}' is not a positive decimal number`);
+  }
   if (frac.length > decimals) {
     throw new Error(`amountIn '${amount}' has ${frac.length} decimal places; ${symbol} has ${decimals}`);
   }
-  const base = BigInt(m[1] + frac.padEnd(decimals, "0"));
+  const base = BigInt(whole + frac.padEnd(decimals, "0"));
   if (base <= 0n) throw new Error(`amountIn '${amount}' must be greater than 0`);
   return base.toString();
 }
@@ -252,7 +264,8 @@ export function fromBaseUnits(base: string, decimals: number): string {
   const s = BigInt(base).toString().padStart(decimals + 1, "0");
   if (decimals === 0) return s;
   const whole = s.slice(0, s.length - decimals);
-  const frac = s.slice(s.length - decimals).replace(/0+$/, "");
+  let frac = s.slice(s.length - decimals);
+  while (frac.endsWith("0")) frac = frac.slice(0, -1);
   return frac ? `${whole}.${frac}` : whole;
 }
 

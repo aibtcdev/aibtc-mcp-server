@@ -6,6 +6,7 @@ import { getBitflowService, type BitflowService } from "../services/bitflow.serv
 import {
   fromBaseUnits,
   toBaseUnits,
+  isDigits,
   type BitflowV2Route,
   type BitflowV2Token,
 } from "../services/bitflow-quotes.js";
@@ -32,10 +33,11 @@ async function resolveSwapInputs(
   ]);
   let amountInBase: string;
   if (amountUnit === "base") {
-    if (!/^[1-9]\d*$/.test(amountIn.trim())) {
+    const trimmed = amountIn.trim();
+    if (!isDigits(trimmed) || BigInt(trimmed) === 0n) {
       throw new Error("amountIn must be a positive integer when amountUnit='base'");
     }
-    amountInBase = amountIn.trim();
+    amountInBase = BigInt(trimmed).toString();
   } else {
     amountInBase = toBaseUnits(amountIn, x.decimals, x.symbol);
   }
