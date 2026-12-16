@@ -102,13 +102,13 @@ describe("PSBT tools", () => {
     mockBroadcastTransaction.mockResolvedValue("ff".repeat(32));
   });
 
-  it("decodes a finalized PSBT via psbt_decode and rejects unsigned or empty payloads", async () => {
+  it("decodes unsigned and finalized PSBTs via psbt_decode and rejects empty payloads", async () => {
     const tools = setupPsbtTools();
     const unsignedPsbt = buildUnsignedBuyerPsbt();
 
     const unsignedRes = await tools.get("psbt_decode")!({ psbtBase64: unsignedPsbt });
-    expect(unsignedRes.isError).toBe(true);
-    expect(unsignedRes.content[0].text).toContain("not finalized");
+    expect(unsignedRes.isError, unsignedRes.content[0].text).toBeFalsy();
+    expect(JSON.parse(unsignedRes.content[0].text)).toMatchObject({ isFinal: false, vsize: null });
 
     const signed = await tools.get("psbt_sign")!({
       psbtBase64: unsignedPsbt,
