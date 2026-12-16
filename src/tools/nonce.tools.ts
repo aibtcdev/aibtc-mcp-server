@@ -195,8 +195,7 @@ Returns:
         const [localState, nonceInfo] = await Promise.all([
           getAddressState(address),
           getHiroApi(NETWORK)
-            .getNonceInfo(address)
-            .catch(() => null),
+            .getNonceInfo(address),
         ]);
 
         const issues: string[] = [];
@@ -233,21 +232,13 @@ Returns:
         }
 
         // Build chain status
-        const chain = nonceInfo
-          ? {
-              possibleNextNonce: nonceInfo.possible_next_nonce,
-              lastExecutedNonce: nonceInfo.last_executed_tx_nonce,
-              lastMempoolNonce: nonceInfo.last_mempool_tx_nonce,
-              missingNonces: nonceInfo.detected_missing_nonces ?? [],
-              mempoolNonces: nonceInfo.detected_mempool_nonces ?? [],
-            }
-          : null;
-
-        if (!chain) {
-          issues.push(
-            "Could not fetch chain nonce info from Hiro API. The API may be temporarily unavailable."
-          );
-        }
+        const chain = {
+          possibleNextNonce: nonceInfo.possible_next_nonce,
+          lastExecutedNonce: nonceInfo.last_executed_tx_nonce,
+          lastMempoolNonce: nonceInfo.last_mempool_tx_nonce,
+          missingNonces: nonceInfo.detected_missing_nonces ?? [],
+          mempoolNonces: nonceInfo.detected_mempool_nonces ?? [],
+        };
 
         // Cross-check local vs chain
         if (localState && chain) {
@@ -458,9 +449,8 @@ Returns structured JSON with pendingSlots, sponsorMissingNonces, and summary cou
           // Fetch sponsor mempool txs and nonce gaps in parallel
           const [sponsorMempoolResult, sponsorNonceInfo] = await Promise.all([
             hiroApi
-              .getMempoolTransactions({ sender_address: sponsorAddress, limit: 200 })
-              .catch(() => null),
-            hiroApi.getNonceInfo(sponsorAddress).catch(() => null),
+              .getMempoolTransactions({ sender_address: sponsorAddress, limit: 200 }),
+            hiroApi.getNonceInfo(sponsorAddress),
           ]);
 
           if (sponsorMempoolResult) {
@@ -706,8 +696,7 @@ Returns:
           if (bumpHead && chainHeadNonce !== undefined) {
             // Find the chain head tx to inspect its type
             const mempoolResult = await getHiroApi(NETWORK)
-              .getMempoolTransactions({ sender_address: address, limit: 50 })
-              .catch(() => null);
+              .getMempoolTransactions({ sender_address: address, limit: 50 });
 
             const headTx = mempoolResult?.results.find((tx) => tx.nonce === chainHeadNonce);
 
@@ -728,8 +717,7 @@ Returns:
             } else {
               // Fetch the full tx for tx_type
               const fullTx = await getHiroApi(NETWORK)
-                .getTransaction(headTx.tx_id)
-                .catch(() => null);
+                .getTransaction(headTx.tx_id);
               if (fullTx?.tx_type === "token_transfer") {
                 const bump = rbfFee(headTx.fee_rate, feeMultiplier ?? 1.5);
                 if ("error" in bump) {
@@ -818,8 +806,7 @@ Returns:
         // RBF bump chain head
         if (bumpHead && chainHeadNonce !== undefined && !spendLimitStop) {
           const mempoolResult = await getHiroApi(NETWORK)
-            .getMempoolTransactions({ sender_address: address, limit: 50 })
-            .catch(() => null);
+            .getMempoolTransactions({ sender_address: address, limit: 50 });
 
           const headTx = mempoolResult?.results.find(
             (tx) => tx.nonce === chainHeadNonce
@@ -841,8 +828,7 @@ Returns:
             });
           } else {
             const fullTx = await getHiroApi(NETWORK)
-              .getTransaction(headTx.tx_id)
-              .catch(() => null);
+              .getTransaction(headTx.tx_id);
 
             if (fullTx?.tx_type === "token_transfer") {
               try {
