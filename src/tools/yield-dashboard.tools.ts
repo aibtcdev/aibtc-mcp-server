@@ -2,7 +2,7 @@
  * Yield Dashboard MCP tools
  *
  * Read-only cross-protocol DeFi yield aggregation across Zest Protocol,
- * ALEX DEX, Bitflow, and STX Stacking. Mainnet-only.
+ * ALEX DEX and STX Stacking. Mainnet-only.
  *
  * Tools:
  * - yield_dashboard_overview      — Portfolio summary: total value, weighted APY, per-protocol breakdown
@@ -48,6 +48,7 @@ const ALEX_TOKEN_X_NAME = "token-wstx-v2";
 const ALEX_TOKEN_Y_ADDRESS = "SP2XD7417HGPRTREMKF748VNEQPDRR0RMANB7X1NK";
 const ALEX_TOKEN_Y_NAME = "token-abtc";
 const ALEX_FACTOR = 100_000_000;
+const ALEX_LP_TOKEN_ID = `${ALEX_CONTRACT}.token-amm-pool-v2-01`;
 
 // Mainnet Hiro API base URL (direct — not network-switched, this skill is mainnet-only)
 
@@ -162,7 +163,15 @@ async function readZestPosition(walletAddress: string | null): Promise<ProtocolP
   return pos;
 }
 
-async function readAlexPosition(_walletAddress: string): Promise<ProtocolPosition> {
+/**
+ * The wallet's aBTC/STX LP in ALEX AMM v2 (amm-pool-v2-01, factor 1e8: a
+ * constant-product pool). LP units are the semi-fungible token
+ * token-amm-pool-v2-01 under the pool's id. Both sides of a constant-product
+ * pool are worth the same at the pool's own price, so the share's value in
+ * aBTC (8 decimals: sats) is 2 × lp × balance-y / total-supply. `null` reads
+ * the pool only (rates, no wallet).
+ */
+async function readAlexPosition(walletAddress: string | null): Promise<ProtocolPosition> {
   const pos: ProtocolPosition = {
     protocol: "ALEX DEX",
     asset: "aBTC/STX LP",
@@ -185,46 +194,44 @@ async function readAlexPosition(_walletAddress: string): Promise<ProtocolPositio
       ],
       ALEX_CONTRACT
     );
-
     if (!res.okay || !res.result) {
       throw new Error(`${ALEX_CONTRACT_ID}.get-pool-details failed: ${res.cause}`);
     }
-    {
-      const pool = decodeTuple(res.result);
-      const balX = uintField(pool, "balance-x");
-      const balY = uintField(pool, "balance-y");
-      const totalSupply = uintField(pool, "total-supply");
-      pos.details.poolBalanceX = balX.toString();
-      pos.details.poolBalanceY = balY.toString();
-      pos.details.poolTotalSupply = totalSupply.toString();
-      pos.details.apySource = "unavailable: no live APY source for ALEX AMM v2";
-      pos.details.note =
-        "ALEX AMM v2 does not expose user LP positions via read-only calls. " +
-        `Pool total supply: ${totalSupply.toString()} units. ` +
-        `Pool aBTC balance: ${Number(balY).toLocaleString()} (ALEX fixed-point). ` +
-        "valueSats requires on-chain user position tracking not yet available.";
+    const pool = decodeTuple(res.result);
+    const poolId = uintField(pool, "pool-id");
+    const balY = uintField(pool, "balance-y");
+    const totalSupply = uintField(pool, "total-supply");
+    pos.details.poolId = poolId.toString();
+    pos.details.poolBalanceX = uintField(pool, "balance-x").toString();
+    pos.details.poolBalanceY = balY.toString();
+    pos.details.poolTotalSupply = totalSupply.toString();
+    pos.details.apySource = "unavailable: no live APY source for ALEX AMM v2";
+
+    if (walletAddress) {
+      const lpRead = await hiro.callReadOnlyFunction(
+        ALEX_LP_TOKEN_ID,
+        "get-balance",
+        [uintCV(poolId), principalCV(walletAddress)],
+        walletAddress
+      );
+      if (!lpRead.okay || !lpRead.result) {
+        throw new Error(`${ALEX_LP_TOKEN_ID}.get-balance failed: ${lpRead.cause}`);
+      }
+      const lpCv = hexToCV(lpRead.result);
+      const lp = lpCv.type === ClarityType.ResponseOk ? lpCv.value : lpCv;
+      if (lp.type !== ClarityType.UInt) {
+        throw new Error(`${ALEX_LP_TOKEN_ID}.get-balance returned an unexpected value`);
+      }
+      const lpUnits = BigInt(lp.value);
+      pos.details.lpUnits = lpUnits.toString();
+      if (lpUnits > 0n && totalSupply > 0n) {
+        pos.valueSats = Number((2n * lpUnits * balY) / totalSupply);
+      }
     }
   } catch (e) {
     pos.details.error = String(e);
   }
 
-  return pos;
-}
-
-async function readBitflowPosition(_walletAddress: string): Promise<ProtocolPosition> {
-  const pos: ProtocolPosition = {
-    protocol: "Bitflow",
-    asset: "sBTC",
-    valueSats: 0,
-    valueUnit: "sats",
-    apyPct: null,
-    riskScore: 35,
-    details: {},
-  };
-
-  // Bitflow's public pools API (app.bitflow.finance/api/pools) is gone and the
-  // SDK gateway exposes no APY/TVL, so there is no live rate to report.
-  pos.details.apySource = "unavailable: Bitflow publishes no pool APY endpoint";
   return pos;
 }
 
@@ -288,15 +295,14 @@ export function registerYieldDashboardTools(server: McpServer): void {
     {
       description: `Portfolio overview across Stacks DeFi protocols.
 
-Aggregates positions across Zest Protocol (sBTC lending), ALEX DEX (AMM LP),
-Bitflow (DEX LP), and STX Stacking. Returns total value, weighted APY, and
-per-protocol breakdown.
+Aggregates positions across Zest Protocol (sBTC lending), ALEX DEX (aBTC/STX
+LP) and STX Stacking. Returns total value, weighted APY, and per-protocol
+breakdown.
 
 Read-only. Mainnet-only. Requires an unlocked wallet for address context.
 
-Note: ALEX LP and Bitflow LP position values are 0 — these protocols do not
-expose user LP positions via read-only calls. Only Zest has a live APY; ALEX,
-Bitflow and Stacking report apyPct: null.`,
+Note: the ALEX LP value is the wallet's share of the pool valued at the pool's
+own price. Only Zest has a live APY; ALEX and Stacking report apyPct: null.`,
       inputSchema: z.object({}),
     },
     async () => {
@@ -310,15 +316,14 @@ Bitflow and Stacking report apyPct: null.`,
 
         const walletAddress = await getWalletAddress();
 
-        const [zest, alex, bitflow, stacking, balances] = await Promise.all([
+        const [zest, alex, stacking, balances] = await Promise.all([
           readZestPosition(walletAddress),
           readAlexPosition(walletAddress),
-          readBitflowPosition(walletAddress),
           readStackingPosition(walletAddress),
           getWalletBalances(walletAddress),
         ]);
 
-        const positions = [zest, alex, bitflow, stacking];
+        const positions = [zest, alex, stacking];
         const satsPositions = positions.filter((p) => p.valueUnit === "sats");
         const stxPositions = positions.filter((p) => p.valueUnit === "microSTX");
         const totalValueSats = satsPositions.reduce((sum, p) => sum + p.valueSats, 0);
@@ -359,11 +364,6 @@ Bitflow and Stacking report apyPct: null.`,
               apyPct: alex.apyPct,
               ...readError(alex),
             },
-            bitflow: {
-              valueSats: bitflow.valueSats,
-              apyPct: bitflow.apyPct,
-              ...readError(bitflow),
-            },
             stacking: {
               valueMicroStx: stacking.valueSats,
               valueStx: stacking.valueSats / 1_000_000,
@@ -386,16 +386,15 @@ Bitflow and Stacking report apyPct: null.`,
     {
       description: `Detailed per-protocol DeFi position data.
 
-Returns an array of positions across Zest Protocol, ALEX DEX, Bitflow, and
-STX Stacking. Each position includes protocol, asset, value, APY, risk score,
+Returns an array of positions across Zest Protocol, ALEX DEX and STX
+Stacking. Each position includes protocol, asset, value, APY, risk score,
 and protocol-specific details.
 
 Read-only. Mainnet-only. Requires an unlocked wallet for address context.
 
 Known limitations:
-- ALEX LP and Bitflow LP: valueSats shows 0 (protocol does not expose user
-  LP balances via read-only calls).
-- apyPct is null for ALEX, Bitflow and Stacking (no live source).
+- ALEX LP: the wallet's aBTC/STX pool share, valued at the pool's own price.
+- apyPct is null for ALEX and Stacking (no live source).
 - Stacking: denominated in microSTX, not sats.`,
       inputSchema: z.object({}),
     },
@@ -413,7 +412,6 @@ Known limitations:
         const positions = await Promise.all([
           readZestPosition(walletAddress),
           readAlexPosition(walletAddress),
-          readBitflowPosition(walletAddress),
           readStackingPosition(walletAddress),
         ]);
 
@@ -446,12 +444,11 @@ Known limitations:
       description: `Current APY rates across all supported Stacks DeFi protocols.
 
 Returns live APY data for Zest Protocol (sBTC lending), ALEX DEX (aBTC/STX LP),
-Bitflow (sBTC LP), and STX Stacking. No wallet required — pure market data.
+and STX Stacking. No wallet required — pure market data.
 
 Data sources:
 - Zest Protocol: v0-5-data.get-asset-apys supply-apy for sBTC (basis points)
 - ALEX DEX: null — no live APY source
-- Bitflow: null — no public pool APY endpoint
 - STX Stacking: null — pox-5 rewards are sBTC, paid per signer manager
 
 Mainnet data only (contract addresses are mainnet-specific).`,
@@ -460,11 +457,7 @@ Mainnet data only (contract addresses are mainnet-specific).`,
     async () => {
       try {
         // Rates only: no wallet position is read.
-        const [zest, alex, bitflow] = await Promise.all([
-          readZestPosition(null),
-          readAlexPosition(ALEX_CONTRACT),
-          readBitflowPosition(ALEX_CONTRACT),
-        ]);
+        const [zest, alex] = await Promise.all([readZestPosition(null), readAlexPosition(null)]);
 
         return createJsonResponse({
           timestamp: new Date().toISOString(),
@@ -482,12 +475,6 @@ Mainnet data only (contract addresses are mainnet-specific).`,
               apyPct: alex.apyPct,
               riskScore: alex.riskScore,
               ...readError(alex),
-            },
-            {
-              protocol: "Bitflow",
-              asset: "sBTC",
-              apyPct: bitflow.apyPct,
-              riskScore: bitflow.riskScore,
             },
             {
               protocol: "STX Stacking",

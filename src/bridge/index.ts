@@ -219,6 +219,19 @@ async function callOpenRouter(
 }
 
 /** Environment for the spawned server. */
+/** Tools whose `value` argument is itself the secret (credentials_set stores it). */
+const SECRET_VALUE_TOOLS = new Set(["credentials_set"]);
+
+/**
+ * Tool arguments for the log line. Arguments can carry a wallet password, a
+ * mnemonic or a credential: secret-named fields are redacted, and so is the
+ * `value` of a tool that stores a secret under that plain name.
+ */
+export function redactedArgs(tool: string, args: Record<string, unknown>): string {
+  const shown = SECRET_VALUE_TOOLS.has(tool) && "value" in args ? { ...args, value: "[REDACTED]" } : args;
+  return redactSensitive(JSON.stringify(shown));
+}
+
 export function bridgeServerEnv(
   env: NodeJS.ProcessEnv,
   opts: Pick<BridgeOptions, "network" | "allowEnvUnlock" | "maxSpendUstx" | "maxSpendSats">
@@ -326,12 +339,11 @@ export async function runBridge(argv: string[]): Promise<void> {
           });
           continue;
         }
-        // Arguments can carry a wallet password or mnemonic: never log them raw.
-        console.error(`-> ${name}(${redactSensitive(call.function.arguments || "{}")})`);
         let args: Record<string, unknown>;
         try {
           args = JSON.parse(call.function.arguments || "{}");
         } catch (err) {
+          console.error(`-> ${name}(${redactSensitive(call.function.arguments || "{}")})`);
           // Calling the tool with no arguments would run something the model
           // did not ask for: report the bad JSON back instead.
           messages.push({
@@ -342,6 +354,7 @@ export async function runBridge(argv: string[]): Promise<void> {
           });
           continue;
         }
+        console.error(`-> ${name}(${redactedArgs(name, args)})`);
 
         let content: string;
         try {

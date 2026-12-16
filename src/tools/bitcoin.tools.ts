@@ -30,6 +30,18 @@ import { meteredBtcBroadcast } from "../services/btc-spend.js";
  * Get the Bitcoin address to use for queries.
  * Prefers the provided address, falls back to wallet's btcAddress.
  */
+/** The unlocked wallet's Taproot (P2TR) address: where inscriptions are received. */
+function walletTaprootAddress(): string {
+  const taprootAddress = getWalletManager().getSessionInfo()?.taprootAddress;
+  if (!taprootAddress) {
+    throw new Error(
+      "No Bitcoin address provided and wallet is not unlocked. " +
+        "Either provide an address or unlock your wallet first."
+    );
+  }
+  return taprootAddress;
+}
+
 async function getBtcAddress(providedAddress?: string): Promise<string> {
   if (providedAddress) {
     return providedAddress;
@@ -437,13 +449,13 @@ export function registerBitcoinTools(server: McpServer): void {
           .string()
           .optional()
           .describe(
-            "Bitcoin address to check. Uses wallet's Bitcoin address if not provided."
+            "Bitcoin address to check. Uses the wallet's Taproot address, where its inscriptions are received, if not provided."
           ),
       }),
     },
     async ({ address }) => {
       try {
-        const btcAddress = await getBtcAddress(address);
+        const btcAddress = address ?? walletTaprootAddress();
         const indexer = new UnisatIndexer(NETWORK);
         const inscriptions = await indexer.getInscriptionsForAddress(btcAddress);
 
