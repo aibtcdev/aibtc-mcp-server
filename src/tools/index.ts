@@ -30,7 +30,6 @@ import { registerNostrTools } from "./nostr.tools.js";
 import { registerRelayDiagnosticTools } from "./relay-diagnostic.tools.js";
 import { registerNonceTools } from "./nonce.tools.js";
 import { registerTeneroTools } from "./tenero.tools.js";
-import { registerOrdinalsP2PTools } from "./ordinals-p2p.tools.js";
 import { registerTaprootMultisigTools } from "./taproot-multisig.tools.js";
 import { registerPsbtTools } from "./psbt.tools.js";
 import { registerSettingsTools } from "./settings.tools.js";
@@ -184,8 +183,6 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Tenero market analytics (token info, gainers/losers, trending pools, wallet trades)
   inGroup("defi", registerTeneroTools);
 
-  // Ordinals P2P trading (ledger.drx4.xyz — offers, counters, transfers, PSBT swaps)
-  inGroup("ordinals", registerOrdinalsP2PTools);
 
 
   // Taproot Multisig (M-of-N coordination via OP_CHECKSIGADD, BIP-341/342)
