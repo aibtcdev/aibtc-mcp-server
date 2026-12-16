@@ -31,8 +31,11 @@ import { resolveDefaultFee } from "../utils/fee.js";
 import { getSpendLimiter, SpendLimitError } from "../services/spend-limiter.js";
 import { SPONSOR_ADDRESSES } from "../utils/relay-health.js";
 
-/** PoX burn address used as the recipient for gap-fill/RBF self-transfers. */
-const POX_BURN_ADDRESS = "SP000000000000000000002Q6VF78";
+/** The zero (burn) address, per network: a mainnet address is invalid on testnet. */
+const BURN_ADDRESS: Record<"mainnet" | "testnet", string> = {
+  mainnet: "SP000000000000000000002Q6VF78",
+  testnet: "ST000000000000000000002AMW42",
+};
 
 /** Result of a single gap-fill broadcast attempt. */
 interface GapFillResult {
@@ -103,7 +106,7 @@ async function broadcastGapFill(
   let transaction;
   try {
     transaction = await makeSTXTokenTransfer({
-      recipient: POX_BURN_ADDRESS,
+      recipient: BURN_ADDRESS[NETWORK],
       amount: 1n,
       senderKey: privateKey,
       network: networkName,
@@ -313,7 +316,7 @@ Only use this after confirming the gap persists via nonce_health.
 When transactions are pending but a gap exists in the nonce sequence (e.g., nonces
 5 and 7 are pending but 6 is missing), the Stacks mempool will not process nonces
 7+ until 6 is filled. This tool fills the gap with a 1 micro-STX transfer to the
-PoX burn address.
+burn (zero) address.
 
 Use nonce_health first to identify gaps, then call this tool for each missing nonce.
 
@@ -569,8 +572,9 @@ Handles 90% of stuck-tx cases automatically:
 1. Fetches current nonce state from Hiro API (gaps, mempool)
 2. In dryRun mode: shows what would happen without broadcasting
 3. In execute mode (dryRun=false):
-   - Fills every gap with a 1 uSTX self-transfer to the PoX burn address
-   - Optionally RBF-bumps the chain head (lowest non-gap pending tx) to kick off processing
+   - Fills every gap with a 1 uSTX self-transfer to the burn (zero) address
+   - Optionally RBF-bumps the chain head (lowest non-gap pending tx) to kick off processing:
+     the same transfer (recipient, amount, memo) rebuilt at a higher fee
 
 RBF bump behavior:
 - Token-transfer txs: rebuilt at same nonce with fee * feeMultiplier and rebroadcast
@@ -831,27 +835,35 @@ Returns:
 
             if (fullTx?.tx_type === "token_transfer") {
               try {
+                const original = fullTx.token_transfer;
+                if (!original) {
+                  throw new Error(`Hiro returned no token_transfer details for ${headTx.tx_id}`);
+                }
                 const bump = rbfFee(headTx.fee_rate, feeMultiplier ?? 1.5);
                 if ("error" in bump) throw new Error(bump.error);
                 const newFee = bump.fee;
 
-                // Safety rail: the replacement's 1 uSTX plus its whole fee is
-                // what leaves the wallet if it lands, so book it before signing.
+                // The replacement is the same transfer (recipient, amount, memo)
+                // at a higher fee, so only one of the two can land. The amount
+                // was booked when the original was sent; book the new fee.
                 // A refusal throws into the catch below and is reported as failed.
                 const limiter = getSpendLimiter();
                 const reservation = await limiter.reserve(
-                  [{ unit: "ustx", amount: 1n + BigInt(newFee) }],
+                  [{ unit: "ustx", amount: BigInt(newFee) }],
                   walletAccount!.address
                 );
+                const rawMemo = original.memo?.hex ?? "";
+                const memoHex = rawMemo.startsWith("0x") ? rawMemo.slice(2) : rawMemo;
+                const memo = Buffer.from(memoHex, "hex").toString("utf8").split("\0").join("");
 
                 let rbfTx;
                 try {
                   rbfTx = await makeSTXTokenTransfer({
-                    recipient: POX_BURN_ADDRESS,
-                    amount: 1n,
+                    recipient: original.recipient,
+                    amount: BigInt(original.amount),
                     senderKey: walletAccount!.privateKey,
                     network: getStacksNetwork(NETWORK),
-                    memo: `rbf-bump:${chainHeadNonce}`,
+                    memo,
                     nonce: BigInt(chainHeadNonce),
                     fee: BigInt(newFee),
                   });

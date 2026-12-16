@@ -145,6 +145,7 @@ export interface Transaction {
     repr: string;
   };
   contract_call?: { contract_id: string; function_name: string };
+  token_transfer?: { recipient: string; amount: string; memo?: { hex: string; repr: string } };
   /** The node's reason for an aborted transaction (v3 `vm_error`). */
   vm_error?: string | null;
 }
@@ -277,7 +278,7 @@ export interface V3MempoolTransaction {
   receipt_time_iso: string;
   status: string;
   type: string;
-  token_transfer?: { recipient: string; amount: string };
+  token_transfer?: { recipient: string; amount: string; memo?: { hex: string; repr: string } };
   contract_call?: { contract_id: string; function_name: string };
 }
 
@@ -332,6 +333,7 @@ export function mapV3TransactionDetail(v3: V3TransactionDetail): Transaction {
     canonical: v3.block ? true : undefined,
     tx_result: v3.result,
     contract_call: v3.contract_call,
+    token_transfer: v3.token_transfer,
     vm_error: v3.vm_error,
   };
 }
