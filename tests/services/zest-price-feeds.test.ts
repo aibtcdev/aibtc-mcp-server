@@ -7,12 +7,12 @@ const { mockFetch } = vi.hoisted(() => ({
   mockFetch: vi.fn(),
 }));
 
-// Stub the heavy Stacks SDK and hiro-api dependencies pulled in by defi.service
+// Stub the heavy Stacks SDK and hiro-api dependencies pulled in by zest.service
 vi.mock("../../src/services/hiro-api.js", () => ({
   getHiroApi: () => ({}),
 }));
 
-// Real feed IDs as defined in defi.service.ts (BTC/USD, STX/USD, USDC/USD)
+// Real feed IDs as defined in zest.service.ts (BTC/USD, STX/USD, USDC/USD)
 const REAL_FEED_IDS = [
   "e62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43",
   "ec7a775f46379b5e943c3526b1c8d54cd49749176b0b98e02dde68d1bd335c17",
@@ -35,7 +35,7 @@ vi.stubGlobal("fetch", mockFetch);
 import {
   ZestProtocolService,
   ZestPythUnavailableError,
-} from "../../src/services/defi.service.js";
+} from "../../src/services/zest.service.js";
 
 // ---------------------------------------------------------------------------
 // Helpers

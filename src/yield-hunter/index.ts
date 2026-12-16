@@ -7,7 +7,7 @@
  */
 
 import { getWalletManager } from "../services/wallet-manager.js";
-import { getZestProtocolService } from "../services/defi.service.js";
+import { getZestProtocolService } from "../services/zest.service.js";
 import { ZEST_ASSETS } from "../config/contracts.js";
 import { NETWORK } from "../config/networks.js";
 import type { Account } from "../transactions/builder.js";

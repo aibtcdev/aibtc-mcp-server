@@ -1,3 +1,7 @@
+/**
+ * Zest Protocol v2 lending: positions, supply, withdraw, borrow, repay
+ * (mainnet only).
+ */
 import {
   ClarityValue,
   uintCV,
@@ -12,10 +16,8 @@ import {
   listCV,
   bufferCV,
 } from "@stacks/transactions";
-import { AlexSDK, Currency, type TokenInfo } from "alex-sdk";
 import { HiroApiService, getHiroApi, isNotFoundError } from "./hiro-api.js";
 import {
-  getAlexContracts,
   getZestContracts,
   parseContractId,
   type Network,
@@ -23,39 +25,9 @@ import {
   ZEST_V2_MARKET,
   ZEST_V2_MARKET_VAULT,
   type ZestAssetConfig,
+  parseContractIdTuple,
 } from "../config/index.js";
-import { callContract, type Account, type TransferResult, type ContractCallOptions } from "../transactions/builder.js";
-
-// ============================================================================
-// Types
-// ============================================================================
-
-export interface SwapQuote {
-  tokenIn: string;
-  tokenOut: string;
-  amountIn: string;
-  amountOut: string;
-  priceImpact?: string;
-  route: string[];
-}
-
-export interface PoolInfo {
-  poolId: string;
-  tokenX: string;
-  tokenY: string;
-  reserveX: string;
-  reserveY: string;
-  totalShares?: string;
-}
-
-export interface PoolListing {
-  id: number;
-  tokenX: string;
-  tokenY: string;
-  tokenXSymbol: string;
-  tokenYSymbol: string;
-  factor: string;
-}
+import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
 
 export interface ZestMarketInfo {
   asset: string;
@@ -79,271 +51,6 @@ export interface ZestAsset {
   name: string;
   decimals?: number;
 }
-
-// ============================================================================
-// ALEX DEX Service (using alex-sdk)
-// ============================================================================
-
-export class AlexDexService {
-  private sdk: AlexSDK;
-  private hiro: HiroApiService;
-  private contracts: ReturnType<typeof getAlexContracts>;
-  private tokenInfoCache: TokenInfo[] | null = null;
-
-  constructor(private network: Network) {
-    this.sdk = new AlexSDK();
-    this.hiro = getHiroApi(network);
-    this.contracts = getAlexContracts(network);
-  }
-
-  private ensureMainnet(): void {
-    if (this.network !== "mainnet") {
-      throw new Error("ALEX DEX is only available on mainnet");
-    }
-  }
-
-  /**
-   * Get all swappable token info from SDK (cached)
-   */
-  private async getTokenInfos(): Promise<TokenInfo[]> {
-    if (!this.tokenInfoCache) {
-      this.tokenInfoCache = await this.sdk.fetchSwappableCurrency();
-    }
-    return this.tokenInfoCache;
-  }
-
-  /**
-   * Convert a token identifier (contract ID or symbol) to an ALEX SDK Currency
-   */
-  private async resolveCurrency(tokenId: string): Promise<Currency> {
-    // Handle common aliases
-    const normalizedId = tokenId.toUpperCase();
-    if (normalizedId === "STX" || normalizedId === "WSTX") {
-      return Currency.STX;
-    }
-    if (normalizedId === "ALEX") {
-      return Currency.ALEX;
-    }
-
-    // Fetch available tokens from SDK
-    const tokens = await this.getTokenInfos();
-
-    for (const token of tokens) {
-      // Match by contract ID (strip the ::asset suffix for comparison)
-      const wrapContract = token.wrapToken.split("::")[0];
-      const underlyingContract = token.underlyingToken.split("::")[0];
-
-      if (wrapContract === tokenId || underlyingContract === tokenId) {
-        return token.id;
-      }
-
-      // Match by symbol (case-insensitive)
-      if (token.name.toLowerCase() === tokenId.toLowerCase()) {
-        return token.id;
-      }
-    }
-
-    throw new Error(`Unknown token: ${tokenId}. Use alex_list_pools to see available tokens.`);
-  }
-
-  /**
-   * Get a swap quote for token X to token Y using ALEX SDK
-   */
-  async getSwapQuote(
-    tokenX: string,
-    tokenY: string,
-    amountIn: bigint,
-    _senderAddress: string
-  ): Promise<SwapQuote> {
-    this.ensureMainnet();
-
-    const currencyX = await this.resolveCurrency(tokenX);
-    const currencyY = await this.resolveCurrency(tokenY);
-
-    const amountOut = await this.sdk.getAmountTo(currencyX, amountIn, currencyY);
-
-    // Get route info
-    const routeCurrencies = await this.sdk.getRouter(currencyX, currencyY);
-
-    return {
-      tokenIn: tokenX,
-      tokenOut: tokenY,
-      amountIn: amountIn.toString(),
-      amountOut: amountOut.toString(),
-      route: routeCurrencies.map(c => c.toString()),
-    };
-  }
-
-  /**
-   * Execute a swap using ALEX SDK
-   * The SDK handles STX wrapping internally
-   */
-  async swap(
-    account: Account,
-    tokenX: string,
-    tokenY: string,
-    amountIn: bigint,
-    minAmountOut: bigint
-  ): Promise<TransferResult> {
-    this.ensureMainnet();
-
-    const currencyX = await this.resolveCurrency(tokenX);
-    const currencyY = await this.resolveCurrency(tokenY);
-
-    // Use SDK to build the swap transaction parameters
-    const txParams = await this.sdk.runSwap(
-      account.address,
-      currencyX,
-      currencyY,
-      amountIn,
-      minAmountOut
-    );
-
-    // Use callContract from builder so nonce tracking and fee clamping apply automatically.
-    const callOptions: ContractCallOptions = {
-      contractAddress: txParams.contractAddress,
-      contractName: txParams.contractName,
-      functionName: txParams.functionName,
-      functionArgs: txParams.functionArgs,
-      postConditions: txParams.postConditions,
-      postConditionMode: PostConditionMode.Deny,
-    };
-
-    return callContract(account, callOptions);
-  }
-
-  /**
-   * Get pool information
-   */
-  async getPoolInfo(
-    tokenX: string,
-    tokenY: string,
-    senderAddress: string
-  ): Promise<PoolInfo | null> {
-    this.ensureMainnet();
-
-    if (!this.contracts) return null;
-
-    try {
-      const result = await this.hiro.callReadOnlyFunction(
-        this.contracts.ammPool,
-        "get-pool-details",
-        [
-          contractPrincipalCV(...parseContractIdTuple(tokenX)),
-          contractPrincipalCV(...parseContractIdTuple(tokenY)),
-          uintCV(100000000n), // factor
-        ],
-        senderAddress
-      );
-
-      if (!result.okay || !result.result) {
-        return null;
-      }
-
-      const decoded = cvToJSON(hexToCV(result.result));
-
-      // Parse the pool details response
-      if (decoded.value && typeof decoded.value === "object") {
-        return {
-          poolId: `${tokenX}-${tokenY}`,
-          tokenX,
-          tokenY,
-          reserveX: decoded.value["balance-x"]?.value || "0",
-          reserveY: decoded.value["balance-y"]?.value || "0",
-          totalShares: decoded.value["total-supply"]?.value,
-        };
-      }
-
-      return null;
-    } catch (error) {
-      if (isNotFoundError(error)) return null;
-      throw error;
-    }
-  }
-
-  /**
-   * List all available pools on ALEX DEX
-   * Uses SDK to fetch swappable currencies
-   */
-  async listPools(limit: number = 50): Promise<PoolListing[]> {
-    this.ensureMainnet();
-
-    if (!this.contracts) return [];
-
-    const pools: PoolListing[] = [];
-
-    for (let i = 1; i <= limit; i++) {
-      try {
-        const result = await this.hiro.callReadOnlyFunction(
-          this.contracts.ammPool,
-          "get-pool-details-by-id",
-          [uintCV(BigInt(i))],
-          this.contracts.ammPool.split(".")[0]
-        );
-
-        if (!result.okay || !result.result) {
-          break;
-        }
-
-        const decoded = cvToJSON(hexToCV(result.result));
-        if (!decoded.success || !decoded.value?.value) {
-          break;
-        }
-
-        const pool = decoded.value.value;
-        const tokenX = pool["token-x"]?.value || "";
-        const tokenY = pool["token-y"]?.value || "";
-        const factor = pool["factor"]?.value || "0";
-
-        // Extract symbol from contract name
-        const tokenXSymbol = tokenX.split(".")[1]?.replace("token-", "") || tokenX;
-        const tokenYSymbol = tokenY.split(".")[1]?.replace("token-", "") || tokenY;
-
-        pools.push({
-          id: i,
-          tokenX,
-          tokenY,
-          tokenXSymbol,
-          tokenYSymbol,
-          factor,
-        });
-      } catch {
-        // No more pools
-        break;
-      }
-    }
-
-    return pools;
-  }
-
-  /**
-   * Get all swappable currencies from ALEX SDK
-   */
-  async getSwappableCurrencies(): Promise<TokenInfo[]> {
-    this.ensureMainnet();
-    return await this.getTokenInfos();
-  }
-
-  /**
-   * Get latest prices from ALEX SDK
-   */
-  async getLatestPrices(): Promise<Record<string, number>> {
-    this.ensureMainnet();
-    const prices = await this.sdk.getLatestPrices();
-    // Convert to regular object with string keys
-    const result: Record<string, number> = {};
-    for (const [key, value] of Object.entries(prices)) {
-      if (value !== undefined) {
-        result[key] = value;
-      }
-    }
-    return result;
-  }
-}
-
-// ============================================================================
-// Zest Protocol v2 Service
-// ============================================================================
 
 // Feed IDs registered on-chain at SP1A27KFY4XERQCCRCARCYD1CC5N7M6688BSYADJ7.v0-assets
 // (confirmed 2026-05-08 via v0-assets.status-multi reads — reconfirm if new assets are added)
@@ -997,28 +704,7 @@ export class ZestProtocolService {
   }
 }
 
-// ============================================================================
-// Helper Functions
-// ============================================================================
-
-function parseContractIdTuple(contractId: string): [string, string] {
-  const { address, name } = parseContractId(contractId);
-  return [address, name];
-}
-
-// ============================================================================
-// Service Singletons
-// ============================================================================
-
-let _alexServiceInstance: AlexDexService | null = null;
 let _zestServiceInstance: ZestProtocolService | null = null;
-
-export function getAlexDexService(network: Network): AlexDexService {
-  if (!_alexServiceInstance || _alexServiceInstance["network"] !== network) {
-    _alexServiceInstance = new AlexDexService(network);
-  }
-  return _alexServiceInstance;
-}
 
 export function getZestProtocolService(network: Network): ZestProtocolService {
   if (!_zestServiceInstance || _zestServiceInstance["network"] !== network) {

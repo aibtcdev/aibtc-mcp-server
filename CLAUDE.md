@@ -81,10 +81,12 @@ aibtc-mcp-server MCP Server (src/index.ts)
 ### Key Files
 
 - `src/index.ts` - MCP server entry point, CLI subcommands and `--install`; tools are registered per module from `src/tools/index.ts`
-- `src/services/x402.service.ts` - x402 API client (`createApiClient`) with automatic 402 payment handling, spend metering, and dedup
+- `src/services/x402.service.ts` - x402 API client (`createApiClient`) with automatic 402 / L402 payment handling and spend metering; re-exports the modules below
+- `src/services/x402-probe.ts` / `x402-payment-options.ts` / `x402-balance.ts` / `x402-dedup.ts` / `x402-http.ts` / `x402-limits.ts` - probing without paying, reading a 402's payment options, the balance pre-flight, the duplicate-payment guard, the plain HTTP client, and the per-payment caps
 - `src/transactions/builder.ts` - Stacks transaction building and signing (`transferStx`, `callContract`, `deployContract`)
 - `src/services/wallet-manager.ts` - Managed wallet creation, encryption, and session management
-- `src/services/defi.service.ts` - ALEX DEX (via alex-sdk) and Zest Protocol integrations
+- `src/services/alex.service.ts` - ALEX DEX integration (via alex-sdk)
+- `src/services/zest.service.ts` - Zest Protocol v2 integration
 - `src/services/bitflow.service.ts` - Bitflow DEX integration (via @bitflowlabs/core-sdk)
 - `src/services/mempool-api.ts` - mempool.space API client for Bitcoin UTXO, fee, and broadcast
 - `src/transactions/bitcoin-builder.ts` - Bitcoin transaction building and signing (P2WPKH)
@@ -94,7 +96,8 @@ aibtc-mcp-server MCP Server (src/index.ts)
 - `src/services/inbox-auto-reply.service.ts` / `src/tools/inbox-auto-reply.tools.ts` - Inbox auto-reply: eligibility, swappable `ReplyGenerator` (marketplace today), daily-cap ledger, outbox signing
 - `src/services/x402-discovery.service.ts` - Live endpoint discovery from x402.aibtc.com / stx402.com `openapi.json` and the stx402.com directory
 - `src/services/bns.service.ts` - BNS name resolution (supports both V1 and V2)
-- `src/services/hiro-api.ts` - Hiro API client + BNS V2 API client
+- `src/services/hiro-api.ts` - Hiro API client
+- `src/services/bnsv2-api.ts` - BNS V2 API client (api.bnsv2.com)
 - `src/config/contracts.ts` - Contract addresses and Zest v2 asset configuration (token, vault, asset id, decimals)
 - `src/services/scaffold.service.ts` - x402 endpoint project scaffolding for Cloudflare Workers
 - `src/tools/bitcoin.tools.ts` - Bitcoin L1 tools (balance, fees, UTXOs, transfer)

@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { cvToJSON, hexToCV } from "@stacks/transactions";
 import { getAccount, getWalletAddress, NETWORK } from "../services/x402.service.js";
-import { getZestProtocolService } from "../services/defi.service.js";
+import { getZestProtocolService } from "../services/zest.service.js";
 import { getHiroApi } from "../services/hiro-api.js";
 import { ZEST_ASSETS } from "../config/contracts.js";
 import { createJsonResponse, createJsonErrorResponse, createErrorResponse, getSbtcBalance } from "../utils/index.js";
