@@ -3,7 +3,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getAccount, NETWORK } from "../services/x402.service.js";
 import { getSbtcService } from "../services/sbtc.service.js";
-import { getSbtcDepositService } from "../services/sbtc-deposit.service.js";
+import { getSbtcDepositService, EmilyApiError } from "../services/sbtc-deposit.service.js";
 import { getExplorerTxUrl } from "../config/networks.js";
 import { getContracts, parseContractId } from "../config/contracts.js";
 import { createJsonResponse, createErrorResponse, resolveFeeSetting } from "../utils/index.js";
@@ -512,7 +512,7 @@ Set includeOrdinals=true to allow spending ordinal UTXOs (advanced users only).`
         });
       } catch (error) {
         // Handle 404 (deposit not found) gracefully
-        if (error instanceof Error && error.message.includes("404")) {
+        if (error instanceof EmilyApiError && error.status === 404) {
           return createJsonResponse({
             txid,
             vout,

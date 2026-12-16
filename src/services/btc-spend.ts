@@ -94,7 +94,8 @@ export async function btcTxOutflowSats(
  * metered, so signing is refused.
  *
  * The change coming back to the wallet is credited only when this call signs
- * every input the wallet owns. Signing a subset (one input per call) books the
+ * every input the wallet owns, and every other input is known not to be ours
+ * (a previous output with a script that is not ours, and no script path). Signing a subset (one input per call) books the
  * signed inputs in full; otherwise each call would subtract the same change
  * output and the PSBT could leave the wallet without being metered.
  */
@@ -118,8 +119,14 @@ export function psbtOutflowSats(
   const own = new Set(ownScripts(spender, network));
   const signed = new Set(signedInputs);
   for (let i = 0; i < tx.inputsLength; i++) {
-    const script = tx.getInput(i).witnessUtxo?.script;
-    if (script && own.has(hex.encode(script)) && !signed.has(i)) return ownIn;
+    if (signed.has(i)) continue;
+    const input = tx.getInput(i);
+    const script = input.witnessUtxo?.script;
+    // An unsigned input that could still be this wallet's: its previous
+    // output is unknown, it is one of our scripts, or it carries a script
+    // path we may sign later. Crediting the change now would let a later
+    // call credit it again.
+    if (!script || own.has(hex.encode(script)) || (input.tapLeafScript?.length ?? 0) > 0) return ownIn;
   }
   const outflow = ownIn - ownOutputSats(tx, spender, network);
   return outflow > 0n ? outflow : 0n;

@@ -663,7 +663,7 @@ function getWranglerTemplate(projectName: string, network: string, relayUrl: str
   "workers_dev": true,
   "vars": {
     "NETWORK": "${network}",
-    "RELAY_URL": "${relayUrl}"
+    "RELAY_URL": ${JSON.stringify(relayUrl)}
   },
   "env": {
     "staging": {
@@ -1152,7 +1152,7 @@ app.get('/', (c) => {
   return c.json({
     service: 'x402-ai-api',
     version: '1.0.0',
-    defaultModel: '${defaultModel}',
+    defaultModel: ${jsString(defaultModel)},
     health: '/health',
     payment: {
       tokens: ['STX', 'sBTC', 'USDCx'],

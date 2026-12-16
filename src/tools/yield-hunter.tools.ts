@@ -168,17 +168,33 @@ async function fetchZestApy(): Promise<number> {
   return apyBps;
 }
 
+/** How long a deposit may be unknown to the API before it counts as dropped. */
+const NOT_FOUND_GRACE_MS = 10 * 60_000;
+
 /**
  * One status read of a deposit. "pending" while it is in the mempool; a
  * dropped or aborted transaction is reported with its status.
  */
-async function checkTxOnce(txid: string): Promise<{ state: "success" | "pending" | "failed"; detail: string }> {
+async function checkTxOnce(
+  txid: string,
+  startedAt: Date
+): Promise<{ state: "success" | "pending" | "failed"; detail: string }> {
   const status = await getHiroApi(NETWORK).getTransactionStatus(txid);
   if (status.status === "success") {
     return { state: "success", detail: `confirmed in block ${status.block_height}` };
   }
-  if (status.status === "pending" || status.status === "not_found") {
+  if (status.status === "pending") {
     return { state: "pending", detail: status.status };
+  }
+  if (status.status === "not_found") {
+    // Right after a broadcast the API may not have it yet. Past the grace
+    // period it was dropped from the mempool and will never confirm.
+    const waitedMs = Date.now() - startedAt.getTime();
+    if (waitedMs < NOT_FOUND_GRACE_MS) return { state: "pending", detail: status.status };
+    return {
+      state: "failed",
+      detail: `not found ${Math.round(waitedMs / 60_000)} min after broadcast (dropped from the mempool)`,
+    };
   }
   return {
     state: "failed",
@@ -247,7 +263,7 @@ async function yieldCheck(): Promise<void> {
   // tick while it is still pending, rather than blocking here.
   if (state.pendingTx) {
     const pending = state.pendingTx;
-    const result = await checkTxOnce(pending.txid);
+    const result = await checkTxOnce(pending.txid, pending.startedAt);
     if (result.state === "pending") {
       addLog("info", `Deposit ${pending.txid} still ${result.detail}; checking again next tick`);
       return;
@@ -398,11 +414,28 @@ Default settings:
         const apy = await fetchZestApy();
         addLog("info", `Current Zest sBTC supply APY: ${formatApy(apy)}`);
 
+        // Another start may have finished while the APY was read.
+        if (state.running) {
+          return createJsonErrorResponse({
+            success: false,
+            error: "Yield hunter is already running",
+            status: getStatusObject(),
+          });
+        }
         state.running = true;
         addLog("info", "Yield hunter started");
 
         // Run first check immediately
         await runYieldCheck();
+
+        // A stop during the first check: leave it stopped, with no schedule.
+        if (!state.running) {
+          return createJsonErrorResponse({
+            success: false,
+            error: "Yield hunter was stopped during its first check",
+            status: getStatusObject(),
+          });
+        }
 
         // Schedule periodic checks
         state.intervalId = setInterval(async () => {
@@ -600,7 +633,7 @@ function getStatusObject() {
       checksRun: state.stats.checksRun,
       depositsExecuted: state.stats.depositsExecuted,
       lastError: state.stats.lastError,
-      currentApy: state.stats.currentApy ? formatApy(state.stats.currentApy) : null,
+      currentApy: state.stats.currentApy !== null ? formatApy(state.stats.currentApy) : null,
       currentApyBps: state.stats.currentApy,
       lastApyFetch: state.stats.lastApyFetch?.toISOString() || null,
     },

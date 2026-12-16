@@ -121,6 +121,14 @@ export interface DepositResult extends DepositTransactionResult {
 /**
  * sBTC Deposit Service
  */
+/** An Emily API error response, with its HTTP status. */
+export class EmilyApiError extends Error {
+  constructor(message: string, public readonly status: number) {
+    super(message);
+    this.name = "EmilyApiError";
+  }
+}
+
 export class SbtcDepositService {
   private readonly apiClient: SbtcApiClientMainnet | SbtcApiClientTestnet;
   private readonly mempoolApi: MempoolApi;
@@ -357,7 +365,7 @@ export class SbtcDepositService {
     });
     const text = await res.text();
     if (!res.ok) {
-      throw new Error(`Emily ${init.method} ${url} returned ${res.status}: ${text.slice(0, 500)}`);
+      throw new EmilyApiError(`Emily ${init.method} ${url} returned ${res.status}: ${text.slice(0, 500)}`, res.status);
     }
     try {
       return JSON.parse(text);
