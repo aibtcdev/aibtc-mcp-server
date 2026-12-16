@@ -456,7 +456,12 @@ Set includeOrdinals=true to allow spending ordinal UTXOs (advanced users only).`
         const depositSats = BigInt(amount);
         const btcAmount = `${depositSats / BigInt(100_000_000)}.${(depositSats % BigInt(100_000_000)).toString().padStart(8, "0")}`;
 
-        return await confirmedTxResponse(result.txid, {
+        // A Bitcoin transaction: the Stacks API cannot confirm it, so report the
+        // broadcast and point to the deposit status tool (Emily tracks it).
+        return createJsonResponse({
+          success: true,
+          txid: result.txid,
+          explorerUrl: getMempoolTxUrl(result.txid, NETWORK),
           deposit: {
             amount: btcAmount + " BTC",
             amountSats: amount,
@@ -469,6 +474,7 @@ Set includeOrdinals=true to allow spending ordinal UTXOs (advanced users only).`
           },
           network: NETWORK,
           note: "sBTC tokens will be minted to your Stacks address after Bitcoin transaction confirms.",
+          nextStep: `Track with sbtc_deposit_status using txid=${result.txid}`,
         });
       } catch (error) {
         return createErrorResponse(error);
