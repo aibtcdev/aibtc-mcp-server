@@ -398,7 +398,13 @@ export function registerPsbtTools(server: McpServer): void {
     async ({ psbtBase64 }) => {
       try {
         const tx = decodePsbtBase64(psbtBase64);
-        tx.finalize();
+        // Inputs another party already finalized (a seller's input, a
+        // finalizeSignedInputs multisig step) keep their final fields;
+        // finalizing them again fails with "Not enough partial sign".
+        for (let i = 0; i < tx.inputsLength; i++) {
+          const input = tx.getInput(i);
+          if (!input.finalScriptWitness && !input.finalScriptSig) tx.finalizeIdx(i);
+        }
 
         const rawTx = tx.extract();
         const txHex = Buffer.from(rawTx).toString("hex");

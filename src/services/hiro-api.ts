@@ -1,4 +1,4 @@
-import { ClarityValue, serializeCV } from "@stacks/transactions";
+import { ClarityValue, serializeCV, principalCV, hexToCV, cvToJSON, cvToString } from "@stacks/transactions";
 import { getApiBaseUrl, type Network } from "../config/networks.js";
 import { parseContractId } from "../config/contracts.js";
 import { getHiroApiKey, getStacksApiUrl } from "../utils/storage.js";
@@ -769,17 +769,41 @@ export class HiroApiService {
   // ==========================================================================
 
   /**
-   * Balance of one fungible token. A contract id is resolved to its token
-   * (sbtc-token defines both sbtc-token and sbtc-token-locked, so a prefix
-   * match could return the locked one); the holding must match exactly.
+   * Balance of one fungible token. A full `contract::asset` id, or a contract
+   * that defines one token (or one named after the contract), is read from
+   * the address's holdings by exact match. A contract that defines several
+   * (sbtc-token: sbtc-token + sbtc-token-locked; token-alex: alex +
+   * alex-locked) is asked through its SIP-010 get-balance, since which one is
+   * "the" balance is the contract's to say; a prefix match took whichever
+   * Hiro listed first.
    */
   async getTokenBalance(address: string, contractId: string): Promise<string> {
-    const [assetId, holdings] = await Promise.all([
-      this.resolveAssetIdentifier(contractId, "ft"),
-      this.getFungibleTokenBalances(address),
-    ]);
+    let assetId = contractId;
+    if (!contractId.includes("::")) {
+      const { name: contractName } = parseContractId(contractId);
+      const iface = await this.getContractInterface(contractId);
+      const names = iface.fungible_tokens.map((t) => t.name);
+      if (names.length === 0) throw new Error(`${contractId} defines no fungible token.`);
+      if (names.length === 1) assetId = `${contractId}::${names[0]}`;
+      else if (names.includes(contractName)) assetId = `${contractId}::${contractName}`;
+      else return this.sip010Balance(contractId, address);
+    }
+    const holdings = await this.getFungibleTokenBalances(address);
     const holding = holdings.find((h) => h.asset_identifier === assetId);
     return holding ? holding.balance : "0";
+  }
+
+  /** SIP-010 get-balance, read from the contract: `(ok uint)`. */
+  private async sip010Balance(contractId: string, address: string): Promise<string> {
+    const read = await this.callReadOnlyFunction(contractId, "get-balance", [principalCV(address)], address);
+    if (!read.okay || !read.result) {
+      throw new Error(`${contractId} get-balance failed: ${read.cause ?? "no result"}`);
+    }
+    const value = cvToJSON(hexToCV(read.result));
+    if (!value.success || value.value?.type !== "uint") {
+      throw new Error(`${contractId} get-balance returned ${cvToString(hexToCV(read.result))}, not (ok uint).`);
+    }
+    return String(value.value.value);
   }
 
   async getTokenMetadata(contractId: string): Promise<TokenMetadata | null> {

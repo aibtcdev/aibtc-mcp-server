@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { cvToHex, responseOkCV, uintCV } from "@stacks/transactions";
 
 vi.mock("../../src/utils/storage.js", () => ({
   getHiroApiKey: vi.fn(async () => null),
@@ -516,6 +517,11 @@ describe("hiro-api-v3-principals", () => {
           body = V3_TRANSACTIONS;
           break;
         default: {
+          // SIP-010 get-balance on token-alex: (ok u2412565080).
+          if (url.pathname.endsWith("/token-alex/get-balance")) {
+            body = { okay: true, result: cvToHex(responseOkCV(uintCV(2412565080n))) };
+            break;
+          }
           // Contract interfaces: the fungible tokens each contract defines.
           const prefix = "/v2/contracts/interface/";
           if (url.pathname.startsWith(prefix)) {
@@ -524,6 +530,7 @@ describe("hiro-api-v3-principals", () => {
               "sbtc-token": ["sbtc-token", "sbtc-token-locked"],
               "welshcorgicoin-token": ["welshcorgicoin"],
               "not-held": ["not-held"],
+              "token-alex": ["alex", "alex-locked"],
             };
             body = { fungible_tokens: (tokens[contractName] ?? []).map((name) => ({ name })) };
             break;
@@ -615,6 +622,16 @@ describe("hiro-api-v3-principals", () => {
         await hiro.getTokenBalance(ADDR, "SP3NE50GEXFG9SZGTT51P40X2CKYSZ5CC4ZTZ7A2G.welshcorgicoin-token")
       ).toBe("10254761984");
       expect(await hiro.getTokenBalance(ADDR, "SP000000000000000000002Q6VF78.not-held")).toBe("0");
+    });
+
+    it("asks a contract with several tokens and none named after it through get-balance", async () => {
+      const urls = stubHiro();
+      const balance = await new HiroApiService("mainnet").getTokenBalance(
+        ADDR,
+        "SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-alex"
+      );
+      expect(balance).toBe("2412565080");
+      expect(urls.some((u) => u.includes("/balances/ft"))).toBe(false);
     });
 
     it("returns the sBTC balance, not sbtc-token-locked listed before it", async () => {
