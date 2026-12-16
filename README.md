@@ -144,7 +144,7 @@ npx @aibtc/mcp-server@latest --install --profile full   # writes AIBTC_TOOLS=all
 | `social` | Nostr, AIBTC inbox |
 | `earn` | Bounty board (create, accept, pay, team entries, my views) |
 | `legion` | AIBTC News Legion, At Stake side legions (El Salvador) |
-| `markets` | At Stake market, Stacks Market redeem |
+| `markets` | At Stake market |
 | `dev` | Scaffolding, OpenRouter, settings, inference marketplace, arXiv |
 
 The server's instructions list the groups that are off, so the agent can tell you which one to enable. The OpenRouter `bridge` starts from the full set and narrows it with its own `--read-only`/`--allow`/`--block` flags.

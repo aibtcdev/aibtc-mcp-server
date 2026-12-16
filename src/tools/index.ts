@@ -29,7 +29,6 @@ import { registerMempoolTools } from "./mempool.tools.js";
 import { registerNostrTools } from "./nostr.tools.js";
 import { registerRelayDiagnosticTools } from "./relay-diagnostic.tools.js";
 import { registerNonceTools } from "./nonce.tools.js";
-import { registerStacksMarketTools } from "./stacks-market.tools.js";
 import { registerTeneroTools } from "./tenero.tools.js";
 import { registerOrdinalsP2PTools } from "./ordinals-p2p.tools.js";
 import { registerTaprootMultisigTools } from "./taproot-multisig.tools.js";
@@ -181,8 +180,6 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
   // Nonce Diagnostics (sender nonce health, gap-fill — issue #413)
   inGroup("stacks", registerNonceTools);
 
-  // Stacks Market (retired stacksmarket.app): redeem and position only
-  inGroup("markets", registerStacksMarketTools);
 
   // Tenero market analytics (token info, gainers/losers, trending pools, wallet trades)
   inGroup("defi", registerTeneroTools);

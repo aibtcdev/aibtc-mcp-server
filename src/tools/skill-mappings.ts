@@ -361,10 +361,6 @@ export const TOOL_SKILL_MAP: Record<string, string> = {
   sip018_sign: "signing",
   sip018_verify: "signing",
 
-  // stacks-market skill — prediction market operations
-  stacks_market_get_position: "stacks-market",
-  stacks_market_redeem: "stacks-market",
-
   // tenero skill — market data and analytics (Tenero API)
   tenero_holder_stats: "tenero",
   tenero_market_stats: "tenero",

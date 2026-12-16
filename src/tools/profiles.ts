@@ -73,7 +73,7 @@ export const TOOL_GROUPS = {
   social: "Nostr, AIBTC inbox",
   earn: "Bounty board (create, accept, pay, team entries, my views)",
   legion: "AIBTC News Legion, At Stake side legions (El Salvador)",
-  markets: "At Stake market, Stacks Market redeem",
+  markets: "At Stake market",
   dev: "Scaffolding, OpenRouter, settings, inference marketplace, arXiv",
 } as const;
 
