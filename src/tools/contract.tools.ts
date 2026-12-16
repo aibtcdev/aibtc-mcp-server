@@ -4,7 +4,7 @@ import { z } from "zod";
 import { PostConditionMode, PostCondition } from "@stacks/transactions";
 import { getAccount, NETWORK } from "../services/x402.service.js";
 import { callContract, deployContract, type TransferResult } from "../transactions/builder.js";
-import { sponsoredContractCall, sponsoredContractDeploy } from "../transactions/sponsor-builder.js";
+import { sponsoredContractCall, sponsoredContractDeploy, sponsorReport } from "../transactions/sponsor-builder.js";
 import { parseArgToClarityValue } from "../transactions/clarity-values.js";
 import { getHiroApi, getTransactionStatus } from "../services/hiro-api.js";
 import { getExplorerTxUrl } from "../config/networks.js";
@@ -191,7 +191,7 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
           function: functionName,
           args: functionArgs,
           network: NETWORK,
-          ...(sponsored && { sponsored: true }),
+          ...sponsorReport(sponsored, result),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -234,7 +234,7 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
         return await confirmedTxResponse(result.txid, {
           contractId: `${account.address}.${contractName}`,
           network: NETWORK,
-          ...(sponsored && { sponsored: true }),
+          ...sponsorReport(sponsored, result),
         });
       } catch (error) {
         return createErrorResponse(error);
@@ -296,6 +296,10 @@ Spending limit: STX and sBTC leaving this wallet are metered against the wallet'
         const sender = senderAddress || contractId.split(".")[0];
 
         const result = await hiro.callReadOnlyFunction(contractId, functionName, clarityArgs, sender);
+        if (!result.okay) {
+          // The node's own reason (e.g. an unknown function or a runtime error).
+          throw new Error(`${contractId}.${functionName} failed: ${result.cause ?? "the node gave no cause"}`);
+        }
 
         return createJsonResponse({
           contractId,

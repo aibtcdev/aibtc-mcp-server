@@ -1,3 +1,4 @@
+import { formatStx } from "../utils/formatting.js";
 import { ClarityValue, bufferCV, uintCV, stringUtf8CV, hexToCV, cvToJSON, tupleCV, principalCV, Pc } from "@stacks/transactions";
 import { asciiToBytes } from "@stacks/common";
 import { HiroApiService, getHiroApi } from "./hiro-api.js";
@@ -181,7 +182,7 @@ export class BnsService {
     }
 
     const amountMicroStx = String(priceValue);
-    const amountStx = (BigInt(amountMicroStx) / BigInt(1_000_000)).toString();
+    const amountStx = formatStx(amountMicroStx).replace(" STX", "");
     return {
       units: "ustx",
       amount: amountMicroStx,

@@ -314,3 +314,17 @@ async function submitToSponsorRelay(
 
   return data as SponsorRelayResponse;
 }
+
+/**
+ * The sponsorship fields a tool reports. A sponsored request the relay refused
+ * and that went out self-paid is reported as such, so the caller knows the
+ * wallet paid the fee.
+ */
+export function sponsorReport(
+  requested: boolean | undefined,
+  result: TransferResult
+): { sponsored?: boolean; fallbackReason?: string } {
+  if (!requested) return {};
+  if (result.fallback) return { sponsored: false, fallbackReason: result.fallbackReason };
+  return { sponsored: true };
+}

@@ -31,7 +31,8 @@ vi.mock("../../src/transactions/builder.js", () => ({
   deployContract: mockDeployContract,
 }));
 
-vi.mock("../../src/transactions/sponsor-builder.js", () => ({
+vi.mock("../../src/transactions/sponsor-builder.js", async (importOriginal) => ({
+  sponsorReport: (await importOriginal<typeof import("../../src/transactions/sponsor-builder.js")>()).sponsorReport,
   sponsoredContractCall: mockSponsoredContractCall,
   sponsoredContractDeploy: mockSponsoredContractDeploy,
 }));

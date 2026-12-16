@@ -12,7 +12,7 @@ export function registerTokenTools(server: McpServer): void {
     {
       description: `Get the balance of any SIP-010 token for a wallet address.
 
-Supports well-known tokens by symbol: sBTC, USDCx, ALEX, DIKO
+Supports well-known tokens by symbol: sBTC, USDCx, ALEX, wSTX; any other token by contract ID
 Or use the full contract ID: address.contract-name`,
       inputSchema: z.object({
         token: z.string().describe("Token symbol (e.g., 'USDCx', 'sBTC') or contract ID"),
@@ -54,7 +54,7 @@ Or use the full contract ID: address.contract-name`,
     {
       description: `Transfer any SIP-010 token to a recipient address.
 
-Supports well-known tokens by symbol: sBTC, USDCx, ALEX, DIKO
+Supports well-known tokens by symbol: sBTC, USDCx, ALEX, wSTX; any other token by contract ID
 Or use the full contract ID.`,
       inputSchema: z.object({
         token: z.string().describe("Token symbol (e.g., 'USDCx') or contract ID"),
