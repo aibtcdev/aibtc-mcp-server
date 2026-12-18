@@ -195,6 +195,59 @@ setInterval(() => {
 }, 300000).unref();
 
 /**
+ * Serialize a JSON-compatible value with object keys sorted lexicographically
+ * at every depth while preserving `JSON.stringify` semantics:
+ * - object properties whose value serializes to `undefined` (such as `undefined`,
+ *   functions, symbols, or `toJSON()` returning `undefined`) are omitted
+ * - array order is preserved, with non-serializable elements rendered as `null`
+ * - `toJSON()` methods (such as `Date.prototype.toJSON`) are honored
+ * - numeric-string object keys sort lexicographically alongside other keys rather
+ *   than following V8 integer-index insertion order
+ */
+function canonicalizeJson(
+  value: unknown,
+  seen: WeakSet<object> = new WeakSet()
+): string | undefined {
+  if (
+    value !== null &&
+    typeof value === "object" &&
+    typeof (value as { toJSON?: unknown }).toJSON === "function"
+  ) {
+    value = (value as { toJSON: () => unknown }).toJSON();
+  }
+
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value);
+  }
+
+  if (seen.has(value)) {
+    throw new TypeError("Converting circular structure to JSON");
+  }
+  seen.add(value);
+
+  try {
+    if (Array.isArray(value)) {
+      const items = value.map((item) => canonicalizeJson(item, seen) ?? "null");
+      return `[${items.join(",")}]`;
+    }
+
+    const entries: string[] = [];
+    for (const key of Object.keys(value).sort()) {
+      const rendered = canonicalizeJson(
+        (value as Record<string, unknown>)[key],
+        seen
+      );
+      if (rendered !== undefined) {
+        entries.push(`${JSON.stringify(key)}:${rendered}`);
+      }
+    }
+    return `{${entries.join(",")}}`;
+  } finally {
+    seen.delete(value);
+  }
+}
+
+/**
  * Generate a stable deduplication key for a request
  */
 export function generateDedupKey(
@@ -203,7 +256,7 @@ export function generateDedupKey(
   params?: Record<string, string>,
   data?: Record<string, unknown>
 ): string {
-  const payload = JSON.stringify({ method, url, params, data });
+  const payload = canonicalizeJson({ method, url, params, data }) ?? "";
   return createHash('sha256').update(payload).digest('hex');
 }
 
