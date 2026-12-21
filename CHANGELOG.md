@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.1.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v2.0.1...mcp-server-v2.1.0) (2026-12-21)
+
+
+### Features
+
+* **swarm:** add AIBTC Swarm MCP tools ([#930](https://github.com/aibtcdev/aibtc-mcp-server/issues/930)) ([551f675](https://github.com/aibtcdev/aibtc-mcp-server/commit/551f675656971e751b91a9a84796c694c5b50e30))
+
 ## [2.0.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v2.0.0...mcp-server-v2.0.1) (2026-12-21)
 
 
