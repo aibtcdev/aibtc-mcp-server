@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v2.0.0...mcp-server-v2.0.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* third post-merge audit fixes ([#928](https://github.com/aibtcdev/aibtc-mcp-server/issues/928)) ([bd30571](https://github.com/aibtcdev/aibtc-mcp-server/commit/bd30571f7795fbbe1f080c9dd040626623d53d82))
+
 ## [2.0.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v1.85.0...mcp-server-v2.0.0) (2026-12-16)
 
 
