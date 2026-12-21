@@ -170,6 +170,16 @@ describe("disable + overrides", () => {
     );
   });
 
+  it("a cap of 0 refuses any spend (the bridge's --max-spend-ustx 0)", async () => {
+    process.env.SPEND_LIMIT_SESSION_USTX = "0";
+    await expect(reserve("ustx", 1n, addr())).rejects.toThrow(SpendLimitError);
+  });
+
+  it("a negative cap falls back to the default", async () => {
+    process.env.SPEND_LIMIT_SESSION_USTX = "-1";
+    await expect(reserve("ustx", 1_000_000n, addr())).resolves.toBeDefined();
+  });
+
   it("zero/negative amounts are no-ops", async () => {
     await expect(reserve("ustx", 0n, addr())).resolves.toBeDefined();
     await expect(reserve("ustx", -5n, addr())).resolves.toBeDefined();

@@ -72,6 +72,8 @@ export interface AppConfig {
   autoLockTimeout: number; // Minutes, 0 = never
   hiroApiKey?: string;
   stacksApiUrl?: string;
+  /** The network stacksApiUrl serves; it is not used for the other one. */
+  stacksApiUrlNetwork?: Network;
   /** Set by inbox_auto_reply_configure; unset means auto-reply was never configured. */
   inboxAutoReply?: {
     enabled: boolean;
@@ -385,35 +387,54 @@ export async function clearHiroApiKey(): Promise<void> {
 // Custom Stacks API URL Management (in-memory cached)
 // ============================================================================
 
-let _cachedStacksApiUrl: string | null | undefined = undefined; // undefined = not yet loaded
+// undefined = not yet loaded; null = none stored.
+let _cachedStacksApiUrl: { url: string; network: Network | null } | null | undefined = undefined;
 
 /**
- * Get stored custom Stacks API URL (cached in memory after first read).
- * Returns empty string if no custom URL is stored.
+ * The custom Stacks API URL for `network`, or "" when none is stored for it.
+ * A node serves one chain, so a URL set while on testnet is not used for the
+ * mainnet-pinned tools (Legion, At Stake), and the other way round. A URL
+ * stored before the network was recorded serves the server's NETWORK, the
+ * only network it could have been set for.
  */
-export async function getStacksApiUrl(): Promise<string> {
-  if (_cachedStacksApiUrl !== undefined) return _cachedStacksApiUrl || "";
-  const config = await readAppConfig();
-  _cachedStacksApiUrl = config.stacksApiUrl || null;
-  return _cachedStacksApiUrl || "";
+export async function getStacksApiUrl(network: Network): Promise<string> {
+  if (_cachedStacksApiUrl === undefined) {
+    const config = await readAppConfig();
+    _cachedStacksApiUrl = config.stacksApiUrl
+      ? { url: config.stacksApiUrl, network: config.stacksApiUrlNetwork ?? null }
+      : null;
+  }
+  if (!_cachedStacksApiUrl) return "";
+  const serves = _cachedStacksApiUrl.network ?? serverNetwork();
+  return serves === network ? _cachedStacksApiUrl.url : "";
+}
+
+/** The server's configured network (NETWORK env, default mainnet). */
+function serverNetwork(): Network {
+  return process.env.NETWORK === "testnet" ? "testnet" : "mainnet";
 }
 
 /**
- * Save custom Stacks API URL to config and update in-memory cache.
+ * Save the custom Stacks API URL for `network` to config and update the cache.
  */
-export async function setStacksApiUrl(url: string): Promise<void> {
+export async function setStacksApiUrl(url: string, network: Network): Promise<void> {
   const config = await readAppConfig();
   config.stacksApiUrl = url;
+  config.stacksApiUrlNetwork = network;
   await writeAppConfig(config);
-  _cachedStacksApiUrl = url;
+  _cachedStacksApiUrl = { url, network };
 }
 
 /**
- * Remove custom Stacks API URL from config and clear in-memory cache.
+ * Remove custom Stacks API URL for `network` from config and clear in-memory cache.
+ * Returns true if a URL for `network` was stored and cleared, false otherwise.
  */
-export async function clearStacksApiUrl(): Promise<void> {
+export async function clearStacksApiUrl(network: Network): Promise<boolean> {
+  if (!(await getStacksApiUrl(network))) return false;
   const config = await readAppConfig();
   delete config.stacksApiUrl;
+  delete config.stacksApiUrlNetwork;
   await writeAppConfig(config);
   _cachedStacksApiUrl = null;
+  return true;
 }

@@ -195,8 +195,10 @@ interface DirectoryPage {
 export function fetchDirectoryEntries(): Promise<DirectoryEntry[]> {
   return cached("directory", async () => {
     const entries: DirectoryEntry[] = [];
-    let total = Infinity;
-    for (let page = 0; page < DIRECTORY_MAX_PAGES && entries.length < total; page++) {
+    // A page can hold fewer rows than the limit before the end (the live
+    // first page returns 48 of 50), so paging follows offsets up to the
+    // server's total, not the row count of each page.
+    for (let page = 0; page < DIRECTORY_MAX_PAGES; page++) {
       const offset = page * DIRECTORY_PAGE_SIZE;
       const data = (await fetchJson(
         `${DIRECTORY_URL}?limit=${DIRECTORY_PAGE_SIZE}&offset=${offset}`
@@ -204,7 +206,9 @@ export function fetchDirectoryEntries(): Promise<DirectoryEntry[]> {
       if (!Array.isArray(data.entries)) {
         throw new Error(`${DIRECTORY_URL} response has no entries array`);
       }
-      total = data.total ?? entries.length + data.entries.length;
+      if (typeof data.total !== "number") {
+        throw new Error(`${DIRECTORY_URL} response has no total; cannot tell when the list ends`);
+      }
       for (const e of data.entries) {
         if (!e.url) continue;
         entries.push({
@@ -215,7 +219,7 @@ export function fetchDirectoryEntries(): Promise<DirectoryEntry[]> {
           owner: e.owner ?? "",
         });
       }
-      if (data.entries.length < DIRECTORY_PAGE_SIZE) break;
+      if (data.entries.length === 0 || offset + DIRECTORY_PAGE_SIZE >= data.total) break;
     }
     return entries;
   });

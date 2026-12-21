@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { getWalletManager } from "../services/wallet-manager.js";
+import { MAX_AUTO_LOCK_MINUTES } from "../config/auto-lock.js";
 import {
   getLightningManager,
   LightningWalletMismatchError,
@@ -666,8 +667,10 @@ If the wallet is currently unlocked, it will be locked after rotation (requires 
       inputSchema: z.object({
         minutes: z
           .number()
+          .int()
           .min(0)
-          .describe("Minutes until auto-lock (0 = never auto-lock)"),
+          .max(MAX_AUTO_LOCK_MINUTES)
+          .describe(`Minutes until auto-lock, at most ${MAX_AUTO_LOCK_MINUTES} (about 24.8 days); 0 = never auto-lock`),
       }),
     },
     async ({ minutes }) => {

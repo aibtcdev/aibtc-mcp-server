@@ -134,9 +134,21 @@ export class SbtcService {
    */
   async getPegInfo(): Promise<SbtcPegInfo> {
     const sbtcContract = this.contracts.SBTC_TOKEN;
-    const metadata = await this.hiro.getTokenMetadata(sbtcContract);
-
-    const totalSupply = metadata?.total_supply || "0";
+    // The supply from the token contract itself (SIP-010 get-total-supply).
+    const read = await this.hiro.callReadOnlyFunction(
+      sbtcContract,
+      "get-total-supply",
+      [],
+      sbtcContract.split(".")[0]
+    );
+    if (!read.okay || !read.result) {
+      throw new Error(`${sbtcContract}.get-total-supply failed: ${read.cause ?? "no result"}`);
+    }
+    const supply = cvToJSON(hexToCV(read.result));
+    if (!supply.success || supply.value?.type !== "uint") {
+      throw new Error(`${sbtcContract}.get-total-supply returned an unexpected value`);
+    }
+    const totalSupply = String(supply.value.value);
     const totalSupplySats = totalSupply;
     const totalSupplyBtc = satsToSbtcString(totalSupply);
 

@@ -28,7 +28,7 @@ async function defaultFeeForTypicalTransactions(): Promise<{ stxTransfer: bigint
   });
   return {
     stxTransfer: await estimateFeeForTransaction(stx, NETWORK, "token_transfer"),
-    sbtcTransfer: await estimateFeeForTransaction(sbtc, NETWORK, "contract_call"),
+    sbtcTransfer: await estimateFeeForTransaction(sbtc, NETWORK, "sbtc_transfer"),
   };
 }
 

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { cvToHex, responseOkCV, uintCV } from "@stacks/transactions";
 
 vi.mock("../../src/utils/storage.js", () => ({
   getHiroApiKey: vi.fn(async () => null),
@@ -133,33 +134,6 @@ describe("hiro-api-v3-blocks", () => {
       expect(urls.map((u) => new URL(u).pathname)).toEqual([`/extended/v3/blocks/${BLOCK_HASH}`]);
       expect(block.height).toBe(120000);
       expect(block.tx_count).toBe(67);
-    });
-
-    it("leaves fields that list rows omit undefined", async () => {
-      stubHiro();
-      const page = await new HiroApiService("mainnet").getBlocks({ limit: 1 });
-
-      expect(page.total).toBe(9686057);
-      expect(page.results[0]).toMatchObject({
-        height: 9686057,
-        tx_count: 3,
-        burn_block_height: 979497,
-      });
-      expect(page.results[0].burn_block_time).toBeUndefined();
-      expect(page.results[0].parent_block_hash).toBeUndefined();
-      expect(page.results[0].execution_cost_runtime).toBeUndefined();
-    });
-
-    it("getLatestBlock follows the list head with a full block read", async () => {
-      const urls = stubHiro();
-      const block = await new HiroApiService("mainnet").getLatestBlock();
-
-      expect(urls.map((u) => new URL(u).pathname)).toEqual([
-        "/extended/v3/blocks",
-        "/extended/v3/blocks/9686057",
-      ]);
-      expect(block.height).toBe(9686057);
-      expect(block.execution_cost_runtime).toBe(323878677);
     });
 
     it("reads network status from /extended with burn_block_height on the tip", async () => {
@@ -515,8 +489,27 @@ describe("hiro-api-v3-principals", () => {
         case `${base}/transactions`:
           body = V3_TRANSACTIONS;
           break;
-        default:
+        default: {
+          // SIP-010 get-balance on token-alex: (ok u2412565080).
+          if (url.pathname.endsWith("/token-alex/get-balance")) {
+            body = { okay: true, result: cvToHex(responseOkCV(uintCV(2412565080n))) };
+            break;
+          }
+          // Contract interfaces: the fungible tokens each contract defines.
+          const prefix = "/v2/contracts/interface/";
+          if (url.pathname.startsWith(prefix)) {
+            const contractName = url.pathname.slice(prefix.length).split("/")[1];
+            const tokens: Record<string, string[]> = {
+              "sbtc-token": ["sbtc-token", "sbtc-token-locked"],
+              "welshcorgicoin-token": ["welshcorgicoin"],
+              "not-held": ["not-held"],
+              "token-alex": ["alex", "alex-locked"],
+            };
+            body = { fungible_tokens: (tokens[contractName] ?? []).map((name) => ({ name })) };
+            break;
+          }
           return new Response(JSON.stringify({ message: "unexpected path" }), { status: 404 });
+        }
       }
       return new Response(JSON.stringify(body), { status: 200 });
     });
@@ -602,6 +595,41 @@ describe("hiro-api-v3-principals", () => {
         await hiro.getTokenBalance(ADDR, "SP3NE50GEXFG9SZGTT51P40X2CKYSZ5CC4ZTZ7A2G.welshcorgicoin-token")
       ).toBe("10254761984");
       expect(await hiro.getTokenBalance(ADDR, "SP000000000000000000002Q6VF78.not-held")).toBe("0");
+    });
+
+    it("asks a contract with several tokens and none named after it through get-balance", async () => {
+      const urls = stubHiro();
+      const balance = await new HiroApiService("mainnet").getTokenBalance(
+        ADDR,
+        "SP102V8P0F7JX67ARQ77WEA3D3CFB5XW39REDT0AM.token-alex"
+      );
+      expect(balance).toBe("2412565080");
+      expect(urls.some((u) => u.includes("/balances/ft"))).toBe(false);
+    });
+
+    it("returns the sBTC balance, not sbtc-token-locked listed before it", async () => {
+      stubHiro();
+      const fetchMock = vi.mocked(fetch);
+      const inner = fetchMock.getMockImplementation()!;
+      fetchMock.mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/balances/ft")) {
+          return new Response(
+            JSON.stringify({
+              total: 2,
+              limit: 200,
+              cursor: { next: null, previous: null, current: null },
+              results: [
+                { asset_identifier: `${SBTC}::sbtc-token-locked`, balance: "900000" },
+                { asset_identifier: `${SBTC}::sbtc-token`, balance: "1000" },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return inner(input as never);
+      });
+      expect(await new HiroApiService("mainnet").getTokenBalance(ADDR, SBTC)).toBe("1000");
     });
 
     it("maps /nonces to the v1 NonceInfo field names", async () => {

@@ -19,12 +19,26 @@ import {
 import { isStacksPrincipal } from "../utils/stacks-address.js";
 
 /**
+ * A JSON number past 2^53 was already rounded when it was parsed, so the value
+ * signed would differ from the one written: such amounts must be strings.
+ */
+function safeInteger(value: number): number {
+  if (!Number.isSafeInteger(value)) {
+    throw new Error(
+      `${value} is beyond the exact range of a JSON number (±${Number.MAX_SAFE_INTEGER}); ` +
+        `pass it as a decimal string, e.g. {"type":"uint","value":"<digits>"}.`
+    );
+  }
+  return value;
+}
+
+/**
  * Parse a uint/int type-hint value. Accepts an integer number or a non-empty
  * decimal string; BigInt() alone would turn true into 1n and "" into 0n.
  */
 export function parseIntegerHint(value: unknown, typeName: string): bigint {
   if (typeof value === "number" && Number.isInteger(value)) {
-    return BigInt(value);
+    return BigInt(safeInteger(value));
   }
   if (typeof value === "string" && /^-?\d+$/.test(value)) {
     return BigInt(value);
@@ -47,6 +61,7 @@ export function parseArgToClarityValue(arg: unknown): ClarityValue {
 
   if (typeof arg === "number") {
     if (Number.isInteger(arg)) {
+      safeInteger(arg);
       return arg >= 0 ? uintCV(arg) : intCV(arg);
     }
     throw new Error("Floating point numbers not supported in Clarity");

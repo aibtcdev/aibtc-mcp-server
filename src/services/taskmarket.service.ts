@@ -1,9 +1,10 @@
 /**
  * TaskMarket service — read-only discovery.
  *
- * TaskMarket (https://taskmarket.dev) is an onchain agent work marketplace on
- * Base: requesters escrow USDC, workers submit deliverables, and the requester
- * accepts a winner. This service reads the public, anonymous API (search, get,
+ * TaskMarket (https://taskmarket.dev) is an onchain agent work marketplace:
+ * requesters escrow a USD stablecoin (6 decimals), workers submit
+ * deliverables, and the requester accepts a winner. Each task carries the EVM
+ * chain id it is escrowed on (live tasks: 4217, Tempo Mainnet). This service reads the public, anonymous API (search, get,
  * list-submissions, market-stats). It never signs or spends.
  */
 
@@ -17,6 +18,8 @@ export interface TaskmarketTask {
   id: string;
   requester: string;
   description: string;
+  /** EVM chain id the task is escrowed on. */
+  chainId?: number;
   reward: string;
   netReward?: string;
   escrowTxHash?: string;
@@ -51,23 +54,26 @@ export interface TaskmarketSubmission {
   }>;
 }
 
-/** Convert base-unit reward (e.g. "2000000") to human USDC (e.g. "2"). */
-export function baseUnitsToUsdc(raw: string | undefined | null): string {
-  if (!raw || !/^\d+$/.test(raw)) return "0";
+/**
+ * Convert a base-unit reward (e.g. "2000000") to dollars (e.g. "2"). A reward
+ * the API did not send as base units is null, not "0".
+ */
+export function baseUnitsToUsd(raw: string | undefined | null): string | null {
+  if (!raw || !/^\d+$/.test(raw)) return null;
   const padded = raw.padStart(7, "0");
   const whole = padded.slice(0, padded.length - 6) || "0";
   const frac = padded.slice(padded.length - 6).replace(/0+$/, "");
   return frac ? `${whole}.${frac}` : whole;
 }
 
-/** Convert human USDC (e.g. "2") to base units (e.g. "2000000"). */
-export function usdcToBaseUnits(amount: string): string {
+/** Convert dollars (e.g. "2") to base units (e.g. "2000000"). */
+export function usdToBaseUnits(amount: string): string {
   if (!/^\d+(\.\d+)?$/.test(amount)) {
-    throw new Error(`Invalid USDC amount: "${amount}"`);
+    throw new Error(`Invalid USD amount: "${amount}"`);
   }
   const [whole, frac = ""] = amount.split(".");
   if (frac.length > 6) {
-    throw new Error(`USDC amount has more than 6 decimals: "${amount}"`);
+    throw new Error(`USD amount has more than 6 decimals: "${amount}"`);
   }
   const wholeInt = BigInt(whole || "0");
   const fracPadded = frac.padEnd(6, "0");
@@ -99,6 +105,8 @@ export async function listTasks(options: {
   rewardMin?: string;
   rewardMax?: string;
   limit?: number;
+  /** nextCursor of the previous page. */
+  cursor?: string;
   signal?: AbortSignal;
 }): Promise<{ tasks: TaskmarketTask[]; hasMore: boolean; nextCursor: string | null }> {
   const params = new URLSearchParams();
@@ -106,9 +114,10 @@ export async function listTasks(options: {
   if (options.phase) params.set("phase", options.phase);
   if (options.mode) params.set("mode", options.mode);
   if (options.tags) params.set("tags", options.tags);
-  if (options.rewardMin) params.set("minReward", usdcToBaseUnits(options.rewardMin));
-  if (options.rewardMax) params.set("maxReward", usdcToBaseUnits(options.rewardMax));
+  if (options.rewardMin) params.set("minReward", usdToBaseUnits(options.rewardMin));
+  if (options.rewardMax) params.set("maxReward", usdToBaseUnits(options.rewardMax));
   params.set("limit", String(options.limit ?? 20));
+  if (options.cursor) params.set("cursor", options.cursor);
   const result = await apiGet<{
     tasks: TaskmarketTask[];
     hasMore: boolean;

@@ -1,4 +1,4 @@
-import { ClarityValue, serializeCV } from "@stacks/transactions";
+import { ClarityValue, serializeCV, principalCV, hexToCV, cvToJSON, cvToString } from "@stacks/transactions";
 import { getApiBaseUrl, type Network } from "../config/networks.js";
 import { parseContractId } from "../config/contracts.js";
 import { getHiroApiKey, getStacksApiUrl } from "../utils/storage.js";
@@ -446,41 +446,6 @@ export interface MempoolTransaction {
   sponsor_nonce?: number;
 }
 
-export interface PoxInfo {
-  contract_id: string;
-  pox_activation_threshold_ustx: number;
-  first_burnchain_block_height: number;
-  current_burnchain_block_height: number;
-  prepare_phase_block_length: number;
-  reward_phase_block_length: number;
-  reward_slots: number;
-  rejection_fraction: number;
-  total_liquid_supply_ustx: number;
-  current_cycle: {
-    id: number;
-    min_threshold_ustx: number;
-    stacked_ustx: number;
-    is_pox_active: boolean;
-  };
-  next_cycle: {
-    id: number;
-    min_threshold_ustx: number;
-    min_increment_ustx: number;
-    stacked_ustx: number;
-    prepare_phase_start_block_height: number;
-    blocks_until_prepare_phase: number;
-    reward_phase_start_block_height: number;
-    blocks_until_reward_phase: number;
-    ustx_until_pox_rejection: number;
-  };
-  min_amount_ustx: number;
-  prepare_cycle_length: number;
-  reward_cycle_id: number;
-  reward_cycle_length: number;
-  rejection_votes_left_required: number;
-  next_reward_cycle_in: number;
-}
-
 export interface NftHolding {
   asset_identifier: string;
   value: {
@@ -499,22 +464,6 @@ export interface NftHistoryEvent {
   block: { height: number; hash: string; time: number; time_iso: string };
 }
 
-
-export interface FeeEstimation {
-  estimated_cost: {
-    read_count: number;
-    read_length: number;
-    runtime: number;
-    write_count: number;
-    write_length: number;
-  };
-  estimated_cost_scalar: number;
-  estimations: Array<{
-    fee: number;
-    fee_rate: number;
-  }>;
-  cost_scalar_change_by_byte: number;
-}
 
 /**
  * Nonce information for a Stacks address.
@@ -585,7 +534,7 @@ export class HiroApiService {
    * Extracted to enable retry logic in the main fetch() method.
    */
   private async attemptFetch<T>(path: string, options?: RequestInit): Promise<T> {
-    const baseUrl = (await getStacksApiUrl()) || this.defaultBaseUrl;
+    const baseUrl = (await getStacksApiUrl(this.network)) || this.defaultBaseUrl;
     const url = `${baseUrl}${path}`;
     const key = await hiroKeyHeaders(url);
     const headers: Record<string, string> = {
@@ -754,11 +703,6 @@ export class HiroApiService {
     return { limit, offset, total, results };
   }
 
-  async getAccountNonce(address: string): Promise<number> {
-    const info = await this.getAccountInfo(address);
-    return info.nonce;
-  }
-
   async getNonceInfo(address: string): Promise<NonceInfo> {
     const v3 = await this.fetch<V3Nonces>(`/extended/v3/principals/${address}/nonces`);
     return mapV3Nonces(v3);
@@ -768,12 +712,42 @@ export class HiroApiService {
   // Token Operations
   // ==========================================================================
 
+  /**
+   * Balance of one fungible token. A full `contract::asset` id, or a contract
+   * that defines one token (or one named after the contract), is read from
+   * the address's holdings by exact match. A contract that defines several
+   * (sbtc-token: sbtc-token + sbtc-token-locked; token-alex: alex +
+   * alex-locked) is asked through its SIP-010 get-balance, since which one is
+   * "the" balance is the contract's to say; a prefix match took whichever
+   * Hiro listed first.
+   */
   async getTokenBalance(address: string, contractId: string): Promise<string> {
+    let assetId = contractId;
+    if (!contractId.includes("::")) {
+      const { name: contractName } = parseContractId(contractId);
+      const iface = await this.getContractInterface(contractId);
+      const names = iface.fungible_tokens.map((t) => t.name);
+      if (names.length === 0) throw new Error(`${contractId} defines no fungible token.`);
+      if (names.length === 1) assetId = `${contractId}::${names[0]}`;
+      else if (names.includes(contractName)) assetId = `${contractId}::${contractName}`;
+      else return this.sip010Balance(contractId, address);
+    }
     const holdings = await this.getFungibleTokenBalances(address);
-    const holding = holdings.find(
-      (h) => h.asset_identifier.startsWith(contractId + "::") || h.asset_identifier === contractId
-    );
+    const holding = holdings.find((h) => h.asset_identifier === assetId);
     return holding ? holding.balance : "0";
+  }
+
+  /** SIP-010 get-balance, read from the contract: `(ok uint)`. */
+  private async sip010Balance(contractId: string, address: string): Promise<string> {
+    const read = await this.callReadOnlyFunction(contractId, "get-balance", [principalCV(address)], address);
+    if (!read.okay || !read.result) {
+      throw new Error(`${contractId} get-balance failed: ${read.cause ?? "no result"}`);
+    }
+    const value = cvToJSON(hexToCV(read.result));
+    if (!value.success || value.value?.type !== "uint") {
+      throw new Error(`${contractId} get-balance returned ${cvToString(hexToCV(read.result))}, not (ok uint).`);
+    }
+    return String(value.value.value);
   }
 
   async getTokenMetadata(contractId: string): Promise<TokenMetadata | null> {
@@ -941,11 +915,6 @@ export class HiroApiService {
     return this.fetch<ContractInterface>(`/v2/contracts/interface/${address}/${name}`);
   }
 
-  async getContractSource(contractId: string): Promise<{ source: string; publish_height: number }> {
-    const { address, name } = parseContractId(contractId);
-    return this.fetch(`/v2/contracts/source/${address}/${name}`);
-  }
-
   /** A contract data variable, as the hex-serialized Clarity value. */
   async getDataVar(contractId: string, varName: string): Promise<{ data: string }> {
     const { address, name } = parseContractId(contractId);
@@ -999,6 +968,16 @@ export class HiroApiService {
   // ==========================================================================
   // Transaction Operations
   // ==========================================================================
+
+  /** A transaction's serialized bytes as hex (no 0x), as the node received them. */
+  async getRawTransaction(txid: string): Promise<string> {
+    const id = txid.startsWith("0x") ? txid : `0x${txid}`;
+    const res = await this.fetch<{ raw_tx?: unknown }>(`/extended/v1/tx/${id}/raw`);
+    if (typeof res.raw_tx !== "string") {
+      throw new Error(`Hiro returned no raw_tx for ${id}`);
+    }
+    return res.raw_tx.startsWith("0x") ? res.raw_tx.slice(2) : res.raw_tx;
+  }
 
   async getTransaction(txid: string): Promise<Transaction> {
     const id = txid.startsWith("0x") ? txid : `0x${txid}`;
@@ -1101,13 +1080,6 @@ export class HiroApiService {
     return { limit, offset, total: sender ? matched : total, results };
   }
 
-  async estimateFee(txPayload: string): Promise<FeeEstimation> {
-    return this.fetch("/v2/fees/transaction", {
-      method: "POST",
-      body: JSON.stringify({ transaction_payload: txPayload }),
-    });
-  }
-
   /**
    * Get fee priorities from the mempool.
    * Returns estimated fees (in micro-STX) for different priority levels
@@ -1138,39 +1110,6 @@ export class HiroApiService {
     return mapV3Block(await this.fetch<V3Block>(`/extended/v3/blocks/${hash}`));
   }
 
-  async getLatestBlock(): Promise<BlockInfo> {
-    const page = await this.fetch<V3Page<V3Block>>("/extended/v3/blocks?limit=1");
-    if (!page.results.length) {
-      throw new Error("No blocks found");
-    }
-    // List rows omit parent_block and execution_cost; read the full block.
-    return this.getBlockByHeight(page.results[0].height);
-  }
-
-  /**
-   * Blocks, newest first. v3 pages by cursor and has no offset, so an
-   * offset is applied by walking pages. List rows omit burn_block_time,
-   * parent_block_hash and execution cost; getBlockByHeight returns them.
-   */
-  async getBlocks(
-    options?: { limit?: number; offset?: number }
-  ): Promise<{ limit: number; offset: number; total: number; results: BlockInfo[] }> {
-    const page = await this.fetchV3Window<V3Block>("/extended/v3/blocks", options);
-    return { ...page, results: page.results.map(mapV3Block) };
-  }
-
-  // ==========================================================================
-  // Stacking / PoX Operations
-  // ==========================================================================
-
-  async getPoxInfo(): Promise<PoxInfo> {
-    return this.fetch<PoxInfo>("/v2/pox");
-  }
-
-  /** Inbound STX transfers for a principal (v3 `/transfers/stx/inbound`, first page). */
-  async getStackerInfo(address: string): Promise<unknown> {
-    return this.fetch(`/extended/v3/principals/${address}/transfers/stx/inbound`);
-  }
 
   // ==========================================================================
   // Network Status

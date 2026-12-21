@@ -1,4 +1,4 @@
-import { ClarityValue, uintCV, principalCV, noneCV, someCV, bufferCV } from "@stacks/transactions";
+import { ClarityValue, uintCV, principalCV, noneCV, someCV, bufferCV, hexToCV, cvToString, ClarityType } from "@stacks/transactions";
 import { HiroApiService, getHiroApi, FungibleTokenHolding } from "./hiro-api.js";
 import { parseContractId, getWellKnownTokens, getContracts, type Network } from "../config/index.js";
 import { callContract, type Account, type TransferResult } from "../transactions/builder.js";
@@ -71,7 +71,8 @@ export class TokensService {
     const balance = await this.hiro.getTokenBalance(address, contractId);
     const metadata = await this.hiro.getTokenMetadata(contractId);
 
-    const decimals = metadata?.decimals ?? 6;
+    const decimals =
+      typeof metadata?.decimals === "number" ? metadata.decimals : await this.sip010Decimals(contractId);
     const divisor = 10n ** BigInt(decimals);
     const balanceBigInt = BigInt(balance);
     const wholePart = balanceBigInt / divisor;
@@ -86,6 +87,26 @@ export class TokensService {
       name: metadata?.name,
       formattedBalance,
     };
+  }
+
+  /**
+   * SIP-010 get-decimals read from the contract, for a token Hiro has no
+   * metadata for: formatting with an assumed precision would misstate the
+   * balance by orders of magnitude.
+   */
+  private async sip010Decimals(contractOrAssetId: string): Promise<number> {
+    const contractId = contractOrAssetId.split("::")[0];
+    const read = await this.hiro.callReadOnlyFunction(contractId, "get-decimals", [], contractId.split(".")[0]);
+    if (!read.okay || !read.result) {
+      throw new Error(
+        `No metadata for ${contractId} and its get-decimals failed (${read.cause ?? "no result"}); cannot format the balance.`
+      );
+    }
+    const cv = hexToCV(read.result);
+    if (cv.type !== ClarityType.ResponseOk || cv.value.type !== ClarityType.UInt) {
+      throw new Error(`${contractId}.get-decimals returned ${cvToString(cv)}, not (ok uint).`);
+    }
+    return Number(cv.value.value);
   }
 
   /**
