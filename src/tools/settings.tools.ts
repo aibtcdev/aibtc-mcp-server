@@ -226,8 +226,7 @@ Example: http://localhost:3999`,
     async () => {
       try {
         await initializeStorage();
-        const hadUrl = !!(await getStacksApiUrl(NETWORK));
-        await clearStacksApiUrl();
+        const hadUrl = await clearStacksApiUrl(NETWORK);
         const defaultUrl = getApiBaseUrl(NETWORK);
 
         return createJsonResponse({

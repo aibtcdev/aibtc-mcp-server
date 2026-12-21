@@ -293,6 +293,7 @@ export class BitflowService {
       provider: BITFLOW_PROVIDER_ADDRESS,
     });
     checkSwapPostConditions(params.post_conditions, {
+      caller: account.address,
       inputToken: tokenX.contract_address,
       outputToken: tokenY.contract_address,
       amountInBase,

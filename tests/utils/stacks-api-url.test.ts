@@ -46,4 +46,18 @@ describe("custom Stacks API URL", () => {
       else process.env.NETWORK = prev;
     }
   });
+
+  it("clearStacksApiUrl clears only when the stored URL serves the requested network", async () => {
+    const storage = await freshStorage();
+    await storage.setStacksApiUrl("http://localhost:3999", "testnet");
+
+    expect(await storage.clearStacksApiUrl("mainnet")).toBe(false);
+    expect(await storage.getStacksApiUrl("testnet")).toBe("http://localhost:3999");
+
+    const reloaded = await freshStorage();
+    expect(await reloaded.getStacksApiUrl("testnet")).toBe("http://localhost:3999");
+
+    expect(await reloaded.clearStacksApiUrl("testnet")).toBe(true);
+    expect(await reloaded.getStacksApiUrl("testnet")).toBe("");
+  });
 });

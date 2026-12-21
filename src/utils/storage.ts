@@ -426,12 +426,15 @@ export async function setStacksApiUrl(url: string, network: Network): Promise<vo
 }
 
 /**
- * Remove custom Stacks API URL from config and clear in-memory cache.
+ * Remove custom Stacks API URL for `network` from config and clear in-memory cache.
+ * Returns true if a URL for `network` was stored and cleared, false otherwise.
  */
-export async function clearStacksApiUrl(): Promise<void> {
+export async function clearStacksApiUrl(network: Network): Promise<boolean> {
+  if (!(await getStacksApiUrl(network))) return false;
   const config = await readAppConfig();
   delete config.stacksApiUrl;
   delete config.stacksApiUrlNetwork;
   await writeAppConfig(config);
   _cachedStacksApiUrl = null;
+  return true;
 }

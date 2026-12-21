@@ -65,6 +65,8 @@ const STATE_FILE = path.join(os.homedir(), ".aibtc", "yield-hunter-state.json");
 
 /** Shortest check interval, the same floor as the yield_hunter_start tool. */
 const MIN_INTERVAL_SECONDS = 60;
+/** Node's setInterval clamps delays above 2^31 - 1 ms (~24.85 days) to 1 ms. */
+const MAX_INTERVAL_SECONDS = Math.floor((2 ** 31 - 1) / 1000);
 
 // ============================================================================
 // State Management
@@ -361,8 +363,15 @@ export async function main(args: string[]): Promise<void> {
     } else if (arg.startsWith("--interval=")) {
       const raw = arg.slice("--interval=".length);
       const seconds = Number(raw);
-      if (raw === "" || !Number.isInteger(seconds) || seconds < MIN_INTERVAL_SECONDS) {
-        throw new Error(`--interval must be a whole number of seconds, at least ${MIN_INTERVAL_SECONDS}; got "${raw}".`);
+      if (
+        raw === "" ||
+        !Number.isInteger(seconds) ||
+        seconds < MIN_INTERVAL_SECONDS ||
+        seconds > MAX_INTERVAL_SECONDS
+      ) {
+        throw new Error(
+          `--interval must be a whole number of seconds between ${MIN_INTERVAL_SECONDS} and ${MAX_INTERVAL_SECONDS}; got "${raw}".`
+        );
       }
       config.checkIntervalMs = seconds * 1000;
     } else if (arg.startsWith("--log-file=")) {

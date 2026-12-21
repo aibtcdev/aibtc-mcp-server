@@ -23,6 +23,8 @@ import {
 } from "@stacks/transactions";
 import { BITFLOW_QUOTES_API } from "../config/contracts.js";
 
+export const BITFLOW_STX_TOKEN = "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2";
+
 export interface BitflowV2Token {
   contract_address: string;
   symbol: string;
@@ -374,28 +376,53 @@ export function buildSwapArgs(params: BitflowV2SwapParams, fn: AbiFunction): Cla
  * than the quoted output less the slippage. Bitflow builds both, so without
  * this a wrong /swap answer would be signed as given.
  */
+function assertPostConditionType(pc: BitflowV2PostCondition, expectedToken: string, what: string): void {
+  const expectStx = expectedToken === BITFLOW_STX_TOKEN;
+  if (expectStx && !pc.post_condition_type.endsWith("_stx")) {
+    throw new Error(`${what}: expected an STX post condition type, got '${pc.post_condition_type}'.`);
+  }
+  if (!expectStx && !pc.post_condition_type.endsWith("_fungible")) {
+    throw new Error(`${what}: expected a fungible post condition type, got '${pc.post_condition_type}'.`);
+  }
+}
+
 export function checkSwapPostConditions(
   conditions: BitflowV2PostCondition[],
-  request: { inputToken: string; outputToken: string; amountInBase: string; quotedOutBase: string; slippagePct: number }
+  request: {
+    caller: string;
+    inputToken: string;
+    outputToken: string;
+    amountInBase: string;
+    quotedOutBase: string;
+    slippagePct: number;
+  }
 ): void {
   const amountIn = BigInt(request.amountInBase);
   const floorOut = (BigInt(request.quotedOutBase) * BigInt(Math.round((100 - request.slippagePct) * 100))) / 10000n;
   let outputMinimums = 0;
   conditions.forEach((pc, i) => {
     const what = `Bitflow post condition ${i} (${pc.condition_code} ${pc.amount} of ${pc.token_contract})`;
+    const isCaller = pc.sender_address === "tx-sender" || pc.sender_address === request.caller;
     // The output minimum: on tx-sender (remapped to the pool when signed) or,
-    // on DLMM routes, already on the pool.
-    if (pc.token_contract === request.outputToken && pc.condition_code === "greater_than_or_equal_to") {
+    // on DLMM routes, already on the pool. Never on literal caller, because
+    // buildSwapPostConditions only remaps "tx-sender".
+    if (
+      pc.sender_address !== request.caller &&
+      pc.token_contract === request.outputToken &&
+      pc.condition_code === "greater_than_or_equal_to"
+    ) {
+      assertPostConditionType(pc, request.outputToken, what);
       outputMinimums += 1;
       if (BigInt(pc.amount) <= 0n || BigInt(pc.amount) < floorOut) {
         throw new Error(`${what}: the output minimum is below the quote less ${request.slippagePct}% (${floorOut}).`);
       }
       return;
     }
-    if (pc.sender_address !== "tx-sender") return;
+    if (!isCaller) return;
     if (pc.token_contract !== request.inputToken) {
       throw new Error(`${what}: the wallet would send a token other than the swap input.`);
     }
+    assertPostConditionType(pc, request.inputToken, what);
     if (pc.condition_code !== "equal_to" && pc.condition_code !== "less_than_or_equal_to") {
       throw new Error(`${what}: the wallet's input is not capped.`);
     }
