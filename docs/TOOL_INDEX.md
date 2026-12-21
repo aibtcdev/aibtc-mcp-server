@@ -414,4 +414,4 @@ Scaffolding, OpenRouter, settings, inference marketplace, arXiv.
 | `scaffold_x402_ai_endpoint` | Create a complete x402 paid AI API project with OpenRouter integration. |
 | `scaffold_x402_endpoint` | Create a complete x402 paid API project as a Cloudflare Worker. |
 | `set_hiro_api_key` | Save a Hiro API key to ~/.aibtc/config.json for authenticated Hiro API requests. |
-| `set_stacks_api_url` | Point all Stacks API requests at a custom node instead of the default Hiro API. |
+| `set_stacks_api_url` | Point Stacks API requests for the current NETWORK at a custom node instead of the default Hiro API. |

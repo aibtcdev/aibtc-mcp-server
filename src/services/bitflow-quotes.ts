@@ -367,6 +367,47 @@ export function buildSwapArgs(params: BitflowV2SwapParams, fn: AbiFunction): Cla
  * responses and successful mainnet XYK swaps show, so a `>=` condition on
  * `tx-sender` for the output token is attributed to `outputPool`.
  */
+/**
+ * Check Bitflow's post conditions against the request before they are signed:
+ * the wallet's own outflow must be the input token, capped (eq/lte) at the
+ * requested amount, and there must be one minimum on the output no lower
+ * than the quoted output less the slippage. Bitflow builds both, so without
+ * this a wrong /swap answer would be signed as given.
+ */
+export function checkSwapPostConditions(
+  conditions: BitflowV2PostCondition[],
+  request: { inputToken: string; outputToken: string; amountInBase: string; quotedOutBase: string; slippagePct: number }
+): void {
+  const amountIn = BigInt(request.amountInBase);
+  const floorOut = (BigInt(request.quotedOutBase) * BigInt(Math.round((100 - request.slippagePct) * 100))) / 10000n;
+  let outputMinimums = 0;
+  conditions.forEach((pc, i) => {
+    const what = `Bitflow post condition ${i} (${pc.condition_code} ${pc.amount} of ${pc.token_contract})`;
+    // The output minimum: on tx-sender (remapped to the pool when signed) or,
+    // on DLMM routes, already on the pool.
+    if (pc.token_contract === request.outputToken && pc.condition_code === "greater_than_or_equal_to") {
+      outputMinimums += 1;
+      if (BigInt(pc.amount) <= 0n || BigInt(pc.amount) < floorOut) {
+        throw new Error(`${what}: the output minimum is below the quote less ${request.slippagePct}% (${floorOut}).`);
+      }
+      return;
+    }
+    if (pc.sender_address !== "tx-sender") return;
+    if (pc.token_contract !== request.inputToken) {
+      throw new Error(`${what}: the wallet would send a token other than the swap input.`);
+    }
+    if (pc.condition_code !== "equal_to" && pc.condition_code !== "less_than_or_equal_to") {
+      throw new Error(`${what}: the wallet's input is not capped.`);
+    }
+    if (BigInt(pc.amount) > amountIn) {
+      throw new Error(`${what}: more than the requested ${request.amountInBase}.`);
+    }
+  });
+  if (outputMinimums !== 1) {
+    throw new Error(`Bitflow returned ${outputMinimums} output minimums; expected exactly one.`);
+  }
+}
+
 export function buildSwapPostConditions(
   conditions: BitflowV2PostCondition[],
   caller: string,

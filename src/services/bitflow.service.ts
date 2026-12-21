@@ -20,6 +20,7 @@ import {
 import {
   buildSwapArgs,
   buildSwapPostConditions,
+  checkSwapPostConditions,
   getQuote,
   getQuoteRoutes,
   getQuoteTokens,
@@ -290,6 +291,13 @@ export class BitflowService {
       amountInBase,
       slippagePct,
       provider: BITFLOW_PROVIDER_ADDRESS,
+    });
+    checkSwapPostConditions(params.post_conditions, {
+      inputToken: tokenX.contract_address,
+      outputToken: tokenY.contract_address,
+      amountInBase,
+      quotedOutBase: String(route.amount_out),
+      slippagePct,
     });
     const iface = await getHiroApi(this.network).getContractInterface(params.swap_contract);
     const fn = iface.functions.find(

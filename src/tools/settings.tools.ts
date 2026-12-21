@@ -147,7 +147,7 @@ Get a free API key at https://platform.hiro.so/`,
   server.registerTool(
     "set_stacks_api_url",
     {
-      description: `Point all Stacks API requests at a custom node instead of the default Hiro API.
+      description: `Point Stacks API requests for the current NETWORK at a custom node instead of the default Hiro API. Tools pinned to the other network (Legion and At Stake are mainnet-only) keep the default.
 Use this if you run your own stacks-blockchain-api node (default port 3999) or use a third-party provider.
 The URL should serve the same /v2/ and /extended/v1/ endpoints as api.hiro.so.
 Example: http://localhost:3999`,
@@ -163,12 +163,15 @@ Example: http://localhost:3999`,
         await initializeStorage();
         // Strip trailing slash for consistency
         const cleanUrl = url.replace(/\/+$/, "");
-        await setStacksApiUrl(cleanUrl);
+        await setStacksApiUrl(cleanUrl, NETWORK);
 
         return createJsonResponse({
           success: true,
-          message: "Custom Stacks API URL saved. All subsequent Stacks API requests will use this node.",
+          message:
+            `Custom Stacks API URL saved for ${NETWORK}. Stacks API requests on ${NETWORK} will use this node; ` +
+            "tools pinned to the other network keep the default Hiro API.",
           url: cleanUrl,
+          network: NETWORK,
           storedIn: "~/.aibtc/config.json",
           tip: "Use get_stacks_api_url to verify, or delete_stacks_api_url to revert to the default Hiro API.",
         });
@@ -191,7 +194,7 @@ Example: http://localhost:3999`,
     async () => {
       try {
         await initializeStorage();
-        const customUrl = await getStacksApiUrl();
+        const customUrl = await getStacksApiUrl(NETWORK);
         const defaultUrl = getApiBaseUrl(NETWORK);
 
         return createJsonResponse({
@@ -223,7 +226,7 @@ Example: http://localhost:3999`,
     async () => {
       try {
         await initializeStorage();
-        const hadUrl = !!(await getStacksApiUrl());
+        const hadUrl = !!(await getStacksApiUrl(NETWORK));
         await clearStacksApiUrl();
         const defaultUrl = getApiBaseUrl(NETWORK);
 

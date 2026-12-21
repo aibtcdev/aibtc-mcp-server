@@ -534,7 +534,7 @@ export class HiroApiService {
    * Extracted to enable retry logic in the main fetch() method.
    */
   private async attemptFetch<T>(path: string, options?: RequestInit): Promise<T> {
-    const baseUrl = (await getStacksApiUrl()) || this.defaultBaseUrl;
+    const baseUrl = (await getStacksApiUrl(this.network)) || this.defaultBaseUrl;
     const url = `${baseUrl}${path}`;
     const key = await hiroKeyHeaders(url);
     const headers: Record<string, string> = {

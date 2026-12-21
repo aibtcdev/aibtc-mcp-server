@@ -683,6 +683,17 @@ describe("L402 interceptor reports the payment on the request config", () => {
     expect(decodeL402Invoice("lnbc").amountSats).toBe(1);
   });
 
+  it("does not pay an L402 invoice for a request that already carried an x402 payment", async () => {
+    const client = await createApiClient("https://ln.example");
+    client.defaults.adapter = async (config) => {
+      throw http402(config, { "www-authenticate": L402_HEADER }, "");
+    };
+
+    await client.get("/report", { headers: { "payment-signature": "already-paid" } }).catch(() => undefined);
+
+    expect(mockPayInvoice).not.toHaveBeenCalled();
+  });
+
   it("never hands a 402 on an already-paid L402 retry to another rail", async () => {
     const client = await createApiClient("https://ln.example");
     let calls = 0;

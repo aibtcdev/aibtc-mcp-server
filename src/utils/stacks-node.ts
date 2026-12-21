@@ -44,6 +44,6 @@ export const nodeBroadcastClient = {
 export async function stacksNodeClient(
   network: Network
 ): Promise<{ baseUrl: string; fetch: typeof nodeBroadcastClient.fetch }> {
-  const baseUrl = (await getStacksApiUrl()) || getApiBaseUrl(network);
+  const baseUrl = (await getStacksApiUrl(network)) || getApiBaseUrl(network);
   return { baseUrl, fetch: nodeBroadcastClient.fetch };
 }
