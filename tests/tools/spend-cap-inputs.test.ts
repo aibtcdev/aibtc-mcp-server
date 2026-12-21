@@ -60,6 +60,10 @@ const ALLOWED_GROUPS: Record<string, string[]> = {
     "inbox_auto_reply.maxRepliesPerRun",
   ],
 
+  // Off-chain campaign parameter: swarm_create signs a free launch message and
+  // does not spend from the wallet; payouts are separate metered transfers.
+  "off-chain campaign configuration (no spend)": ["swarm_create.max_results"],
+
   // Per-call bounds that can only tighten: they become post conditions or
   // caller spend caps that are still metered against the env cap, or they sit
   // inside an already-metered amount.
