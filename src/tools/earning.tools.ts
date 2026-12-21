@@ -44,6 +44,16 @@ export const EARNING_STRATEGIES: EarningStrategy[] = [
     reference: "https://aibtc.com/bounty",
   },
   {
+    id: "swarm",
+    name: "AIBTC Swarm Campaigns",
+    assets: ["skill / work"],
+    returns: "sBTC, STX, or USDCx payout per verified result",
+    summary:
+      "Join sponsor-funded Swarm campaigns (share, research, find, or build), submit proof with a BIP-322 signature, and get paid directly by the sponsor per verified result.",
+    start_with: ["swarm_list", "swarm_get", "swarm_submit"],
+    reference: "https://aibtc.com/swarm",
+  },
+  {
     id: "stacking",
     name: "Bitcoin Stacking (PoX)",
     assets: ["STX"],

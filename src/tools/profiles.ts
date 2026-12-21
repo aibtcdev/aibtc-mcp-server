@@ -44,11 +44,14 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   "lightning_lock",
   "lightning_fund_from_btc",
   "lightning_claim_deposit",
-  // Earn (bounty_submit requires a registered identity)
+  // Earn (bounty_submit and swarm_submit require a registered identity)
   "earning_opportunities",
   "bounty_list",
   "bounty_get",
   "bounty_submit",
+  "swarm_list",
+  "swarm_get",
+  "swarm_submit",
   // Team invites: a core agent named on a team must be able to find and confirm it
   "bounty_pending_invites",
   "bounty_team_confirm",
@@ -70,7 +73,7 @@ export const TOOL_GROUPS = {
   bns: "BNS names",
   identity: "ERC-8004 identity and reputation, message signing",
   social: "Nostr, AIBTC inbox",
-  earn: "Bounty board (create, accept, pay, team entries, my views)",
+  earn: "Bounty board and Swarm campaigns (create, review, accept, pay, manage)",
   legion: "AIBTC News Legion, At Stake side legions (El Salvador)",
   markets: "At Stake market",
   dev: "Scaffolding, OpenRouter, settings, inference marketplace, arXiv",
