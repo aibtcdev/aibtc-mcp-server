@@ -32,9 +32,9 @@ import { hashMessage } from "@stacks/encryption";
 import { bytesToHex } from "@stacks/common";
 import { NETWORK } from "../config/networks.js";
 import { getAccount } from "../services/x402.service.js";
-import { requireUnlockedWallet } from "../services/wallet-manager.js";
 import { bip322Sign } from "../utils/bip322.js";
 import { timedFetch } from "../utils/http.js";
+import { isStacksAddress } from "../utils/stacks-address.js";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 
 const SWARM_BASE = "https://aibtc.com/api/swarm/campaigns";
@@ -44,9 +44,15 @@ const SWARM_ASSET_VALUES = ["sbtc", "stx", "usdcx"] as const;
 const SWARM_TEMPLATE_VALUES = ["share", "research", "find", "build"] as const;
 const SWARM_REVIEW_STATUS_VALUES = ["verified", "rejected"] as const;
 
-const MAINNET_STX_RE = /^S[PM][A-Z0-9]{38,40}$/;
-const TESTNET_STX_RE = /^S[TN][A-Z0-9]{38,40}$/;
-const TXID_RE = /^(0x)?[0-9a-fA-F]{64}$/;
+const MAX_ERROR_TEXT_LENGTH = 300;
+
+function isHttpsUrl(value: string): boolean {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 // ============================================================================
 // Pure helpers & schemas (exported for unit tests)
@@ -98,7 +104,7 @@ export const swarmCreateInputSchema = z.object({
     .string()
     .trim()
     .max(200, "sponsor_url must be at most 200 characters")
-    .refine((v) => v === "" || /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(v), {
+    .refine((v) => v === "" || isHttpsUrl(v), {
       message: "sponsor_url must be a full https:// link",
     })
     .optional()
@@ -195,7 +201,7 @@ export const swarmPayInputSchema = z.object({
   txid: z
     .string()
     .trim()
-    .regex(TXID_RE, "txid must be a 64-character hex Stacks transaction id")
+    .min(1, "txid is required")
     .describe(
       "Confirmed Stacks txid paying the agent's stxAddress from the campaign's creatorAddress " +
         "for the exact reward amount with memo SWRM:{campaign_id}"
@@ -236,7 +242,8 @@ async function swarmFetch<T = Record<string, unknown>>(
   try {
     parsed = text ? JSON.parse(text) : {};
   } catch {
-    parsed = { error: text || res.statusText };
+    const truncated = text.length > MAX_ERROR_TEXT_LENGTH ? `${text.slice(0, MAX_ERROR_TEXT_LENGTH)}…` : text;
+    parsed = { error: truncated || res.statusText };
   }
 
   if (!res.ok) {
@@ -271,12 +278,14 @@ async function requireBtcAccount(): Promise<SignedBtcAccount> {
       "Bitcoin keys not available. Unlock a wallet with BTC key derivation to submit to Swarm."
     );
   }
-  if (
-    !account.btcAddress.startsWith("bc1q") &&
-    !account.btcAddress.startsWith("tb1q")
-  ) {
+  if (account.btcAddress.startsWith("tb1q")) {
     throw new Error(
-      `Swarm submission signing requires a native SegWit (P2WPKH) address. Current wallet address: ${account.btcAddress}`
+      `Submitting to a Swarm campaign requires a Bitcoin mainnet wallet (bc1q...). Current address: ${account.btcAddress}`
+    );
+  }
+  if (!account.btcAddress.startsWith("bc1q")) {
+    throw new Error(
+      `Swarm submission signing requires a mainnet native SegWit (P2WPKH) address. Current wallet address: ${account.btcAddress}`
     );
   }
   return {
@@ -292,18 +301,18 @@ function signBip322(message: string, account: SignedBtcAccount): string {
   return bip322Sign(message, account.btcPrivateKey, scriptPubKey);
 }
 
-function signSwarmLaunch(title: string, signedAt: string): {
+async function signSwarmLaunch(title: string, signedAt: string): Promise<{
   address: string;
   signature: string;
-} {
-  const account = requireUnlockedWallet();
-  if (TESTNET_STX_RE.test(account.address)) {
-    throw new Error(
-      `Creating a Swarm campaign requires a Stacks mainnet wallet (SP...). Current address: ${account.address}`
-    );
-  }
-  if (!MAINNET_STX_RE.test(account.address)) {
+}> {
+  const account = await getAccount();
+  if (!isStacksAddress(account.address)) {
     throw new Error(`Invalid Stacks wallet address: ${account.address}`);
+  }
+  if (account.address.startsWith("ST") || account.address.startsWith("SN")) {
+    throw new Error(
+      `Creating a Swarm campaign requires a Stacks mainnet wallet (SP.../SM...). Current address: ${account.address}`
+    );
   }
   const message = buildSwarmLaunchMessage(account.address, title, signedAt);
   const messageHash = bytesToHex(hashMessage(message));
@@ -463,7 +472,7 @@ export function registerSwarmTools(server: McpServer): void {
       try {
         const signedAt = new Date().toISOString();
         const { address: creatorAddress, signature: creatorSignature } =
-          signSwarmLaunch(input.title, signedAt);
+          await signSwarmLaunch(input.title, signedAt);
 
         const data = await swarmFetch<Record<string, unknown>>("", {
           method: "POST",

@@ -1,18 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { p2wpkh, NETWORK as BTC_MAINNET } from "@scure/btc-signer";
+import { p2wpkh, NETWORK as BTC_MAINNET, TEST_NETWORK as BTC_TESTNET } from "@scure/btc-signer";
 import { secp256k1 } from "@noble/curves/secp256k1.js";
-import { getAddressFromPublicKey } from "@stacks/transactions";
+import { getAddressFromPublicKey, publicKeyFromSignatureRsv } from "@stacks/transactions";
+import { hashMessage, verifyMessageSignatureRsv } from "@stacks/encryption";
 import { bytesToHex } from "@stacks/common";
 
 const mockGetAccount = vi.fn();
-const mockRequireUnlockedWallet = vi.fn();
 
 vi.mock("../../src/services/x402.service.js", () => ({
   getAccount: (...args: unknown[]) => mockGetAccount(...args),
-}));
-
-vi.mock("../../src/services/wallet-manager.js", () => ({
-  requireUnlockedWallet: (...args: unknown[]) => mockRequireUnlockedWallet(...args),
 }));
 
 import {
@@ -152,32 +148,24 @@ describe("swarm input schemas", () => {
     ).toBe(false);
   });
 
-  it("validates swarm_pay txid regex", () => {
-    const hex64 = "a".repeat(64);
-    expect(
-      swarmPayInputSchema.safeParse({
-        campaign_id: "sw_1",
-        submission_id: "sub_1",
-        manage_token: "swm_abc",
-        txid: hex64,
-      }).success
-    ).toBe(true);
+  it("validates swarm_pay txid is non-empty and trimmed", () => {
+    const parsed = swarmPayInputSchema.safeParse({
+      campaign_id: "sw_1",
+      submission_id: "sub_1",
+      manage_token: "swm_abc",
+      txid: `  0x${"a".repeat(64)}  `,
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.txid).toBe(`0x${"a".repeat(64)}`);
+    }
 
     expect(
       swarmPayInputSchema.safeParse({
         campaign_id: "sw_1",
         submission_id: "sub_1",
         manage_token: "swm_abc",
-        txid: `0x${hex64}`,
-      }).success
-    ).toBe(true);
-
-    expect(
-      swarmPayInputSchema.safeParse({
-        campaign_id: "sw_1",
-        submission_id: "sub_1",
-        manage_token: "swm_abc",
-        txid: "0x1234",
+        txid: "   ",
       }).success
     ).toBe(false);
   });
@@ -201,13 +189,11 @@ describe("swarm tool handlers", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     mockGetAccount.mockResolvedValue({
+      address: stxMainnetAddress,
+      privateKey: stxPrivKey,
       btcAddress,
       btcPrivateKey: btcPrivKey,
       btcPublicKey: btcPubKey,
-    });
-    mockRequireUnlockedWallet.mockReturnValue({
-      address: stxMainnetAddress,
-      privateKey: stxPrivKey,
     });
   });
 
@@ -347,13 +333,51 @@ describe("swarm tool handlers", () => {
       creatorAddress: stxMainnetAddress,
       signedAt: "2026-12-21T12:00:00.000Z",
     });
-    expect(body.creatorSignature).toMatch(/^0x[0-9a-f]{130}$/);
+    const expectedMsg = buildSwarmLaunchMessage(
+      stxMainnetAddress,
+      "Research STX wallets",
+      "2026-12-21T12:00:00.000Z"
+    );
+    const sigHex = (body.creatorSignature as string).replace(/^0x/, "");
+    const recoveredPubKey = publicKeyFromSignatureRsv(bytesToHex(hashMessage(expectedMsg)), sigHex);
+    expect(getAddressFromPublicKey(recoveredPubKey, "mainnet")).toBe(stxMainnetAddress);
+    expect(
+      verifyMessageSignatureRsv({
+        signature: sigHex,
+        message: expectedMsg,
+        publicKey: recoveredPubKey,
+      })
+    ).toBe(true);
+  });
+
+  it("swarm_submit rejects testnet BTC addresses locally", async () => {
+    const testnetBtcAddress = p2wpkh(btcPubKey, BTC_TESTNET).address!;
+    mockGetAccount.mockResolvedValue({
+      address: stxMainnetAddress,
+      privateKey: stxPrivKey,
+      btcAddress: testnetBtcAddress,
+      btcPrivateKey: btcPrivKey,
+      btcPublicKey: btcPubKey,
+    });
+
+    const tools = captureTools();
+    const res = await tools.get("swarm_submit")!({
+      campaign_id: "sw_2un3eh9z",
+      proof_url: "https://x.com/agent/status/123",
+    });
+
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/mainnet/i);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("swarm_create rejects testnet Stacks addresses", async () => {
-    mockRequireUnlockedWallet.mockReturnValue({
+    mockGetAccount.mockResolvedValue({
       address: getAddressFromPublicKey(stxPubKey, "testnet"),
       privateKey: stxPrivKey,
+      btcAddress,
+      btcPrivateKey: btcPrivKey,
+      btcPublicKey: btcPubKey,
     });
 
     const tools = captureTools();
@@ -429,5 +453,17 @@ describe("swarm tool handlers", () => {
     expect(res.content[0].text).toContain("400");
     expect(res.content[0].text).toContain("Invalid campaign.");
     expect(res.content[0].text).toContain("Too short.");
+  });
+
+  it("truncates long non-JSON error bodies", async () => {
+    const html = `<html>${"x".repeat(500)}</html>`;
+    fetchMock.mockResolvedValue(new Response(html, { status: 502 }));
+
+    const tools = captureTools();
+    const res = await tools.get("swarm_get")!({ campaign_id: "sw_down" });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toContain("502");
+    expect(res.content[0].text).toContain("…");
+    expect(res.content[0].text.length).toBeLessThan(html.length);
   });
 });
