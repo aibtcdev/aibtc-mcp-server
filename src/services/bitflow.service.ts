@@ -540,7 +540,7 @@ export class BitflowService {
     return {
       orderId: result.order.orderId,
       status: result.order.orderStatus,
-      actionType: result.order.actionType,
+      actionType: result.order.actionType ?? "",
       actionAmount: result.order.actionAmount,
     };
   }
@@ -585,11 +585,11 @@ export class BitflowService {
     this.ensureMainnet();
     const sdk = this.ensureSdk();
     const result = await sdk.getUser(stacksAddress);
-    const contracts = Object.values(result.user.keeperContracts).map((c) => ({
+    const contracts = Object.values(result.user.keeperContracts ?? {}).map((c) => ({
       identifier: c.contractIdentifier,
       status: c.contractStatus,
     }));
-    const orders = Object.values(result.user.keeperOrders).map((o) => ({
+    const orders = Object.values(result.user.keeperOrders ?? {}).map((o) => ({
       orderId: o.orderId,
       status: o.orderStatus,
     }));
