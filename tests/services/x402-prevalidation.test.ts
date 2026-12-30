@@ -337,6 +337,55 @@ describe("generateDedupKey", () => {
     const key = generateDedupKey("GET", "https://example.com");
     expect(key).toMatch(/^[0-9a-f]{64}$/);
   });
+
+  it("produces the same key when top-level and nested object keys are reordered (#911)", () => {
+    const u = "https://example.com/api/x";
+    const key1 = generateDedupKey(
+      "POST",
+      u,
+      { a: "1", b: "2" },
+      { x: 1, y: { p: 1, q: 2 }, list: [{ m: true, n: false }] }
+    );
+    const key2 = generateDedupKey(
+      "POST",
+      u,
+      { b: "2", a: "1" },
+      { list: [{ n: false, m: true }], y: { q: 2, p: 1 }, x: 1 }
+    );
+    expect(key1).toBe(key2);
+  });
+
+  it("sorts integer-like object keys deterministically alongside string keys (#911)", () => {
+    const u = "https://example.com/api/x";
+    const key1 = generateDedupKey("POST", u, undefined, { b: 1, "10": 2, "2": 3, a: 4 });
+    const key2 = generateDedupKey("POST", u, undefined, { a: 4, "2": 3, b: 1, "10": 2 });
+    expect(key1).toBe(key2);
+  });
+
+  it("omits undefined object properties at any depth to match JSON.stringify (#911)", () => {
+    const u = "https://example.com/api/x";
+    const keyEmpty = generateDedupKey("POST", u, undefined, { nested: {} });
+    const keyWithUndefined = generateDedupKey("POST", u, undefined, {
+      dropped: undefined,
+      nested: { innerDropped: undefined },
+    });
+    expect(keyEmpty).toBe(keyWithUndefined);
+
+    const rootEmpty = generateDedupKey("POST", u, undefined, {});
+    const rootUndefinedProp = generateDedupKey("POST", u, undefined, { a: undefined });
+    expect(rootEmpty).toBe(rootUndefinedProp);
+  });
+
+  it("preserves array element ordering and JSON array undefined-to-null coercion (#911)", () => {
+    const u = "https://example.com/api/x";
+    const key1 = generateDedupKey("POST", u, undefined, { arr: [1, 2, 3] });
+    const key2 = generateDedupKey("POST", u, undefined, { arr: [3, 2, 1] });
+    expect(key1).not.toBe(key2);
+
+    const withUndefinedElem = generateDedupKey("POST", u, undefined, { arr: [1, undefined, 3] });
+    const withNullElem = generateDedupKey("POST", u, undefined, { arr: [1, null, 3] });
+    expect(withUndefinedElem).toBe(withNullElem);
+  });
 });
 
 describe("checkDedupCache / recordTransaction", () => {
