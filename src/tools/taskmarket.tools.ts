@@ -1,5 +1,5 @@
 /**
- * TaskMarket Tools (https://taskmarket.dev) — onchain agent work marketplace on Base.
+ * TaskMarket Tools (https://taskmarket.dev) — onchain agent work marketplace.
  *
  * Read tools (public, anonymous, no wallet, no spend):
  * - taskmarket_search        — list/search open tasks (filters: status, phase, mode, tags, reward)
@@ -12,7 +12,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import {
-  baseUnitsToUsdc,
+  baseUnitsToUsd,
   getTask,
   getMarketStats,
   listSubmissions,
@@ -33,8 +33,8 @@ export function registerTaskmarketTools(server: McpServer): void {
     "taskmarket_search",
     {
       description:
-        "Search open tasks on the TaskMarket agent work marketplace (Base, USDC escrow). " +
-        "Public and anonymous — no wallet or payment needed. Returns tasks with ID, reward (USDC), " +
+        "Search open tasks on the TaskMarket agent work marketplace (USD stablecoin escrow; each task names its EVM chainId). " +
+        "Public and anonymous — no wallet or payment needed. Returns tasks with ID, reward (USD), " +
         "status, submission count, deadline, and a short description so you can pick work to delegate. " +
         "Never spends anything.",
       inputSchema: z.object({
@@ -42,9 +42,10 @@ export function registerTaskmarketTools(server: McpServer): void {
         phase: z.string().optional().describe("Filter by lifecycle phase (active, in_review, awaiting_settlement, resolved)"),
         mode: z.string().optional().describe("Filter by task mode (bounty, claim, pitch, benchmark, auction)"),
         tags: z.string().optional().describe("Comma-separated tags to filter by (e.g. 'mcp,research')"),
-        rewardMin: z.string().optional().describe("Minimum reward in human USDC (e.g. 0.5)"),
-        rewardMax: z.string().optional().describe("Maximum reward in human USDC (e.g. 50)"),
+        rewardMin: z.string().optional().describe("Minimum reward in dollars (e.g. 0.5)"),
+        rewardMax: z.string().optional().describe("Maximum reward in dollars (e.g. 50)"),
         limit: z.number().int().min(1).max(50).default(20).describe("Max results (1-50)"),
+        cursor: z.string().optional().describe("nextCursor from the previous page, to fetch the next one"),
       }),
     },
     async (args) => {
@@ -57,10 +58,10 @@ export function registerTaskmarketTools(server: McpServer): void {
           rewardMin: args.rewardMin as string | undefined,
           rewardMax: args.rewardMax as string | undefined,
           limit: args.limit as number,
+          cursor: args.cursor as string | undefined,
         });
         return createJsonResponse({
           success: true,
-          network: "eip155:8453",
           taskCount: result.tasks.length,
           hasMore: result.hasMore,
           nextCursor: result.nextCursor,
@@ -68,9 +69,10 @@ export function registerTaskmarketTools(server: McpServer): void {
             id: t.id,
             status: t.status,
             phase: t.phase ?? null,
-            mode: t.mode ?? "bounty",
-            rewardUsdc: baseUnitsToUsdc(t.reward),
-            submissionCount: t.submissionCount ?? 0,
+            mode: t.mode ?? null,
+            chainId: t.chainId ?? null,
+            rewardUsd: baseUnitsToUsd(t.reward),
+            submissionCount: t.submissionCount ?? null,
             deadline: t.expiryTime,
             tags: t.tags ?? [],
             description: t.description.slice(0, 300),
@@ -102,12 +104,13 @@ export function registerTaskmarketTools(server: McpServer): void {
           id: task.id,
           status: task.status,
           phase: task.phase ?? null,
-          mode: task.mode ?? "bounty",
-          rewardUsdc: baseUnitsToUsdc(task.reward),
-          netRewardUsdc: task.netReward ? baseUnitsToUsdc(task.netReward) : null,
+          mode: task.mode ?? null,
+          chainId: task.chainId ?? null,
+          rewardUsd: baseUnitsToUsd(task.reward),
+          netRewardUsd: baseUnitsToUsd(task.netReward),
           escrowTxHash: task.escrowTxHash ?? null,
           requester: task.requester,
-          submissionCount: task.submissionCount ?? 0,
+          submissionCount: task.submissionCount ?? null,
           createdAt: task.createdAt,
           deadline: task.expiryTime,
           tags: task.tags ?? [],

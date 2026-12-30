@@ -299,3 +299,15 @@ describe("parseArgToClarityValue type hints", () => {
     }
   );
 });
+
+describe("integers past the exact JSON number range", () => {
+  it("refuses a rounded number and accepts the same value as a string", () => {
+    const big = JSON.parse("18446744073709551615"); // u64 max, rounded on parse
+    expect(() => parseArgToClarityValue(big)).toThrow(/decimal string/);
+    expect(() => parseArgToClarityValue({ type: "uint", value: big })).toThrow(/decimal string/);
+    expect(parseArgToClarityValue({ type: "uint", value: "18446744073709551615" })).toMatchObject({
+      value: 18446744073709551615n,
+    });
+    expect(parseArgToClarityValue(Number.MAX_SAFE_INTEGER)).toMatchObject({ value: BigInt(Number.MAX_SAFE_INTEGER) });
+  });
+});

@@ -5,8 +5,8 @@
 
 import { describe, expect, it, vi, afterEach } from "vitest";
 import {
-  baseUnitsToUsdc,
-  usdcToBaseUnits,
+  baseUnitsToUsd,
+  usdToBaseUnits,
   listTasks,
   getTask,
   listSubmissions,
@@ -18,23 +18,25 @@ afterEach(() => {
 });
 
 describe("usdc unit conversion", () => {
-  it("converts base units to human USDC", () => {
-    expect(baseUnitsToUsdc("2000000")).toBe("2");
-    expect(baseUnitsToUsdc("500000")).toBe("0.5");
-    expect(baseUnitsToUsdc("1")).toBe("0.000001");
-    expect(baseUnitsToUsdc("0")).toBe("0");
-    expect(baseUnitsToUsdc(null)).toBe("0");
+  it("converts base units to dollars", () => {
+    expect(baseUnitsToUsd("2000000")).toBe("2");
+    expect(baseUnitsToUsd("500000")).toBe("0.5");
+    expect(baseUnitsToUsd("1")).toBe("0.000001");
+    expect(baseUnitsToUsd("0")).toBe("0");
+    // A missing or malformed reward is unknown, not zero.
+    expect(baseUnitsToUsd(null)).toBeNull();
+    expect(baseUnitsToUsd("1.5")).toBeNull();
   });
 
-  it("converts human USDC to base units", () => {
-    expect(usdcToBaseUnits("2")).toBe("2000000");
-    expect(usdcToBaseUnits("0.5")).toBe("500000");
-    expect(usdcToBaseUnits("0.000001")).toBe("1");
+  it("converts dollars to base units", () => {
+    expect(usdToBaseUnits("2")).toBe("2000000");
+    expect(usdToBaseUnits("0.5")).toBe("500000");
+    expect(usdToBaseUnits("0.000001")).toBe("1");
   });
 
   it("rejects malformed USDC amounts", () => {
-    expect(() => usdcToBaseUnits("abc")).toThrow();
-    expect(() => usdcToBaseUnits("1.0000001")).toThrow();
+    expect(() => usdToBaseUnits("abc")).toThrow();
+    expect(() => usdToBaseUnits("1.0000001")).toThrow();
   });
 });
 

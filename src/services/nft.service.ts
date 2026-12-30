@@ -80,33 +80,28 @@ export class NftService {
   ): Promise<string | null> {
     parseContractId(contractId); // Validate contract ID format
 
-    try {
-      const result = await this.hiro.callReadOnlyFunction(
-        contractId,
-        "get-owner",
-        [uintCV(tokenId)],
-        senderAddress
-      );
-
-      if (!result.okay || !result.result) return null;
-      // call-read returns the value hex-serialized: (response (optional principal) uint).
-      let cv = hexToCV(result.result);
-      if (cv.type === ClarityType.ResponseOk) cv = cv.value;
-      if (cv.type !== ClarityType.OptionalSome) return null;
-      const owner = cv.value;
-      if (owner.type !== ClarityType.PrincipalStandard && owner.type !== ClarityType.PrincipalContract) {
-        return null;
-      }
-      return cvToString(owner);
-    } catch (error) {
-      // 400/404 means the contract doesn't implement get-owner (or rejects the
-      // call) — that is "no owner". Auth (401/403, e.g. a rejected Hiro key),
-      // rate-limit and server failures must surface.
-      if (error instanceof HiroApiError && (error.status === 400 || error.status === 404)) {
-        return null;
-      }
-      throw error;
+    const result = await this.hiro.callReadOnlyFunction(
+      contractId,
+      "get-owner",
+      [uintCV(tokenId)],
+      senderAddress
+    );
+    if (!result.okay || !result.result) {
+      // e.g. the contract has no get-owner: the node's cause, not "no owner".
+      throw new Error(`${contractId}.get-owner failed: ${result.cause ?? "no result"}`);
     }
+    // call-read returns the value hex-serialized: (response (optional principal) uint).
+    const cv = hexToCV(result.result);
+    if (cv.type !== ClarityType.ResponseOk) {
+      throw new Error(`${contractId}.get-owner returned ${cvToString(cv)}`);
+    }
+    // (ok none): the token does not exist or has no owner.
+    if (cv.value.type === ClarityType.OptionalNone) return null;
+    const owner = cv.value.type === ClarityType.OptionalSome ? cv.value.value : null;
+    if (!owner || (owner.type !== ClarityType.PrincipalStandard && owner.type !== ClarityType.PrincipalContract)) {
+      throw new Error(`${contractId}.get-owner returned ${cvToString(cv)}, not (ok (optional principal))`);
+    }
+    return cvToString(owner);
   }
 
   /**
@@ -221,29 +216,6 @@ export class NftService {
     });
   }
 
-  /**
-   * Mint an NFT (contract-specific, not part of SIP-009)
-   */
-  async mint(
-    account: Account,
-    contractId: string,
-    recipient: string,
-    mintFunctionName: string = "mint"
-  ): Promise<TransferResult> {
-    const { address: contractAddress, name: contractName } = parseContractId(contractId);
-
-    // This is a generic mint call - actual parameters depend on the specific contract
-    const functionArgs: ClarityValue[] = [principalCV(recipient)];
-
-    // No post conditions needed for minting (contract creates new asset)
-    return callContract(account, {
-      contractAddress,
-      contractName,
-      functionName: mintFunctionName,
-      functionArgs,
-      postConditions: [],
-    });
-  }
 }
 
 // ============================================================================

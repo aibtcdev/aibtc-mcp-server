@@ -186,4 +186,21 @@ describe("live fetches", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1][0]).toBe("https://stx402.com/registry/list?limit=50&offset=50");
   });
+
+  it("keeps paging after a short page that is not the last (live: 48 of 50 at offset 0, total 216)", async () => {
+    const entry = (i: number) => ({ name: `E${i}`, url: `https://example.com/${i}`, category: "defi", status: "verified", owner: "SP1" });
+    const counts: Record<number, number> = { 0: 48, 50: 50, 100: 50, 150: 50, 200: 14 };
+    fetchMock.mockImplementation(async (url: string) => {
+      const offset = Number(new URL(url).searchParams.get("offset"));
+      return jsonResponse({
+        entries: Array.from({ length: counts[offset] }, (_, i) => entry(offset + i)),
+        total: 216,
+      });
+    });
+
+    const entries = await fetchDirectoryEntries();
+
+    expect(entries).toHaveLength(212);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
 });

@@ -211,15 +211,16 @@ const STORAGE_DIR = path.join(os.homedir(), ".aibtc");
 const DEFAULT_STATE_FILE = path.join(STORAGE_DIR, "spend-state.json");
 
 /**
- * Parse a positive-integer env override, falling back (with a warning) on any
- * invalid value — never silently disable a cap. Mirrors parseSatsCap in
+ * Parse a non-negative integer env override, falling back (with a warning) on
+ * any invalid value — never silently disable a cap. 0 is a valid cap: nothing
+ * may be spent (the bridge's --max-spend-* 0). Mirrors parseSatsCap in
  * x402.service.ts.
  */
 function parseLimit(envName: string, fallback: number): number {
   const raw = process.env[envName];
   if (raw === undefined || raw === "") return fallback;
   const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  if (!Number.isFinite(parsed) || parsed < 0) {
     console.error(
       `[spend-limit] Invalid ${envName}="${raw}", falling back to ${fallback}`
     );

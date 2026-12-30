@@ -46,6 +46,8 @@ export interface RelayHealthStatus {
     desyncGap: number;
   };
   stuckTransactions?: StuckTransaction[];
+  /** The sponsor's mempool could not be read: stuck transactions are unknown. */
+  stuckTransactionsError?: string;
   issues?: string[];
 }
 
@@ -247,6 +249,7 @@ export async function checkRelayHealth(network: Network): Promise<RelayHealthSta
 
     // Fetch stuck transactions from mempool for actionable diagnostics
     let stuckTransactions: StuckTransaction[] | undefined;
+    let stuckTransactionsError: string | undefined;
     try {
       const mempoolRes = await hiroApi.getMempoolTransactions({
         sponsor_address: sponsorAddress,
@@ -270,8 +273,9 @@ export async function checkRelayHealth(network: Network): Promise<RelayHealthSta
       if (stuck.length > 0) {
         stuckTransactions = stuck;
       }
-    } catch {
-      // Non-fatal: stuck-tx fetch is best-effort
+    } catch (error) {
+      // The rest of the report stands; say the stuck list is unknown, not empty.
+      stuckTransactionsError = error instanceof Error ? error.message : String(error);
     }
 
     return {
@@ -282,6 +286,7 @@ export async function checkRelayHealth(network: Network): Promise<RelayHealthSta
       poolState,
       nonceStatus,
       stuckTransactions,
+      ...(stuckTransactionsError !== undefined && { stuckTransactionsError }),
       issues: issues.length > 0 ? issues : undefined,
     };
   } catch (error) {
@@ -360,6 +365,11 @@ export function formatRelayHealthStatus(status: RelayHealthStatus): string {
       const duration = minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
       lines.push(`  nonce=${tx.nonce}${tx.sponsor_nonce !== undefined ? ` sponsor_nonce=${tx.sponsor_nonce}` : ""} pending=${duration} txid=${tx.txid}`);
     });
+  }
+
+  if (status.stuckTransactionsError) {
+    lines.push("");
+    lines.push(`Stuck Transactions: unknown (sponsor mempool read failed: ${status.stuckTransactionsError})`);
   }
 
   if (status.issues && status.issues.length > 0) {

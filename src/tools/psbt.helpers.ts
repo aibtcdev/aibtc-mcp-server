@@ -1,7 +1,6 @@
 import * as btc from "@scure/btc-signer";
 import {
   P2WPKH_INPUT_VBYTES,
-  P2WPKH_OUTPUT_VBYTES,
   TX_OVERHEAD_VBYTES,
 } from "../config/bitcoin-constants.js";
 
@@ -31,9 +30,10 @@ export function estimateBuyPsbtFeeSats(params: {
   feeRate: number;
   buyerInputCount: number;
   sellerInputVbytes: number;
-  outputCount: number;
+  /** Sum of the outputs' sizes, each from its own script. */
+  outputsVbytes: number;
 }): number {
-  const { feeRate, buyerInputCount, sellerInputVbytes, outputCount } = params;
+  const { feeRate, buyerInputCount, sellerInputVbytes, outputsVbytes } = params;
 
   if (feeRate <= 0) {
     throw new Error("feeRate must be positive");
@@ -44,15 +44,15 @@ export function estimateBuyPsbtFeeSats(params: {
   if (sellerInputVbytes <= 0) {
     throw new Error("sellerInputVbytes must be positive");
   }
-  if (outputCount < 1) {
-    throw new Error("outputCount must be at least 1");
+  if (outputsVbytes <= 0) {
+    throw new Error("outputsVbytes must be positive");
   }
 
   const vsize =
     TX_OVERHEAD_VBYTES +
     sellerInputVbytes +
     buyerInputCount * P2WPKH_INPUT_VBYTES +
-    outputCount * P2WPKH_OUTPUT_VBYTES;
+    outputsVbytes;
 
   return Math.ceil(vsize * feeRate);
 }

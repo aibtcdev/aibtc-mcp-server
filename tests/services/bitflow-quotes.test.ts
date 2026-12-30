@@ -8,6 +8,7 @@ import { cvToString } from "@stacks/transactions";
 import {
   buildSwapArgs,
   buildSwapPostConditions,
+  checkSwapPostConditions,
   fromBaseUnits,
   isDigits,
   toBaseUnits,
@@ -116,5 +117,94 @@ describe("buildSwapArgs (live ABIs)", () => {
 
   it("refuses parameters that do not match the ABI", () => {
     expect(() => buildSwapArgs({ ...xyk.swap, swap_parameters_typed: [] }, xyk.abi)).toThrow();
+  });
+});
+
+describe("checkSwapPostConditions", () => {
+  // Live /swap answer for 1 STX -> sBTC at 1% slippage (quote: 394 sats).
+  const STX = "SM1793C4R5PZ4NS4VQ4WMP7SKKYVH8JZEWSZ9HCCR.token-stx-v-1-2";
+  const SBTC = "SM3VDXK3WZZSA84XXFKAFAF15NNZX32CTSG82JFQ4.sbtc-token";
+  const live = () => [
+    { amount: "1000000", sender_address: "tx-sender", condition_code: "less_than_or_equal_to", token_contract: STX, token_asset_name: STX, post_condition_type: "standard_stx" },
+    { amount: "390", sender_address: "tx-sender", condition_code: "greater_than_or_equal_to", token_contract: SBTC, token_asset_name: "sbtc-token", post_condition_type: "standard_fungible" },
+  ];
+  const request = {
+    caller: CALLER,
+    inputToken: STX,
+    outputToken: SBTC,
+    amountInBase: "1000000",
+    quotedOutBase: "394",
+    slippagePct: 1,
+  };
+
+  it("accepts the live answer", () => {
+    expect(() => checkSwapPostConditions(live(), request)).not.toThrow();
+  });
+
+  it("refuses a larger input, an uncapped input, another token, or a lowered minimum", () => {
+    const larger = live(); larger[0].amount = "2000000";
+    expect(() => checkSwapPostConditions(larger, request)).toThrow(/more than the requested/);
+    const uncapped = live(); uncapped[0].condition_code = "greater_than_or_equal_to";
+    expect(() => checkSwapPostConditions(uncapped, request)).toThrow(/not capped/);
+    const other = live(); other.push({ ...other[0], token_contract: "SP000000000000000000002Q6VF78.other", amount: "5" });
+    expect(() => checkSwapPostConditions(other, request)).toThrow(/other than the swap input/);
+    const lowMin = live(); lowMin[1].amount = "1";
+    expect(() => checkSwapPostConditions(lowMin, request)).toThrow(/below the quote/);
+    expect(() => checkSwapPostConditions([live()[0]], request)).toThrow(/0 output minimums/);
+  });
+
+  it("validates literal caller addresses just like tx-sender", () => {
+    const literalOther = live();
+    literalOther.push({ ...literalOther[0], sender_address: CALLER, token_contract: "SP000000000000000000002Q6VF78.other", amount: "5" });
+    expect(() => checkSwapPostConditions(literalOther, request)).toThrow(/other than the swap input/);
+
+    const literalUncapped = live();
+    literalUncapped[0].sender_address = CALLER;
+    literalUncapped[0].condition_code = "greater_than_or_equal_to";
+    expect(() => checkSwapPostConditions(literalUncapped, request)).toThrow(/not capped/);
+
+    const literalLarger = live();
+    literalLarger[0].sender_address = CALLER;
+    literalLarger[0].amount = "2000000";
+    expect(() => checkSwapPostConditions(literalLarger, request)).toThrow(/more than the requested/);
+
+    const literalOutput = live();
+    literalOutput[1].sender_address = CALLER;
+    expect(() => checkSwapPostConditions(literalOutput, request)).toThrow(/other than the swap input/);
+  });
+
+  it("rejects mismatched post_condition_type for STX and fungible tokens", () => {
+    const stxAsFt = live();
+    stxAsFt[0].post_condition_type = "standard_fungible";
+    expect(() => checkSwapPostConditions(stxAsFt, request)).toThrow(/expected an STX post condition type/);
+
+    const ftOutputAsStx = live();
+    ftOutputAsStx[1].post_condition_type = "standard_stx";
+    expect(() => checkSwapPostConditions(ftOutputAsStx, request)).toThrow(/expected a fungible post condition type/);
+
+    const ftInputAsStx = [
+      { amount: "1000", sender_address: "tx-sender", condition_code: "less_than_or_equal_to", token_contract: SBTC, token_asset_name: "sbtc-token", post_condition_type: "standard_stx" },
+      { amount: "390", sender_address: "tx-sender", condition_code: "greater_than_or_equal_to", token_contract: STX, token_asset_name: STX, post_condition_type: "standard_stx" },
+    ];
+    expect(() =>
+      checkSwapPostConditions(ftInputAsStx, { ...request, inputToken: SBTC, outputToken: STX, amountInBase: "1000" })
+    ).toThrow(/expected a fungible post condition type/);
+  });
+
+  it("accepts every recorded DLMM/XYK route, where the minimum may sit on the pool", () => {
+    for (const r of fixture.routes) {
+      const minimum = r.swap.post_conditions.find((pc: { condition_code: string }) => pc.condition_code === "greater_than_or_equal_to");
+      expect(() =>
+        checkSwapPostConditions(r.swap.post_conditions, {
+          caller: CALLER,
+          inputToken: fixture.request.inputToken,
+          outputToken: fixture.request.outputToken,
+          amountInBase: fixture.request.amountInBase,
+          // the recorded minimum is the quote less slippage; use it as the quote
+          quotedOutBase: minimum.amount,
+          slippagePct: fixture.request.slippagePct,
+        })
+      ).not.toThrow();
+    }
   });
 });

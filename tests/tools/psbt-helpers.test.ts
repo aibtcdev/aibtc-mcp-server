@@ -34,10 +34,22 @@ describe("psbt helper functions", () => {
         feeRate: 10,
         buyerInputCount: 2,
         sellerInputVbytes: 68,
-        outputCount: 3,
+        outputsVbytes: 93,
       });
 
       expect(fee).toBeGreaterThan(0);
+    });
+
+    it("prices taproot outputs at their real size", () => {
+      // 10.5 overhead + 57.5 P2TR seller + 68 P2WPKH buyer
+      // + 43 (buyer P2TR) + 43 (seller P2TR) + 31 (change P2WPKH) = 253 vB
+      const fee = estimateBuyPsbtFeeSats({
+        feeRate: 2,
+        buyerInputCount: 1,
+        sellerInputVbytes: 57.5,
+        outputsVbytes: 43 + 43 + 31,
+      });
+      expect(fee).toBe(506);
     });
 
     it("throws for invalid params", () => {
@@ -46,7 +58,7 @@ describe("psbt helper functions", () => {
           feeRate: 0,
           buyerInputCount: 1,
           sellerInputVbytes: 68,
-          outputCount: 3,
+          outputsVbytes: 93,
         })
       ).toThrow(/feeRate/);
 
@@ -55,7 +67,7 @@ describe("psbt helper functions", () => {
           feeRate: 10,
           buyerInputCount: -1,
           sellerInputVbytes: 68,
-          outputCount: 3,
+          outputsVbytes: 93,
         })
       ).toThrow(/buyerInputCount/);
     });

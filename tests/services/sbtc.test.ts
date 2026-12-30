@@ -1,8 +1,10 @@
+import { cvToHex, responseOkCV, uintCV } from "@stacks/transactions";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { MAINNET_CONTRACTS } from "../../src/config/contracts.js";
 
 const mockGetTokenBalance = vi.fn();
 const mockGetTokenMetadata = vi.fn();
+const mockCallReadOnly = vi.fn();
 const mockCallContract = vi.fn();
 let actualCallContract: (...args: unknown[]) => Promise<unknown>;
 
@@ -22,6 +24,7 @@ vi.mock("../../src/services/hiro-api.js", async (importOriginal) => {
         ...api,
         getTokenBalance: (...args: unknown[]) => mockGetTokenBalance(...args),
         getTokenMetadata: (...args: unknown[]) => mockGetTokenMetadata(...args),
+        callReadOnlyFunction: (...args: unknown[]) => mockCallReadOnly(...args),
         getContractInterface: vi.fn().mockResolvedValue({
           fungible_tokens: [{ name: "sbtc-token" }],
         }),
@@ -81,10 +84,11 @@ describe("sBTC balance display keeps the fractional part", () => {
   });
 
   it("keeps the full precision of total peg supply", async () => {
-    // 2481.83430062 sBTC
-    mockGetTokenMetadata.mockResolvedValue({ total_supply: "248183430062" });
+    // 2481.83430062 sBTC, as get-total-supply returns it: (ok u248183430062)
+    mockCallReadOnly.mockResolvedValue({ okay: true, result: cvToHex(responseOkCV(uintCV(248183430062n))) });
     const info = await new SbtcService("mainnet").getPegInfo();
 
+    expect(mockCallReadOnly.mock.calls[0][1]).toBe("get-total-supply");
     expect(info.totalSupplySats).toBe("248183430062");
     expect(info.totalSupplyBtc).toBe("2481.83430062");
   });

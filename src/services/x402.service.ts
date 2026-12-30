@@ -461,6 +461,13 @@ export async function createApiClient(baseUrl?: string, options?: CreateApiClien
         return Promise.reject(error);
       }
 
+      // This request already carried an x402 payment: paying the L402
+      // invoice too would pay twice for one request. The x402 chain reports
+      // the outcome of the payment it sent.
+      if (error.config?.headers?.[X402_HEADERS.PAYMENT_SIGNATURE]) {
+        return Promise.reject(error);
+      }
+
       // We have an L402 challenge. Decide whether x402-stacks is a
       // preferred rail for this response — only now do we need to touch
       // the wallet manager.

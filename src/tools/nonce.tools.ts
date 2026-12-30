@@ -25,6 +25,10 @@ import {
 import {
   makeSTXTokenTransfer,
   broadcastTransaction,
+  deserializeTransaction,
+  createAddress,
+  cvToString,
+  PayloadType,
 } from "@stacks/transactions";
 import { getStacksNetwork, getExplorerTxUrl } from "../config/networks.js";
 import { stacksNodeClient } from "../utils/stacks-node.js";
@@ -151,6 +155,42 @@ async function broadcastGapFill(
     txid: broadcastResponse.txid,
     status: "broadcast",
     explorer: getExplorerTxUrl(broadcastResponse.txid, NETWORK),
+  };
+}
+
+/**
+ * The STX transfer inside `rawHex`, checked to be this wallet's own: the bytes
+ * hash to `expectedTxid`, the signature verifies, the signer is `address`'s key
+ * and the nonce is `nonce`. Anything else is refused, since the replacement is
+ * signed from these fields with the wallet key.
+ */
+export function ownTransferFromRaw(
+  rawHex: string,
+  expectedTxid: string,
+  address: string,
+  nonce: number
+): { recipient: string; amount: bigint; memoHex: string } {
+  const tx = deserializeTransaction(rawHex);
+  const want = expectedTxid.startsWith("0x") ? expectedTxid.slice(2) : expectedTxid;
+  if (tx.txid() !== want.toLowerCase()) {
+    throw new Error(`The raw transaction for ${expectedTxid} hashes to ${tx.txid()}; not replacing it.`);
+  }
+  tx.verifyOrigin();
+  const sc = tx.auth.spendingCondition;
+  if (sc.signer !== createAddress(address).hash160) {
+    throw new Error(`Transaction ${expectedTxid} was not signed by ${address}; not replacing it.`);
+  }
+  if (BigInt(sc.nonce) !== BigInt(nonce)) {
+    throw new Error(`Transaction ${expectedTxid} has nonce ${sc.nonce}, not ${nonce}; not replacing it.`);
+  }
+  if (tx.payload.payloadType !== PayloadType.TokenTransfer) {
+    throw new Error(`Transaction ${expectedTxid} is not an STX transfer; not replacing it.`);
+  }
+  // The memo is the payload's last field, the final 34 bytes of the transaction.
+  return {
+    recipient: cvToString(tx.payload.recipient),
+    amount: BigInt(tx.payload.amount),
+    memoHex: rawHex.slice(-68),
   };
 }
 
@@ -746,10 +786,7 @@ Returns:
                   "Sponsored tx — sender cannot RBF. Relay must recover.",
               });
             } else {
-              // Fetch the full tx for tx_type
-              const fullTx = await getHiroApi(NETWORK)
-                .getTransaction(headTx.tx_id);
-              if (fullTx?.tx_type === "token_transfer") {
+              if (headTx.tx_type === "token_transfer") {
                 const bump = rbfFee(headTx.fee_rate, feeMultiplier ?? 1.5);
                 if ("error" in bump) {
                   actions.push({
@@ -777,7 +814,7 @@ Returns:
                   originalTxid: headTx.tx_id,
                   newTxid: null,
                   status: "skipped",
-                  reason: `Manual RBF needed for ${fullTx?.tx_type ?? "unknown"} at nonce ${chainHeadNonce} — rebuild and resubmit manually.`,
+                  reason: `Manual RBF needed for ${headTx.tx_type} at nonce ${chainHeadNonce} — rebuild and resubmit manually.`,
                 });
               }
             }
@@ -858,15 +895,17 @@ Returns:
                 "Sponsored tx — sender cannot RBF. Relay must recover.",
             });
           } else {
-            const fullTx = await getHiroApi(NETWORK)
-              .getTransaction(headTx.tx_id);
-
-            if (fullTx?.tx_type === "token_transfer") {
+            if (headTx.tx_type === "token_transfer") {
               try {
-                const original = fullTx.token_transfer;
-                if (!original) {
-                  throw new Error(`Hiro returned no token_transfer details for ${headTx.tx_id}`);
-                }
+                // Copy the transfer from the original's own signed bytes, not
+                // from the API's description of it: the replacement is signed
+                // with the wallet key and only its fee is metered.
+                const original = ownTransferFromRaw(
+                  await getHiroApi(NETWORK).getRawTransaction(headTx.tx_id),
+                  headTx.tx_id,
+                  address,
+                  chainHeadNonce
+                );
                 const bump = rbfFee(headTx.fee_rate, feeMultiplier ?? 1.5);
                 if ("error" in bump) throw new Error(bump.error);
                 const newFee = bump.fee;
@@ -882,7 +921,7 @@ Returns:
                 );
                 let rbfTx;
                 try {
-                  const memo = memoForReplacement(original.memo?.hex ?? "");
+                  const memo = memoForReplacement(original.memoHex);
                   rbfTx = await makeSTXTokenTransfer({
                     recipient: original.recipient,
                     amount: BigInt(original.amount),
@@ -952,7 +991,7 @@ Returns:
                 originalTxid: headTx.tx_id,
                 newTxid: null,
                 status: "skipped",
-                reason: `Manual RBF needed for ${fullTx?.tx_type ?? "unknown"} at nonce ${chainHeadNonce} — rebuild and resubmit manually.`,
+                reason: `Manual RBF needed for ${headTx.tx_type} at nonce ${chainHeadNonce} — rebuild and resubmit manually.`,
               });
             }
           }

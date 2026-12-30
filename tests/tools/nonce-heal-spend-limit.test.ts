@@ -15,12 +15,11 @@ vi.mock("../../src/services/tx-outcome.js", async () => {
 // booking them on the spend limit, and feeMultiplier had no max.
 
 const ADDRESS = "SP20GPDS5RYB2DV03KG4W08EG6HD11KYPK6FQJE1";
-// The head transfer as Hiro v3 returns it (recipient, amount, memo).
-const ORIGINAL_TRANSFER = {
-  recipient: "SP5Y3W3F78NKFH4HYFNDQMJC484VZWKDH35ZR2M9",
-  amount: "1000",
-  memo: { hex: "0x68690000", repr: "hi" },
-};
+// The chain head: a real mainnet STX transfer from ADDRESS (nonce 832, 1 uSTX,
+// empty memo). nonce_heal copies the replacement from these signed bytes.
+const HEAD_TXID = "0xdfed800ccad9e5cf36c8955121f041b2603aa73e3f4aa200e80fe99e3db74ee1";
+const HEAD_RAW = "00000000010400040859b92e3cb137601ce04e010e81a2d0867eb4000000000000034000000000000000e100011b6a4e1d3c11356063e1603b70029fb8bcc9200cb4c0a97d5092553b5656afcc361e1dfc7d4bb5475ae438498f625579f3c30787888249195a862153eb1865090302000000000005160be1f06f3a2b37c491f3eadbd24c2209bff26d88000000000000000100000000000000000000000000000000000000000000000000000000000000000000";
+const HEAD_RECIPIENT = "SP5Y3W3F78NKFH4HYFNDQMJC484VZWKDH35ZR2M9";
 
 const mockMake = vi.fn();
 const mockBroadcast = vi.fn();
@@ -46,7 +45,7 @@ vi.mock("../../src/services/wallet-manager.js", () => ({
 const hiro = {
   getNonceInfo: vi.fn(),
   getMempoolTransactions: vi.fn(),
-  getTransaction: vi.fn(),
+  getRawTransaction: vi.fn(),
 };
 vi.mock("../../src/services/hiro-api.js", () => ({ getHiroApi: () => hiro }));
 
@@ -100,14 +99,14 @@ describe("nonce_heal spend limit (#746)", () => {
     mockReserve.mockResolvedValue({ id: "r1" });
     // one gap at 5, chain head pending at 6 with a 3,000 uSTX fee
     hiro.getNonceInfo.mockResolvedValue({
-      last_executed_tx_nonce: 4,
-      detected_missing_nonces: [5],
-      detected_mempool_nonces: [6],
+      last_executed_tx_nonce: 830,
+      detected_missing_nonces: [831],
+      detected_mempool_nonces: [832],
     });
     hiro.getMempoolTransactions.mockResolvedValue({
-      results: [{ nonce: 6, tx_id: "0x" + "cd".repeat(32), fee_rate: "3000", sponsored: false }],
+      results: [{ nonce: 832, tx_id: HEAD_TXID, tx_type: "token_transfer", fee_rate: "3000", sponsored: false }],
     });
-    hiro.getTransaction.mockResolvedValue({ tx_type: "token_transfer", token_transfer: ORIGINAL_TRANSFER });
+    hiro.getRawTransaction.mockResolvedValue(HEAD_RAW);
   });
 
   it("caps feeMultiplier at 5", () => {
@@ -130,9 +129,9 @@ describe("nonce_heal spend limit (#746)", () => {
     expect(mockRelease).not.toHaveBeenCalled();
     // The bump is the same transfer at a higher fee, not a burn: only one can land.
     expect(mockMake.mock.calls[1][0]).toMatchObject({
-      recipient: ORIGINAL_TRANSFER.recipient,
-      amount: 1000n,
-      memo: "hi",
+      recipient: HEAD_RECIPIENT,
+      amount: 1n,
+      memo: "",
     });
     // The gap fill goes to the network's burn address.
     expect(mockMake.mock.calls[0][0]).toMatchObject({ recipient: "SP000000000000000000002Q6VF78", amount: 1n });
@@ -186,12 +185,12 @@ describe("nonce_heal review fixes (#747)", () => {
     hiro.getNonceInfo.mockResolvedValue({
       last_executed_tx_nonce: 4,
       detected_missing_nonces: [5, 7],
-      detected_mempool_nonces: [6],
+      detected_mempool_nonces: [832],
     });
     hiro.getMempoolTransactions.mockResolvedValue({
-      results: [{ nonce: 6, tx_id: "0x" + "cd".repeat(32), fee_rate: "3000", sponsored: false }],
+      results: [{ nonce: 832, tx_id: HEAD_TXID, tx_type: "token_transfer", fee_rate: "3000", sponsored: false }],
     });
-    hiro.getTransaction.mockResolvedValue({ tx_type: "token_transfer", token_transfer: ORIGINAL_TRANSFER });
+    hiro.getRawTransaction.mockResolvedValue(HEAD_RAW);
   });
 
   it("refuses to execute for an address that is not the unlocked wallet", async () => {
@@ -214,9 +213,9 @@ describe("nonce_heal review fixes (#747)", () => {
   });
 
   it.each([["0"], ["abc"], [undefined], ["1e3"]])("refuses to bump a head with fee_rate %s", async (feeRate) => {
-    hiro.getNonceInfo.mockResolvedValue({ last_executed_tx_nonce: 5, detected_missing_nonces: [], detected_mempool_nonces: [6] });
+    hiro.getNonceInfo.mockResolvedValue({ last_executed_tx_nonce: 831, detected_missing_nonces: [], detected_mempool_nonces: [832] });
     hiro.getMempoolTransactions.mockResolvedValue({
-      results: [{ nonce: 6, tx_id: "0x" + "cd".repeat(32), fee_rate: feeRate, sponsored: false }],
+      results: [{ nonce: 832, tx_id: HEAD_TXID, tx_type: "token_transfer", fee_rate: feeRate, sponsored: false }],
     });
     const { handler } = setup();
 
@@ -230,9 +229,9 @@ describe("nonce_heal review fixes (#747)", () => {
   });
 
   it("refuses a replacement fee above the absolute ceiling", async () => {
-    hiro.getNonceInfo.mockResolvedValue({ last_executed_tx_nonce: 5, detected_missing_nonces: [], detected_mempool_nonces: [6] });
+    hiro.getNonceInfo.mockResolvedValue({ last_executed_tx_nonce: 831, detected_missing_nonces: [], detected_mempool_nonces: [832] });
     hiro.getMempoolTransactions.mockResolvedValue({
-      results: [{ nonce: 6, tx_id: "0x" + "cd".repeat(32), fee_rate: "400000", sponsored: false }],
+      results: [{ nonce: 832, tx_id: HEAD_TXID, tx_type: "token_transfer", fee_rate: "400000", sponsored: false }],
     });
     const { handler } = setup();
     const out = parse(await handler({ address: ADDRESS, dryRun: false, bumpHead: true, feeMultiplier: 5 }));

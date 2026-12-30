@@ -24,10 +24,6 @@ import {
  * Format a MempoolTx for API response (summarized view)
  */
 function formatTxSummary(tx: MempoolTx, network: typeof NETWORK) {
-  const totalInput = tx.vin.reduce(
-    (sum, input) => sum + (input.prevout?.value ?? 0),
-    0
-  );
   const totalOutput = tx.vout.reduce((sum, output) => sum + output.value, 0);
 
   return {

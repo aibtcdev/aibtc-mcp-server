@@ -79,8 +79,9 @@ Note: ALEX DEX is only available on mainnet.`,
         minAmountOut: z
           .string()
           .optional()
-          .default("0")
-          .describe("Minimum acceptable output amount (slippage protection)"),
+          .describe(
+            "Minimum output in tokenY's smallest units. Omitted: the live quote minus 1% (the same default as bitflow_swap)."
+          ),
       }),
     },
     async ({ tokenX, tokenY, amountIn, minAmountOut }) => {
@@ -94,20 +95,29 @@ Note: ALEX DEX is only available on mainnet.`,
 
         const alexService = getAlexDexService(NETWORK);
         const account = await getAccount();
-        const result = await alexService.swap(
-          account,
-          tokenX,
-          tokenY,
-          BigInt(amountIn),
-          BigInt(minAmountOut || "0")
-        );
+        // Without a minimum the post condition is "at least 0": any price fills.
+        let minOut: bigint;
+        let quotedOut: string | undefined;
+        if (minAmountOut !== undefined) {
+          minOut = BigInt(minAmountOut);
+        } else {
+          quotedOut = (await alexService.getSwapQuote(tokenX, tokenY, BigInt(amountIn), account.address)).amountOut;
+          minOut = (BigInt(quotedOut) * 99n) / 100n;
+        }
+        if (minOut <= 0n) {
+          throw new Error(
+            "minAmountOut must be above 0: a swap with no minimum output can be filled at any price."
+          );
+        }
+        const result = await alexService.swap(account, tokenX, tokenY, BigInt(amountIn), minOut);
 
         return await confirmedTxResponse(result.txid, {
           swap: {
             tokenIn: tokenX,
             tokenOut: tokenY,
             amountIn,
-            minAmountOut: minAmountOut || "0",
+            minAmountOut: minOut.toString(),
+            ...(quotedOut !== undefined ? { quotedAmountOut: quotedOut, slippageTolerance: "1%" } : {}),
           },
           network: NETWORK,
         });

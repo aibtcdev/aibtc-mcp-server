@@ -96,6 +96,25 @@ describe("bitcoin-builder", () => {
   });
 
   describe("buildBtcTransaction", () => {
+    it("sends from one large UTXO even when the wallet also holds many dust UTXOs", () => {
+      // 100,000 sats plus 300 dust UTXOs of 600 sats. Pricing every UTXO as an
+      // input at 20 sat/vB (~68 vB each) would need ~400,000 sats in fees.
+      const utxos: UTXO[] = [
+        createMockUtxo("ff".repeat(32), 0, 100000),
+        ...Array.from({ length: 300 }, (_, i) => createMockUtxo(i.toString(16).padStart(64, "0"), 0, 600)),
+      ];
+      const result = buildBtcTransaction({
+        utxos,
+        recipient: "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+        amount: 50000,
+        feeRate: 20,
+        senderPubKey: testPubKey,
+        senderAddress: testKeyPair.address,
+        network: "mainnet",
+      });
+      expect(result.tx.inputsLength).toBe(1);
+    });
+
     it("should build a transaction with single UTXO", () => {
       const utxos: UTXO[] = [
         createMockUtxo(

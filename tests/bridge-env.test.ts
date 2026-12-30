@@ -38,3 +38,14 @@ describe("bridgeServerEnv", () => {
     expect(env.SPEND_LIMIT_SESSION_SATS).toBe("7");
   });
 });
+
+describe("bridge argument log", () => {
+  it("redacts the credential value credentials_set stores, and secret-named fields", async () => {
+    const { redactedArgs } = await import("../src/bridge/index.js");
+    const line = redactedArgs("credentials_set", { service: "github", key: "token", value: "ghp_secret123" });
+    expect(line).not.toContain("ghp_secret123");
+    expect(line).toContain('"service":"github"');
+    expect(redactedArgs("wallet_unlock", { password: "hunter2" })).not.toContain("hunter2");
+    expect(redactedArgs("transfer_stx", { amount: "5" })).toContain('"amount":"5"');
+  });
+});

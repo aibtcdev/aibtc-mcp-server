@@ -421,13 +421,19 @@ const X402_HEADERS = {
   PAYMENT_RESPONSE: 'payment-response',
 } as const;
 
+// btoa/atob only handle Latin-1, so go through UTF-8 bytes. Hono hands us the
+// decoded request path, which can hold any character (btoa throws above U+00FF).
 function encodeBase64Json(value: unknown): string {
-  return btoa(JSON.stringify(value));
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
+  let binary = '';
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
 }
 
 function decodeBase64Json<T>(encoded: string): T | null {
   try {
-    return JSON.parse(atob(encoded)) as T;
+    const bytes = Uint8Array.from(atob(encoded), (ch) => ch.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)) as T;
   } catch {
     return null;
   }

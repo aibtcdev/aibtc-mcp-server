@@ -248,19 +248,9 @@ export function buildBtcTransaction(
 
   const feeForVsize = (vsize: number): number => feeForEstimatedVsize(vsize, feeRate);
 
-  // Estimate transaction size with change output
-  const estimatedVsize = estimateTxSize(sortedUtxos.length, 2, recipientOutputVbytes);
-  const estimatedFee = feeForVsize(estimatedVsize);
-
-  // Check if we have enough funds
-  const requiredTotal = amount + estimatedFee;
-  if (totalAvailable < requiredTotal) {
-    throw new Error(
-      `Insufficient funds: have ${totalAvailable} sats, need ${requiredTotal} sats (${amount} + ${estimatedFee} fee)`
-    );
-  }
-
-  // Select UTXOs using simple accumulator
+  // Select UTXOs using simple accumulator (largest first). The funds check
+  // comes after, priced on the inputs actually selected: pricing every UTXO
+  // as an input refused dust-heavy wallets that one UTXO could cover.
   let selectedTotal = 0;
   const selectedUtxos: UTXO[] = [];
 
@@ -276,6 +266,16 @@ export function buildBtcTransaction(
     if (selectedTotal >= neededWithChange) {
       break;
     }
+  }
+
+  // Even every UTXO may not cover the amount and the fee of a one-output
+  // transaction (the smallest it can be).
+  const minimumFee = feeForVsize(estimateTxSize(selectedUtxos.length, 1, recipientOutputVbytes));
+  if (selectedTotal < amount + minimumFee) {
+    throw new Error(
+      `Insufficient funds: have ${totalAvailable} sats, need ${amount + minimumFee} sats ` +
+        `(${amount} + ${minimumFee} fee for ${selectedUtxos.length} input${selectedUtxos.length === 1 ? "" : "s"})`
+    );
   }
 
   // Final calculation

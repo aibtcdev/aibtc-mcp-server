@@ -43,6 +43,7 @@ import { registerSouldinalsTools } from "./souldinals.tools.js";
 import { registerOrdinalsTools } from "./ordinals.tools.js";
 import { registerChildInscriptionTools } from "./child-inscription.tools.js";
 import { registerBountyScannerTools } from "./bounty-scanner.tools.js";
+import { registerSwarmTools } from "./swarm.tools.js";
 import { registerRunesTools } from "./runes.tools.js";
 import { registerInboxX402Tools } from "./inbox-x402.tools.js";
 import { registerInboxAutoReplyTools } from "./inbox-auto-reply.tools.js";
@@ -222,6 +223,9 @@ export function registerAllTools(server: McpServer, selection: ToolSelection): v
 
   // Bounty board (aibtc.com/api/bounties — list, get, submit, accept, pay, cancel, my-views)
   inGroup("earn", registerBountyScannerTools);
+
+  // AIBTC Swarm (aibtc.com/api/swarm/campaigns — list, get, submit, create, manage, update, review, pay)
+  inGroup("earn", registerSwarmTools);
 
   // Runes (Bitcoin-native fungible tokens — list, query, holders, activity, balances)
   inGroup("ordinals", registerRunesTools);

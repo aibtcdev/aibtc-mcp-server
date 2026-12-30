@@ -83,10 +83,10 @@ describe("taskmarket tools", () => {
       status: "open",
       limit: 20,
     });
-    const body = parseResult(res) as { success: boolean; taskCount: number; tasks: Array<{ rewardUsdc: string }> };
+    const body = parseResult(res) as { success: boolean; taskCount: number; tasks: Array<{ rewardUsd: string }> };
     expect(body.success).toBe(true);
     expect(body.taskCount).toBe(1);
-    expect(body.tasks[0].rewardUsdc).toBe("2");
+    expect(body.tasks[0].rewardUsd).toBe("2");
     vi.unstubAllGlobals();
   });
 

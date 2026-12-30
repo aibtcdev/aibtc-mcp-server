@@ -28,7 +28,7 @@ import { createJsonResponse, createErrorResponse } from "../utils/index.js";
 import { xverseGet } from "../services/xverse-api.js";
 import { getWalletManager } from "../services/wallet-manager.js";
 import { MempoolApi, getMempoolAddressUrl, getMempoolTxUrl } from "../services/mempool-api.js";
-import { UnisatIndexer, type UnisatRuneUtxo } from "../services/unisat-indexer.js";
+import { UnisatIndexer, inscriptionOutpoint, type UnisatRuneUtxo } from "../services/unisat-indexer.js";
 import { buildRuneTransfer, signRuneTransfer } from "../transactions/rune-transfer-builder.js";
 import { parseRuneId } from "../transactions/runestone-builder.js";
 import { meteredBtcBroadcast } from "../services/btc-spend.js";
@@ -39,16 +39,29 @@ import { meteredBtcBroadcast } from "../services/btc-spend.js";
 
 /**
  * Keep the rune UTXOs that can be spent now (not spent, not in an RBF-able
- * mempool tx) and sum their balance of `runeId`. Ids are compared as
- * (block, tx index) so "840000:01" matches "840000:1"; entries whose id does
- * not parse are other runes and are skipped.
+ * mempool tx, not holding an inscription) and sum their balance of `runeId`.
+ * Unisat's rune UTXO rows do not say whether an inscription sits on the same
+ * output, so the caller passes the address's inscribed outpoints
+ * (`txid:vout`): spending one would hand the inscription to the recipient or
+ * the change. Ids are compared as (block, tx index) so "840000:01" matches
+ * "840000:1"; entries whose id does not parse are other runes and are skipped.
  */
 export function spendableRuneUtxos(
   utxos: UnisatRuneUtxo[],
-  runeId: string
-): { utxos: UnisatRuneUtxo[]; balance: bigint } {
+  runeId: string,
+  inscribedOutpoints: ReadonlySet<string>
+): { utxos: UnisatRuneUtxo[]; balance: bigint; inscribed: string[] } {
   const wanted = parseRuneId(runeId);
-  const spendable = utxos.filter((u) => !u.isSpent && !u.isOpInRBF);
+  const inscribed: string[] = [];
+  const spendable = utxos.filter((u) => {
+    if (u.isSpent || u.isOpInRBF) return false;
+    const outpoint = `${u.txid}:${u.vout}`;
+    if (inscribedOutpoints.has(outpoint)) {
+      inscribed.push(outpoint);
+      return false;
+    }
+    return true;
+  });
   let balance = 0n;
   for (const u of spendable) {
     for (const r of u.runes) {
@@ -63,7 +76,7 @@ export function spendableRuneUtxos(
       }
     }
   }
-  return { utxos: spendable, balance };
+  return { utxos: spendable, balance, inscribed };
 }
 
 function formatRuneAmount(amount: string, divisibility: number, symbol: string): string {
@@ -530,14 +543,31 @@ export function registerRunesTools(server: McpServer): void {
           actualFeeRate = feeRate;
         }
 
-        const { utxos: runeUtxos, balance: runeBalance } = spendableRuneUtxos(
-          await indexer.getRuneUtxos(account.taprootAddress, runeId),
-          runeId
+        const [allRuneUtxos, inscriptions] = await Promise.all([
+          indexer.getRuneUtxos(account.taprootAddress, runeId),
+          indexer.getInscriptionsForAddress(account.taprootAddress),
+        ]);
+        const { utxos: runeUtxos, balance: runeBalance, inscribed } = spendableRuneUtxos(
+          allRuneUtxos,
+          runeId,
+          new Set(inscriptions.map(inscriptionOutpoint))
         );
         if (runeUtxos.length === 0) {
           return createErrorResponse(
             new Error(
-              `No unspent UTXOs found for rune ${runeId} at address ${account.taprootAddress}`
+              inscribed.length > 0
+                ? `Every UTXO holding rune ${runeId} at ${account.taprootAddress} also holds an inscription ` +
+                    `(${inscribed.join(", ")}); sending would move the inscription too.`
+                : `No unspent UTXOs found for rune ${runeId} at address ${account.taprootAddress}`
+            )
+          );
+        }
+
+        if (inscribed.length > 0 && runeBalance < transferAmount) {
+          return createErrorResponse(
+            new Error(
+              `The rune UTXOs without an inscription hold ${runeBalance} of ${runeId}, transfer needs ${transferAmount}. ` +
+                `Left out because they also hold an inscription: ${inscribed.join(", ")}.`
             )
           );
         }

@@ -156,14 +156,44 @@ describe("meteredBtcBroadcast", () => {
 });
 
 describe("psbtOutflowSats", () => {
-  it("meters the signed inputs minus outputs back to the wallet", () => {
+  it("credits outputs back to the wallet when this call signs every input", () => {
+    const tx = new btc.Transaction();
+    tx.addInput({ txid: PREV_TXID, index: 0, witnessUtxo: { script: ownWpkh.script, amount: 50_000n } });
+    tx.addInput({ txid: PREV_TXID, index: 1, witnessUtxo: { script: ownWpkh.script, amount: 10_000n } });
+    tx.addOutputAddress(other.address!, 40_000n, NET);
+    tx.addOutputAddress(ownWpkh.address!, 19_000n, NET); // change
+    expect(psbtOutflowSats(tx, [0, 1], spender, "testnet")).toBe(60_000n - 19_000n);
+  });
+
+  it("books the signed inputs in full while other inputs remain (an ordinal buy)", () => {
     const tx = new btc.Transaction();
     tx.addInput({ txid: PREV_TXID, index: 0, witnessUtxo: { script: ownWpkh.script, amount: 50_000n } });
     tx.addInput({ txid: PREV_TXID, index: 1, witnessUtxo: { script: other.script, amount: 546n } });
     tx.addOutputAddress(ownTr.address!, 546n, NET); // inscription lands with us
     tx.addOutputAddress(other.address!, 40_000n, NET); // seller payment
     tx.addOutputAddress(ownWpkh.address!, 9_000n, NET); // change
-    expect(psbtOutflowSats(tx, [0], spender, "testnet")).toBe(50_000n - 546n - 9_000n);
+    expect(psbtOutflowSats(tx, [0], spender, "testnet")).toBe(50_000n);
+  });
+
+  it("meters a two-call split signing in full even when the PSBT relabels the other input", () => {
+    // Two own inputs of 1,000,000; 1,000,000 out, 1,000,000 change. Each call
+    // the attacker labels the other input as someone else's.
+    const build = (relabel: number) => {
+      const tx = new btc.Transaction();
+      for (const i of [0, 1]) {
+        tx.addInput({
+          txid: PREV_TXID,
+          index: i,
+          witnessUtxo: { script: i === relabel ? other.script : ownWpkh.script, amount: 1_000_000n },
+        });
+      }
+      tx.addOutputAddress(other.address!, 1_000_000n, NET);
+      tx.addOutputAddress(ownWpkh.address!, 999_000n, NET);
+      return tx;
+    };
+    const first = psbtOutflowSats(build(1), [0], spender, "testnet");
+    const second = psbtOutflowSats(build(0), [1], spender, "testnet");
+    expect(first + second).toBeGreaterThanOrEqual(1_000_000n);
   });
 
   it("does not credit change while an unsigned input's previous output is unknown", () => {

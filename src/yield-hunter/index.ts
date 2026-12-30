@@ -10,6 +10,7 @@ import { getWalletManager } from "../services/wallet-manager.js";
 import { getZestProtocolService } from "../services/zest.service.js";
 import { ZEST_ASSETS } from "../config/contracts.js";
 import { NETWORK } from "../config/networks.js";
+import { getHiroApi } from "../services/hiro-api.js";
 import type { Account } from "../transactions/builder.js";
 import { redactSensitive, getSbtcBalance } from "../utils/index.js";
 import fs from "fs";
@@ -48,6 +49,8 @@ const DEFAULT_CONFIG: YieldHunterConfig = {
 
 interface YieldHunterState {
   lastCheck: string | null;
+  /** A deposit broadcast but not yet confirmed: no new deposit until it settles. */
+  pendingDepositTxid?: string;
   totalDeposited: string;
   totalEarned: string;
   transactions: Array<{
@@ -60,21 +63,37 @@ interface YieldHunterState {
 
 const STATE_FILE = path.join(os.homedir(), ".aibtc", "yield-hunter-state.json");
 
+/** Shortest check interval, the same floor as the yield_hunter_start tool. */
+const MIN_INTERVAL_SECONDS = 60;
+/** Node's setInterval clamps delays above 2^31 - 1 ms (~24.85 days) to 1 ms. */
+const MAX_INTERVAL_SECONDS = Math.floor((2 ** 31 - 1) / 1000);
+
 // ============================================================================
 // State Management
 // ============================================================================
 
 async function loadState(): Promise<YieldHunterState> {
+  let content: string;
   try {
-    const content = await fsPromises.readFile(STATE_FILE, "utf8");
-    return JSON.parse(content);
-  } catch {
+    content = await fsPromises.readFile(STATE_FILE, "utf8");
+  } catch (error) {
+    // No state yet: a first run. Any other read error is reported.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     return {
       lastCheck: null,
       totalDeposited: "0",
       totalEarned: "0",
       transactions: [],
     };
+  }
+  try {
+    return JSON.parse(content);
+  } catch (error) {
+    // Resetting would forget a pending deposit and the history: refuse instead.
+    throw new Error(
+      `${STATE_FILE} is not valid JSON (${error instanceof Error ? error.message : String(error)}). ` +
+        "Fix or move the file before starting the yield hunter."
+    );
   }
 }
 
@@ -117,6 +136,20 @@ function log(message: string): void {
 async function runCheck(account: Account, config: YieldHunterConfig, state: YieldHunterState): Promise<void> {
   const zest = getZestProtocolService(NETWORK);
 
+  // An earlier deposit still unconfirmed: its sBTC still shows in the wallet,
+  // so depositing now would send it again.
+  if (state.pendingDepositTxid) {
+    const status = await getHiroApi(NETWORK).getTransactionStatus(state.pendingDepositTxid);
+    if (status.status === "pending" || status.status === "not_found") {
+      log(`Deposit ${state.pendingDepositTxid} is still ${status.status}; waiting for it before depositing again.`);
+      state.lastCheck = new Date().toISOString();
+      await saveState(state);
+      return;
+    }
+    log(`Deposit ${state.pendingDepositTxid} settled: ${status.status}${status.vm_error ? ` (${status.vm_error})` : ""}`);
+    delete state.pendingDepositTxid;
+  }
+
   // Get current sBTC balance in wallet
   const walletBalance = await getSbtcBalance(account.address, NETWORK);
   log(`Wallet sBTC balance: ${formatSats(walletBalance)}`);
@@ -136,6 +169,7 @@ async function runCheck(account: Account, config: YieldHunterConfig, state: Yiel
         log(`Deposited ${formatSats(walletBalance)} to Zest. TxID: ${result.txid}`);
 
         // Update state
+        state.pendingDepositTxid = result.txid;
         state.totalDeposited = (BigInt(state.totalDeposited) + walletBalance).toString();
         state.transactions.push({
           type: "deposit",
@@ -327,7 +361,19 @@ export async function main(args: string[]): Promise<void> {
     } else if (arg.startsWith("--threshold=")) {
       config.minDepositThreshold = BigInt(arg.split("=")[1]);
     } else if (arg.startsWith("--interval=")) {
-      config.checkIntervalMs = parseInt(arg.split("=")[1]) * 1000;
+      const raw = arg.slice("--interval=".length);
+      const seconds = Number(raw);
+      if (
+        raw === "" ||
+        !Number.isInteger(seconds) ||
+        seconds < MIN_INTERVAL_SECONDS ||
+        seconds > MAX_INTERVAL_SECONDS
+      ) {
+        throw new Error(
+          `--interval must be a whole number of seconds between ${MIN_INTERVAL_SECONDS} and ${MAX_INTERVAL_SECONDS}; got "${raw}".`
+        );
+      }
+      config.checkIntervalMs = seconds * 1000;
     } else if (arg.startsWith("--log-file=")) {
       LOG_FILE_PATH = arg.split("=")[1];
     }

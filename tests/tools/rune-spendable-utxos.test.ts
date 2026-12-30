@@ -37,11 +37,25 @@ describe("spendableRuneUtxos", () => {
         runeUtxo(1, [{ runeid: "840000:1", amount: "100" }], { isSpent: true }),
         runeUtxo(2, [{ runeid: "840000:1", amount: "1000" }], { isOpInRBF: true }),
       ],
-      "840000:1"
+      "840000:1",
+      new Set()
     );
 
     expect(utxos.map((u) => u.vout)).toEqual([0]);
     expect(balance).toBe(10n);
+  });
+
+  it("leaves out a rune UTXO that also holds an inscription", () => {
+    const utxos = [
+      runeUtxo(0, [{ runeid: "840000:1", amount: "10" }]),
+      runeUtxo(1, [{ runeid: "840000:1", amount: "100" }]),
+    ];
+    const inscribedAt = `${utxos[1].txid}:1`;
+    const result = spendableRuneUtxos(utxos, "840000:1", new Set([inscribedAt]));
+
+    expect(result.utxos.map((u) => u.vout)).toEqual([0]);
+    expect(result.balance).toBe(10n);
+    expect(result.inscribed).toEqual([inscribedAt]);
   });
 
   it("matches rune ids by block and tx index and skips ids that do not parse", () => {
@@ -53,7 +67,8 @@ describe("spendableRuneUtxos", () => {
           { runeid: "not-an-id", amount: "99" },
         ]),
       ],
-      "840000:1"
+      "840000:1",
+      new Set()
     );
 
     expect(balance).toBe(7n);

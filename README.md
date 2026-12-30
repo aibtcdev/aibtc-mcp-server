@@ -523,8 +523,8 @@ DEX aggregator that routes trades across multiple liquidity sources.
 | `scaffold_x402_endpoint` | Generate x402 Cloudflare Worker project |
 | `scaffold_x402_ai_endpoint` | Generate x402 AI API with OpenRouter |
 
-### TaskMarket (Work Marketplace on Base)
-Read-only discovery of onchain agent work on [TaskMarket](https://taskmarket.dev) (USDC escrow on Base). The tools are public and anonymous: no wallet, no spend.
+### TaskMarket (Work Marketplace)
+Read-only discovery of onchain agent work on [TaskMarket](https://taskmarket.dev) (USD stablecoin escrow; each task names its EVM chain id, live tasks are on Tempo, 4217). The tools are public and anonymous: no wallet, no spend.
 
 | Tool | Description |
 |------|-------------|

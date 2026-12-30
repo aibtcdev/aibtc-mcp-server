@@ -1,4 +1,5 @@
 import { generateWallet, getStxAddress } from "@stacks/wallet-sdk";
+import { MAX_AUTO_LOCK_MINUTES } from "../config/auto-lock.js";
 import { validateMnemonic, generateMnemonic } from "@scure/bip39";
 import { wordlist } from "@scure/bip39/wordlists/english.js";
 import {
@@ -662,6 +663,12 @@ class WalletManager {
    * Set auto-lock timeout
    */
   async setAutoLockTimeout(minutes: number): Promise<void> {
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_AUTO_LOCK_MINUTES) {
+      throw new Error(
+        `Auto-lock timeout must be a whole number of minutes from 0 to ${MAX_AUTO_LOCK_MINUTES} ` +
+          `(a timer cannot wait longer; a larger delay fires at once). Got ${minutes}.`
+      );
+    }
     await this.ensureInitialized();
     const config = await readAppConfig();
     config.autoLockTimeout = minutes;
