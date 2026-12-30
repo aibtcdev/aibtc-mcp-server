@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.1.1](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v2.1.0...mcp-server-v2.1.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **deps:** bump @bitflowlabs/core-sdk from 3.0.0 to 4.2.0 ([#920](https://github.com/aibtcdev/aibtc-mcp-server/issues/920)) ([ff80af6](https://github.com/aibtcdev/aibtc-mcp-server/commit/ff80af66cef9558bbc373aa4ff8a96e19d40f9c9))
+* **deps:** bump @grpc/grpc-js from 1.14.5 to 1.14.7 ([#936](https://github.com/aibtcdev/aibtc-mcp-server/issues/936)) ([6e7f1b2](https://github.com/aibtcdev/aibtc-mcp-server/commit/6e7f1b27234927faba867f22c4a1838845a03089))
+* **deps:** bump @scure/base from 2.0.0 to 2.5.1 ([#919](https://github.com/aibtcdev/aibtc-mcp-server/issues/919)) ([9d41ab1](https://github.com/aibtcdev/aibtc-mcp-server/commit/9d41ab170708f00f3b3e9d5ccb7ad4ccada8dabe))
+* **deps:** bump @scure/bip32 from 2.4.0 to 2.5.0 ([#922](https://github.com/aibtcdev/aibtc-mcp-server/issues/922)) ([19eb579](https://github.com/aibtcdev/aibtc-mcp-server/commit/19eb579337e965b6d144eef2bb36fd1fa7672b49))
+* **deps:** bump @scure/bip39 from 2.4.0 to 2.5.0 ([#921](https://github.com/aibtcdev/aibtc-mcp-server/issues/921)) ([b2f2471](https://github.com/aibtcdev/aibtc-mcp-server/commit/b2f24712ec29141c948eca30706c9fb09dd43c91))
+* **deps:** bump ua-parser-js from 2.0.10 to 2.0.11 ([#935](https://github.com/aibtcdev/aibtc-mcp-server/issues/935)) ([2dc2046](https://github.com/aibtcdev/aibtc-mcp-server/commit/2dc2046c863e3e3931a8959e604425ca54b222bc))
+* **scaffold:** base64 the x402 challenge from UTF-8 bytes, not btoa on a string ([#934](https://github.com/aibtcdev/aibtc-mcp-server/issues/934)) ([9ce795d](https://github.com/aibtcdev/aibtc-mcp-server/commit/9ce795d535fa77bb4bcf36519bdf51549f411b05))
+* **x402:** canonicalize dedup key across reordered object properties ([#911](https://github.com/aibtcdev/aibtc-mcp-server/issues/911)) ([#925](https://github.com/aibtcdev/aibtc-mcp-server/issues/925)) ([3a60895](https://github.com/aibtcdev/aibtc-mcp-server/commit/3a60895833ac8e7917922d9d34bace0367c2310e))
+
 ## [2.1.0](https://github.com/aibtcdev/aibtc-mcp-server/compare/mcp-server-v2.0.1...mcp-server-v2.1.0) (2026-12-21)
 
 
