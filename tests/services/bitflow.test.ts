@@ -68,4 +68,50 @@ describe("bitflow.service", () => {
       expect(third).not.toBe(first);
     });
   });
+
+  describe("keeper v4 optional fields", () => {
+    it("should default actionType to empty string when omitted by sdk.getOrder", async () => {
+      const service = new BitflowService("mainnet");
+      (service as any).sdk = {
+        getOrder: vi.fn().mockResolvedValue({
+          order: {
+            orderId: "ord-1",
+            orderStatus: "orderCreated",
+            actionType: undefined,
+            actionAmount: "1000",
+          },
+        }),
+      };
+
+      const order = await service.getKeeperOrder("ord-1");
+      expect(order).toEqual({
+        orderId: "ord-1",
+        status: "orderCreated",
+        actionType: "",
+        actionAmount: "1000",
+      });
+    });
+
+    it("should return empty arrays when keeperContracts and keeperOrders are undefined", async () => {
+      const service = new BitflowService("mainnet");
+      (service as any).sdk = {
+        getUser: vi.fn().mockResolvedValue({
+          user: {
+            stacksAddress: "SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B",
+            keeperContracts: undefined,
+            keeperOrders: undefined,
+          },
+        }),
+      };
+
+      const user = await service.getKeeperUser(
+        "SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B"
+      );
+      expect(user).toEqual({
+        stacksAddress: "SP1M8KHCJXB3SBRQRDBCG3J3859AA1CN0AWDHN17B",
+        contracts: [],
+        orders: [],
+      });
+    });
+  });
 });
